@@ -113,24 +113,24 @@ def main(args):
                 logging.error(f"Failed to retrieve entities for {repo_key}")
                 continue
 
-            # Delete existing summary file if it exists
-            summary_filename = f"Summary_Methods_{repo_key.upper()}.md"
-            if os.path.exists(summary_filename):
-                os.remove(summary_filename)
-                logging.info(f"Deleted existing summary file: {summary_filename}")
+            # Delete existing output script if it exists
+            output_script = f"{repo_name}_methods.py"
+            if os.path.exists(output_script):
+                os.remove(output_script)
+                logging.info(f"Deleted existing output script: {output_script}")
 
-            # Write entities to summary file
-            with open(summary_filename, 'w') as summary_file:
-                summary_file.write(f"# {repo_key.upper()} Methods\n\n")
+            # Write entities to output script
+            with open(output_script, 'w') as script_file:
+                script_file.write("# Auto-generated methods from repository\n\n")
                 for entity in entities:
-                    summary_file.write(f"## {entity['name']}\n\n")
                     if entity['args']:
-                        summary_file.write(f"**Arguments:** {entity['args']}\n\n")
-                    if entity['docstring']:
-                        summary_file.write(f"**Description:**\n{entity['docstring']}\n\n")
-                    summary_file.write("---\n\n")
-
-            logging.info(f"Entities with details have been written to {summary_filename}")
+                        script_file.write(f"def {entity['name'].split('.')[-1]}{entity['args']}:\n")
+                    else:
+                        script_file.write(f"class {entity['name'].split('.')[-1]}:\n")
+                    doc = entity['docstring'].replace('\n', '\n    ') if entity['docstring'] else '    pass\n'
+                    script_file.write(f"    \"\"\"{doc}\"\"\"\n\n")
+            
+            logging.info(f"Methods have been written to {output_script}")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Clone repositories and list their methods.")

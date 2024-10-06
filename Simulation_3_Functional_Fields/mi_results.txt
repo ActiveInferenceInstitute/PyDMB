@@ -1,0 +1,11 @@
+ksg: {'mean': -0.9683284861317354, 'median': -0.9683284861317354, 'std_dev': 0}
+kl: {'mean': -inf, 'median': -inf, 'std_dev': 0}
+three_kl: {'mean': nan, 'median': nan, 'std_dev': 0}
+kraskov: {'mean': 0.06943507319735076, 'median': 0.06943507319735076, 'std_dev': 0}
+ksg2: {'mean': 0.22851331528424002, 'median': 0.22851331528424002, 'std_dev': 0}
+biksg: {'mean': nan, 'median': nan, 'std_dev': 0}
+gknn: {'mean': nan, 'median': nan, 'std_dev': 0}
+gknnnew: {'mean': nan, 'median': nan, 'std_dev': 0}
+kldirect: {'mean': nan, 'median': nan, 'std_dev': 0}
+kldirect2: {'mean': -inf, 'median': -inf, 'std_dev': 0}
+multi_kl_new: {'mean': nan, 'median': nan, 'std_dev': 0}

@@ -1,415 +1,345 @@
-# Keith Briggs & Haoran Ni 2018-06-27
-# python3 Methods_Collection_00.py
-
 import numpy as np
-from scipy.spatial import cKDTree,KDTree
-from scipy.special import gamma,digamma
-from math import log,sqrt
-from scipy.special import psi
+from scipy.spatial import cKDTree
+from scipy.special import gamma, digamma
+from typing import Union, Tuple, Dict
+import networkx as nx
+import logging 
+import os
+import json
+from .PyDMB_math_methods import calculate_mi
 
-def KL_h(samples, n,d, k, norm):
-  # apply p-norm to compute log_c_d 
-  if norm == np.inf: # max norm 
-    log_c_d = 0
-  elif norm == 2: # euclidean norm
-    log_c_d = (d/2.) * np.log(np.pi) -np.log(gamma(d/2. +1))
-  elif norm == 1:
-    raise NotImplementedError
-  else:
-    raise NotImplementedError("Variable 'norm' either 1, 2 or np.inf")
-  kdtree = cKDTree(samples)
-  distances, idx = kdtree.query(samples, k + 1, eps=0, p=norm)
-  # 2:radius -> diameter
-  if norm==2:
-    return -digamma(k) + digamma(n) + log_c_d + (d / n) * np.sum(np.log(distances[:, -1]))
-  else:
-    return -digamma(k) + digamma(n) + log_c_d + (d / n) * np.sum(np.log(2*distances[:, -1]))
+def safe_call(func):
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except Exception as e:
+            logging.error(f"Error in {func.__name__}: {e}")
+            return np.nan
+    return wrapper
 
-def threeKL_MI(samples,k,norm):
-  n,d=samples.shape
-  return KL_h(samples[:,:d//2],n,d//2,  k=k, norm=norm)+KL_h(samples[:,d//2:],n,d//2,  k=k, norm=norm)-KL_h(samples,n,d, k=k, norm=norm)
+@safe_call
+def save_mi_results(output_dir: str, results: Dict[str, Union[float, Dict[str, float]]]) -> None:
+    summary = {}
+    for method, mi_value in results.items():
+        if isinstance(mi_value, dict):
+            summary[method] = mi_value
+        else:
+            summary[method] = {
+                "mean": mi_value,
+                "median": mi_value,
+                "std_dev": 0
+            }
 
-def KSG1_MI(samples,k,norm):
-  # store data points in kd-trees for efficient nearest neighbour computations
-  n,d=samples.shape
-  x_tree  = cKDTree(samples[:,:d//2])
-  y_tree  = cKDTree(samples[:,d//2:])
-  xy_tree = cKDTree(samples)
-  # kth nearest neighbour distances
-  # query with k=k+1 to return the nearest neighbour, not counting the data point itself
-  dist, idx = xy_tree.query(samples, k=k+1, p=norm)
-  epsilon = dist[:, -1]-(1e-15)
-  # for each point, count the number of neighbours
-  # whose distance in the x-subspace is strictly < epsilon
-  # repeat for the y subspace
-  nx = np.empty(n, dtype=np.int)
-  ny = np.empty(n, dtype=np.int)
-  for ii in range(n):
-    nx[ii] = len(x_tree.query_ball_point(x_tree.data[ii], r=epsilon[ii], p=norm)) - 1
-    ny[ii] = len(y_tree.query_ball_point(y_tree.data[ii], r=epsilon[ii], p=norm)) - 1
-  return digamma(k) - np.mean(digamma(nx+1) + digamma(ny+1)) + digamma(n)  # Alg.1
+    output_path = os.path.join(output_dir, "mi_results.txt")
+    with open(output_path, "w") as f:
+        for method, stats in summary.items():
+            f.write(f"{method}: {stats}\n")
+    logging.info(f"MI results saved to {output_path}")
 
-def KSG2_MI(samples,k,norm):
-  # store data points in kd-trees for efficient nearest neighbour computations
-  n,d=samples.shape
-  x_tree  = cKDTree(samples[:,:d//2])
-  y_tree  = cKDTree(samples[:,d//2:])
-  xy_tree = cKDTree(samples)
-  # kth nearest neighbour distances
-  # query with k=k+1 to return the nearest neighbour, not counting the data point itself
-  dist, idx = xy_tree.query(samples, k=k+1, p=norm)
-  epsilon1=np.linalg.norm((samples[:,:d//2]-samples[idx[:,k],:d//2]),norm,axis=1)
-  epsilon2=np.linalg.norm((samples[:,d//2:]-samples[idx[:,k],d//2:]),norm,axis=1)
-  # for each point, count the number of neighbours
-  # whose distance in the x-subspace is strictly < epsilon
-  # repeat for the y subspace
-  nx = np.empty(n, dtype=np.int)
-  ny = np.empty(n, dtype=np.int)
-  for ii in range(n):
-    nx[ii] = len(x_tree.query_ball_point(x_tree.data[ii], r=epsilon1[ii], p=norm)) - 1
-    ny[ii] = len(y_tree.query_ball_point(y_tree.data[ii], r=epsilon2[ii], p=norm)) - 1
-  return digamma(k) -1.0 -np.mean(digamma(nx) + digamma(ny)) + digamma(n) # Alg.2
+@safe_call
+def save_mi_matrix(output_dir: str, mi_matrix: np.ndarray, nodes: list) -> None:
+    path = os.path.join(output_dir, "mi_matrix.json")
+    mi_dict = {node_i: {node_j: (mi_matrix[i][j] if not np.isinf(mi_matrix[i][j]) and not np.isnan(mi_matrix[i][j]) else 0)
+                        for j, node_j in enumerate(nodes)} for i, node_i in enumerate(nodes)}
+    with open(path, "w") as f:
+        json.dump(mi_dict, f)
+    logging.info(f"MI matrix saved to {path}")
 
-def BIKSG_MI(samples,k,norm): #waiting for debugging
-  n,d=samples.shape
-  LogVol=np.log(gamma(d/2+1)/(gamma(d/4+1)*gamma(d/4+1)))
-  x_tree  = cKDTree(samples[:,:d//2])
-  y_tree  = cKDTree(samples[:,d//2:])
-  xy_tree = cKDTree(samples)
-  dist, idx = xy_tree.query(samples, k=k+1, p=norm)
-  epsilon = dist[:, -1]
-  nx = np.empty(n, dtype=np.int)
-  ny = np.empty(n, dtype=np.int)
-  for ii in range(n):
-    nx[ii] = len(x_tree.query_ball_point(x_tree.data[ii], r=epsilon[ii], p=norm)) - 1
-    ny[ii] = len(y_tree.query_ball_point(y_tree.data[ii], r=epsilon[ii], p=norm)) - 1
-  return digamma(k)+np.log(n)+LogVol-np.mean(np.log(nx)+np.log(ny))
+@safe_call
+def kraskov_mi(x: np.ndarray, y: np.ndarray, k: int = 3) -> float:
+    from scipy.spatial import KDTree
+    from scipy.special import digamma
 
-def Gknn_h(samples,n,d,k):
-  x_tree=cKDTree(samples)
-  dist,idx=x_tree.query(samples,k=k+1,p=2)
-  term4=0.0
-  nx=np.empty(n,dtype=np.int)
-  #if d==1: 
-   # v=np.empty(n)
-    #for ii in range(n):
-     # samplex=samples[idx[ii,:],:]
-     # u, s, vh = np.linalg.svd(samplex-np.mean(samplex,axis=0), full_matrices=True)    
-     # s=s/s[0]*dist[ii, -1]
-     # samplex=(samples[idx[ii,:],:]-samples[ii,:])
-     # ellip=np.einsum('ij,jm,km->ik',np.diag(1.0/s),vh,samplex)
-      #ellip=np.dot(np.diag(1.0/s),np.dot(vh,samplex.T))
-     # ellip=np.einsum('ji,ji->i',ellip,ellip)
-      #ellip=np.diag(np.dot(ellip.T,ellip))
-     # nx[ii]=len(ellip[ellip<=1])
-     # v[ii]=2*s/vh
-    #return -np.mean(np.log(nx/n/v))
-  #else:
-  for ii in range(n):
-    samplex=samples[idx[ii,:],:]
-    u, s, vh = np.linalg.svd(samplex-np.mean(samplex,axis=0), full_matrices=True)
-    s=s/s[0]*dist[ii, -1]
-    term4+=np.sum(np.log(s))
-    samplex=(samples[idx[ii,:],:]-samples[ii,:])
-    ellip=np.einsum('ij,jm,km->ik',np.diag(1.0/s),vh,samplex)
-      #ellip=np.dot(np.diag(1.0/s),np.dot(vh,samplex.T))
-    ellip=np.einsum('ji,ji->i',ellip,ellip)
-      #ellip=np.diag(np.dot(ellip.T,ellip))
-    nx[ii]=len(ellip[ellip<=1])   
-  return np.log(n)+np.log(np.pi**(d/2.0)/gamma(d/2.0+1.0))-np.mean(np.log(nx))+term4/n#+np.mean(0.5/nx)#+np.mean(np.log(nx)-digamma(nx))
+    assert len(x) == len(y), "X and Y must have the same number of samples."
+    n = len(x)
+    data = np.column_stack((x, y))
+    tree = KDTree(data)
+    distances, _ = tree.query(data, k=k + 1, p=np.inf)
 
-def Gknn_MI(samples,k):
-  n,d=samples.shape
-  return Gknn_h(samples[:,:d//2],n,d//2,  k=k)+Gknn_h(samples[:,d//2:],n,d//2,  k=k)-Gknn_h(samples,n,d, k=k)
+    epsilon = distances[:, -1]
+    tree_x = KDTree(x.reshape(-1, 1))
+    tree_y = KDTree(y.reshape(-1, 1))
 
-def Gknnnew_h(samples,n,d,k):
-  x_tree=cKDTree(samples)
-  dist,idx=x_tree.query(samples,k=k+1,p=2)
-  term4=0.0
-  #pp=0.0
-  nx=np.empty(n,dtype=np.int)
-  #if d==1: 
-   # v=np.empty(n)
-    #for ii in range(n):
-     # samplex=samples[idx[ii,:],:]
-     # u, s, vh = np.linalg.svd(samplex-np.mean(samplex,axis=0), full_matrices=True)    
-     # s=s/s[0]*dist[ii, -1]
-     # samplex=(samples[idx[ii,:],:]-samples[ii,:])
-     # ellip=np.einsum('ij,jm,km->ik',np.diag(1.0/s),vh,samplex)
-      #ellip=np.dot(np.diag(1.0/s),np.dot(vh,samplex.T))
-     # ellip=np.einsum('ji,ji->i',ellip,ellip)
-      #ellip=np.diag(np.dot(ellip.T,ellip))
-     # nx[ii]=len(ellip[ellip<=1])
-     # v[ii]=2*s/vh
-    #return -np.mean(np.log(nx/n/v))
-  #else:
-  for ii in range(n):
-    samplex=samples[idx[ii,:],:]
-    u, s, vh = np.linalg.svd(samplex-np.mean(samplex,axis=0), full_matrices=True)
-    #s1=s/s[0]
-    #print(np.multiply.reduce(s/s[0]))
-    s=s/s[0]*dist[ii, -1]
-    term4+=np.sum(np.log(s))
-    samplex=(samples[idx[ii,:],:]-samples[ii,:])
-    ellip=np.einsum('ij,jm,km->ik',np.diag(1.0/s),vh,samplex)
-      #ellip=np.dot(np.diag(1.0/s),np.dot(vh,samplex.T))
-    ellip=np.einsum('ji,ji->i',ellip,ellip)
-      #ellip=np.diag(np.dot(ellip.T,ellip))
-    nx[ii]=len(ellip[ellip<=1])-1
-    if nx[ii]==0:
-      term4-=0.0     
+    nx_counts = np.array([
+        len(tree_x.query_ball_point(xi, r=epsilon[i] - 1e-15, p=np.inf)) - 1
+        for i, xi in enumerate(x)
+    ])
+    ny_counts = np.array([
+        len(tree_y.query_ball_point(yi, r=epsilon[i] - 1e-15, p=np.inf)) - 1
+        for i, yi in enumerate(y)
+    ])
+
+    mi = digamma(k) - np.mean(digamma(nx_counts + 1) + digamma(ny_counts + 1)) + digamma(n)
+    return mi
+
+@safe_call
+def calculate_mi_matrix(G: nx.Graph, method: str = 'ksg') -> Dict[str, np.ndarray]:
+    nodes = list(G.nodes())
+    n = len(nodes)
+    mi_matrix = np.zeros((n, n))
+
+    for i in range(n):
+        for j in range(i + 1, n):
+            x = np.array(G.nodes[nodes[i]]['trace'])
+            y = np.array(G.nodes[nodes[j]]['trace'])
+            if method == 'ksg':
+                mi = kraskov_mi(x, y, k=3)
+            else:
+                mi = calculate_mi(x, y, method=method)
+            mi_matrix[i, j] = mi
+            mi_matrix[j, i] = mi
+
+    return {method: mi_matrix}
+
+@safe_call
+def kl_entropy(samples: np.ndarray, n: int, d: int, k: int, norm: Union[int, float]) -> float:
+    if norm == np.inf:
+        log_c_d = 0
+    elif norm == 2:
+        log_c_d = (d / 2) * np.log(np.pi) - np.log(gamma(d / 2 + 1))
+    elif norm == 1:
+        raise NotImplementedError("Norm 1 not implemented")
     else:
-      term4-=np.log(nx[ii])   
-    #pp+=(log(nx[ii])-digamma(nx[ii]))  
-  return np.log(n)+np.log(np.pi**(d/2.0)/gamma(d/2.0+1.0))+term4/n#+pp/n#+np.mean(0.5/nx)#+np.mean(np.log(nx)-digamma(nx))
+        raise NotImplementedError("Norm must be 1, 2 or np.inf")
 
-def Gknnnew_MI(samples,k):
-  n,d=samples.shape
-  return Gknnnew_h(samples[:,:d//2],n,d//2,  k=k)+Gknnnew_h(samples[:,d//2:],n,d//2,  k=k)-Gknnnew_h(samples,n,d, k=k)
-
-def disc_cont_MI(samples,possiblex,k):
-  n,d=samples.shape
-  nnx=possiblex.shape[0]
-  x_tree=cKDTree(samples[:,d//2:])
-  term1=np.empty(nnx,dtype='float')
-  term2=np.empty(nnx,dtype='float')
-  for jj in range(nnx):
-    samplex=samples[np.all((samples[:,:d//2]==possiblex[jj,:]),axis=1)]
-    #& (samples[:,1]==possiblex[jj,1])]
-    Nx=samplex.shape[0]
-    xi_tree  = cKDTree(samplex[:,d//2:])
-    dist, idx = xi_tree.query(samplex[:,d//2:], k=k+1, p=2) 
-    m=np.empty(Nx,dtype=np.int)
-    for ii in range(Nx):
-      m[ii] = len(x_tree.query_ball_point(xi_tree.data[ii], r=dist[ii,-1], p=2))-1
-    term1[jj]=digamma(Nx)*Nx
-    term2[jj]=np.sum(digamma(m))
-  return digamma(n)+digamma(k)-np.sum(term1)/n-np.sum(term2)/n
-
-def Ross_discrete_continuous_MI_estimate(samples,k=1):
-  # by Keith!
-  I,y,n=0.0,0.0,0
-  kdt=cKDTree(np.vstack([samples[x] for x in samples])) 
-  for j,x in enumerate(samples):
-    kdtx=cKDTree(samples[x])
-    y+=digamma(len(samples[x]))*len(samples[x])
-    rx,_=kdtx.query(samples[x],k=k+1,p=2)
-    for i,xi in enumerate(samples[x]):
- # distance to kth neighbour
-      mi=len(kdt.query_ball_point(xi,r=rx[i,-1],p=2))-1
-      Ii=digamma(mi)
-      I+=(Ii-I)/(1.0+n)
-      n+=1
-  return digamma(n)+digamma(k)-I-y/n
-
-def dc_Gknn_h(samples,n,d,k):
-  x_tree=cKDTree(samples)
-  dist,idx=x_tree.query(samples,k=k+1,p=2)
-  term4=0.0
-  nx=np.empty(n,dtype=np.int)
-  for ii in range(n):
-    samplex=samples[idx[ii,:],:]
-    u, s, vh = np.linalg.svd(samplex-np.mean(samplex,axis=0), full_matrices=True)
-    s=s/s[0]*dist[ii, -1]
-    term4+=np.sum(np.log(s))
-    samplex=(samples[idx[ii,:],:]-samples[ii,:])
-    ellip=np.einsum('ij,jm,km->ik',np.diag(1.0/s),vh,samplex)
-      #ellip=np.dot(np.diag(1.0/s),np.dot(vh,samplex.T))
-    ellip=np.einsum('ji,ji->i',ellip,ellip)
-      #ellip=np.diag(np.dot(ellip.T,ellip))
-    nx[ii]=len(ellip[ellip<=1])   
-  return term4/n-np.mean(np.log(nx))
-
-def dc_MI_gknn(samples,k=20):
-  samplestotal=np.vstack([samples[x] for x in samples])
-  n,d=samplestotal.shape
-  dcmi=dc_Gknn_h(samplestotal,n,d,k) 
-  term1=log(n)
-  for j,x in enumerate(samples):
-    nx=samples[x].shape[0]
-    p=nx/n
-    dcmi-=p*dc_Gknn_h(samples[x],nx,d,k)
-    term1-=p*log(nx)
-  return term1+dcmi
-
-def dc_MI_gknn2(samples,possiblex,k=20):
-  n,d=samples.shape
-  dcmi=dc_Gknn_h(samples[:,d//2:],n,d//2,k) 
-  term1=log(n)
-  nnx=possiblex.shape[0]
-  for jj in range(nnx):
-    samplex=samples[np.all((samples[:,:d//2]==possiblex[jj,:]),axis=1)]
-    nx=samplex.shape[0]
-    p=nx/n
-    dcmi-=p*dc_Gknn_h(samplex[:,d//2:],nx,d//2,k)
-    term1-=p*log(nx)
-  return term1+dcmi
-
-def kldirect(samples,k=20):
-  samplestotal=np.vstack([samples[x] for x in samples])
-  n,d=samplestotal.shape
-  dcmi=KL_h(samplestotal,n,d,k,norm=np.inf) 
-  for j,x in enumerate(samples):
-    nx=samples[x].shape[0]
-    p=nx/n
-    dcmi-=p*KL_h(samples[x],nx,d,k,norm=np.inf) 
-  return dcmi
-
-def kldirect2(samples,possiblex,k=20):
-  n,d=samples.shape
-  dcmi=KL_h(samples[:,d//2:],n,d//2,k,norm=np.inf) 
-  nnx=possiblex.shape[0]
-  for jj in range(nnx):
-    samplex=samples[np.all((samples[:,:d//2]==possiblex[jj,:]),axis=1)]
-    nx=samplex.shape[0]
-    p=nx/n
-    if nx==0:
-      dcmi=0.0
+    kdtree = cKDTree(samples)
+    distances, _ = kdtree.query(samples, k + 1, eps=0, p=norm)
+    
+    if norm == 2:
+        return -digamma(k) + digamma(n) + log_c_d + (d / n) * np.sum(np.log(distances[:, -1]))
     else:
-      dcmi-=p*KL_h(samplex[:,d//2:],nx,d//2,k,norm=np.inf)
-  return dcmi
+        return -digamma(k) + digamma(n) + log_c_d + (d / n) * np.sum(np.log(2 * distances[:, -1]))
 
-def multiKLnew(samples,possiblex,norm,k=20):
-  n,d=samples.shape
-  kdtree2 = cKDTree(samples[:,d//2:])
-  if norm == np.inf: # max norm 
-    log_c_d = 0
-  elif norm == 2: # euclidean norm
-    log_c_d = (d/2.) * np.log(np.pi) -np.log(gamma(d/2. +1))
-  elif norm == 1:
-    raise NotImplementedError
-  else:
-    raise NotImplementedError("Variable 'norm' either 1, 2 or np.inf")
-  dcmi2=0.0
-  dcmi=0.0
-  nnx=possiblex.shape[0]
-  for jj in range(nnx):
-    samplex=samples[np.all((samples[:,:d//2]==possiblex[jj,:]),axis=1)]
-    nx=samplex.shape[0]
-    p=nx/n
-    if nx==0:
-      dcmi=0.0
+@safe_call
+def three_kl_mutual_information(samples: np.ndarray, k: int, norm: Union[int, float]) -> float:
+    n, d = samples.shape
+    mid = d // 2
+    
+    h_x = kl_entropy(samples[:, :mid], n, mid, k, norm)
+    h_y = kl_entropy(samples[:, mid:], n, mid, k, norm)
+    h_xy = kl_entropy(samples, n, d, k, norm)
+    
+    return h_x + h_y - h_xy
+
+@safe_call
+def ksg_mutual_information(X: np.ndarray, Y: np.ndarray, k: int, norm: Union[int, float]) -> float:
+    n, d = X.shape
+    mid = d // 2
+
+    x_tree = cKDTree(X[:, :mid])
+    y_tree = cKDTree(Y[:, mid:])
+    xy_tree = cKDTree(np.hstack((X, Y)))
+
+    distances, _ = xy_tree.query(np.hstack((X, Y)), k=k+1, p=norm)
+    epsilon = distances[:, -1] - 1e-15
+
+    nx = np.zeros(n, dtype=int)
+    ny = np.zeros(n, dtype=int)
+
+    for i in range(n):
+        nx[i] = len(x_tree.query_ball_point(X[i, :mid], r=epsilon[i], p=norm)) - 1
+        ny[i] = len(y_tree.query_ball_point(Y[i, mid:], r=epsilon[i], p=norm)) - 1
+
+    return digamma(k) - np.mean(digamma(nx + 1) + digamma(ny + 1)) + digamma(n)
+
+@safe_call
+def estimate_mutual_information(X: np.ndarray, Y: np.ndarray, method: str = 'ksg') -> float:
+    if method == 'ksg':
+        return ksg_mutual_information(X, Y, k=3, norm=2)
+    elif method == 'kl':
+        combined = np.hstack((X.reshape(-1, 1), Y.reshape(-1, 1)))
+        return kl_entropy(combined, n=X.shape[0], d=2, k=3, norm=2)
+    elif method == 'three_kl':
+        combined = np.hstack((X.reshape(-1, 1), Y.reshape(-1, 1)))
+        return three_kl_mutual_information(combined, k=3, norm=2)
     else:
-      kdtree = cKDTree(samplex[:,d//2:])
-      distances, idx = kdtree.query(samplex[:,d//2:], k + 1, eps=0, p=norm)
-      ntotal= np.empty(nx, dtype=np.int)
-      for ii in range(nx):
-        ntotal[ii] = len(kdtree2.query_ball_point(samplex[ii,d//2:], r=distances[ii, -1], p=norm)) - 1
-      mix=-digamma(k) + digamma(nx) 
-      dcmi-=p*mix
-      dcmi2+=-np.sum(digamma(ntotal)) 
-  return dcmi+dcmi2/n+digamma(n)
+        raise ValueError(f"Method '{method}' is not supported.")
 
-def Gao_Mixed_MI(samples,k):
-  n,d=samples.shape
-  xy_tree=cKDTree(samples)
-  x_tree=cKDTree(samples[:,:d//2])
-  y_tree=cKDTree(samples[:,d//2:])
-  num=np.empty(n,dtype=np.int)
-  numx=np.empty(n,dtype=np.int)
-  numy=np.empty(n,dtype=np.int)
-  for ii in range(n):
-    dx,ix=x_tree.query(x_tree.data[ii],k=k+1)
-    dy,iy=y_tree.query(y_tree.data[ii],k=k+1)
-    l=max(dx[-1],dy[-1])
-    if l==0.0:
-      num[ii] = len(xy_tree.query_ball_point(xy_tree.data[ii], r=0.0))
+@safe_call
+def compute_entropy(X: np.ndarray) -> float:
+    hist, bin_edges = np.histogram(X, bins='auto', density=True)
+    hist = hist + 1e-12
+    entropy = -np.sum(hist * np.log(hist)) * (bin_edges[1] - bin_edges[0])
+    return entropy
+
+@safe_call
+def apply_all_MI_measures(G: nx.Graph) -> Dict[str, float]:
+    results = {}
+    methods = ['ksg', 'kl', 'three_kl']
+    for method in methods:
+        try:
+            mi_matrices = calculate_mi_matrix(G, method=method)
+            mi_matrix = mi_matrices.get(method)
+            if mi_matrix is not None:
+                mean_mi = np.mean(mi_matrix[np.triu_indices_from(mi_matrix, k=1)])
+                results[method] = float(mean_mi)  # Convert to native Python float
+            else:
+                logging.error(f"MI matrix for method '{method}' is None.")
+                results[method] = np.nan
+        except Exception as e:
+            logging.error(f"Error applying method '{method}': {e}")
+            results[method] = np.nan
+    return results
+
+@safe_call
+def ksg2_mutual_information(samples: np.ndarray, k: int, norm: Union[int, float]) -> float:
+    n, d = samples.shape
+    mid = d // 2
+    
+    x_tree = cKDTree(samples[:, :mid])
+    y_tree = cKDTree(samples[:, mid:])
+    xy_tree = cKDTree(samples)
+    
+    dist, idx = xy_tree.query(samples, k=k+1, p=norm)
+    epsilon1 = np.linalg.norm((samples[:, :mid] - samples[idx[:, k], :mid]), norm, axis=1)
+    epsilon2 = np.linalg.norm((samples[:, mid:] - samples[idx[:, k], mid:]), norm, axis=1)
+    
+    nx = np.empty(n, dtype=int)
+    ny = np.empty(n, dtype=int)
+    for ii in range(n):
+        nx[ii] = len(x_tree.query_ball_point(x_tree.data[ii], r=epsilon1[ii], p=norm)) - 1
+        ny[ii] = len(y_tree.query_ball_point(y_tree.data[ii], r=epsilon2[ii], p=norm)) - 1
+    
+    return digamma(k) - 1.0 - np.mean(digamma(nx) + digamma(ny)) + digamma(n)
+
+@safe_call
+def biksg_mutual_information(samples: np.ndarray, k: int, norm: Union[int, float]) -> float:
+    n, d = samples.shape
+    log_vol = np.log(gamma(d/2+1) / (gamma(d/4+1) * gamma(d/4+1)))
+    
+    x_tree = cKDTree(samples[:, :d//2])
+    y_tree = cKDTree(samples[:, d//2:])
+    xy_tree = cKDTree(samples)
+    
+    dist, idx = xy_tree.query(samples, k=k+1, p=norm)
+    epsilon = dist[:, -1]
+    
+    nx = np.empty(n, dtype=np.int)
+    ny = np.empty(n, dtype=np.int)
+    for ii in range(n):
+        nx[ii] = len(x_tree.query_ball_point(x_tree.data[ii], r=epsilon[ii], p=norm)) - 1
+        ny[ii] = len(y_tree.query_ball_point(y_tree.data[ii], r=epsilon[ii], p=norm)) - 1
+    
+    return digamma(k) + np.log(n) + log_vol - np.mean(np.log(nx) + np.log(ny))
+
+@safe_call
+def gknn_entropy(samples: np.ndarray, n: int, d: int, k: int) -> float:
+    x_tree = cKDTree(samples)
+    dist, idx = x_tree.query(samples, k=k+1, p=2)
+    term4 = 0.0
+    nx = np.empty(n, dtype=np.int)
+    
+    for ii in range(n):
+        samplex = samples[idx[ii, :], :]
+        u, s, vh = np.linalg.svd(samplex - np.mean(samplex, axis=0), full_matrices=True)
+        s = s / s[0] * dist[ii, -1]
+        term4 += np.sum(np.log(s))
+        samplex = (samples[idx[ii, :], :] - samples[ii, :])
+        ellip = np.einsum('ij,jm,km->ik', np.diag(1.0/s), vh, samplex)
+        ellip = np.einsum('ji,ji->i', ellip, ellip)
+        nx[ii] = len(ellip[ellip <= 1])
+    
+    return np.log(n) + np.log(np.pi**(d/2.0) / gamma(d/2.0+1.0)) - np.mean(np.log(nx)) + term4/n
+
+@safe_call
+def gknn_mutual_information(samples: np.ndarray, k: int) -> float:
+    n, d = samples.shape
+    mid = d // 2
+    
+    h_x = gknn_entropy(samples[:, :mid], n, mid, k)
+    h_y = gknn_entropy(samples[:, mid:], n, mid, k)
+    h_xy = gknn_entropy(samples, n, d, k)
+    
+    return h_x + h_y - h_xy
+
+@safe_call
+def gknnnew_entropy(samples: np.ndarray, n: int, d: int, k: int) -> float:
+    x_tree = cKDTree(samples)
+    dist, idx = x_tree.query(samples, k=k+1, p=2)
+    term4 = 0.0
+    nx = np.empty(n, dtype=np.int)
+    
+    for ii in range(n):
+        samplex = samples[idx[ii, :], :]
+        u, s, vh = np.linalg.svd(samplex - np.mean(samplex, axis=0), full_matrices=True)
+        s = s / s[0] * dist[ii, -1]
+        term4 += np.sum(np.log(s))
+        samplex = (samples[idx[ii, :], :] - samples[ii, :])
+        ellip = np.einsum('ij,jm,km->ik', np.diag(1.0/s), vh, samplex)
+        ellip = np.einsum('ji,ji->i', ellip, ellip)
+        nx[ii] = len(ellip[ellip <= 1]) - 1
+        if nx[ii] == 0:
+            term4 -= 0.0
+        else:
+            term4 -= np.log(nx[ii])
+    
+    return np.log(n) + np.log(np.pi**(d/2.0) / gamma(d/2.0+1.0)) + term4/n
+
+@safe_call
+def gknnnew_mutual_information(samples: np.ndarray, k: int) -> float:
+    n, d = samples.shape
+    mid = d // 2
+    
+    h_x = gknnnew_entropy(samples[:, :mid], n, mid, k)
+    h_y = gknnnew_entropy(samples[:, mid:], n, mid, k)
+    h_xy = gknnnew_entropy(samples, n, d, k)
+    
+    return h_x + h_y - h_xy
+
+@safe_call
+def kldirect(samples: np.ndarray, k: int) -> float:
+    samplestotal = np.vstack([samples[x] for x in samples])
+    n, d = samplestotal.shape
+    dcmi = kl_entropy(samplestotal, n, d, k, norm=np.inf)
+    for j, x in enumerate(samples):
+        nx = samples[x].shape[0]
+        p = nx / n
+        dcmi -= p * kl_entropy(samples[x], nx, d, k, norm=np.inf)
+    return dcmi
+
+@safe_call
+def kldirect2(samples: np.ndarray, possible_x: np.ndarray, k: int) -> float:
+    n, d = samples.shape
+    dcmi = kl_entropy(samples[:, d//2:], n, d//2, k, norm=np.inf)
+    nnx = possible_x.shape[0]
+    for jj in range(nnx):
+        samplex = samples[np.all((samples[:, :d//2] == possible_x[jj, :]), axis=1)]
+        nx = samplex.shape[0]
+        p = nx / n
+        if nx == 0:
+            dcmi = 0.0
+        else:
+            dcmi -= p * kl_entropy(samplex[:, d//2:], nx, d//2, k, norm=np.inf)
+    return dcmi
+
+@safe_call
+def multi_kl_new(samples: np.ndarray, possible_x: np.ndarray, norm: Union[int, float], k: int) -> float:
+    n, d = samples.shape
+    kdtree2 = cKDTree(samples[:, d//2:])
+    if norm == np.inf:
+        log_c_d = 0
+    elif norm == 2:
+        log_c_d = (d/2.) * np.log(np.pi) - np.log(gamma(d/2. + 1))
+    elif norm == 1:
+        raise NotImplementedError("Norm 1 not implemented")
     else:
-      num[ii]=k
-    numx[ii] = len(x_tree.query_ball_point(x_tree.data[ii], r=l))
-    numy[ii] = len(y_tree.query_ball_point(y_tree.data[ii], r=l)) 
-  return np.mean(digamma(num))+np.log(n)-np.mean(np.log(numx)+np.log(numy))
-
-def discrete_continuous_MI_estimate(xy,k=3):
-  x,y=xy
-  n=x.shape[0]
-  assert n==y.shape[0]
-  kdtx=KDTree(x)
-  kdty=KDTree(y)
-  mi=0.0
-  for i in range(n):
-    dx,ix=kdtx.query(x[i],k=k+1)
-    dy,iy=kdty.query(y[i],k=k+1)
-    rho=max(dx[-1],dy[-1])
-    if rho==0.0:
-      print('rho=0.0!',file=stderr); exit(1)
-    else:
-      ki=k
-    nxi=len(kdtx.query_ball_point(x[i],rho))
-    nyi=len(kdty.query_ball_point(y[i],rho))
-    mi+=(psi(ki)-log(nxi)-log(nyi)-mi)/(1.0+i)
-  return log(n)+mi
-
-def Adaptive_MI(samples,k=2):
-  norm=2
-  n,d=samples.shape
-  xy_tree=cKDTree(samples)
-  x_tree  = cKDTree(samples[:,:d//2])
-  y_tree  = cKDTree(samples[:,d//2:])
-  LogVol=np.log(gamma(d/2+1)/(gamma(d/4+1)*gamma(d/4+1)))
-  dist, idx = xy_tree.query(samples, k=k+1, p=2) 
-  nx = np.empty(n, dtype=np.int)
-  ny = np.empty(n, dtype=np.int)
-  nxy = np.empty(n, dtype=np.int)
-  for ii in range(n):
-    matrix=np.c_[samples[idx[ii,:],:],np.ones(3)]
-    para=np.einsum('ij,j->i',np.linalg.inv(matrix),-(samples[idx[ii,:],0]**2+samples[idx[ii,:],1]**2))
-    radius=sqrt(para[0]**2+para[1]**2-4*para[2])/2
-    nxy[ii] = len(xy_tree.query_ball_point(xy_tree.data[ii], r=radius, p=norm))
-    nx[ii] = len(x_tree.query_ball_point(x_tree.data[ii], r=radius, p=norm))
-    ny[ii] = len(y_tree.query_ball_point(y_tree.data[ii], r=radius, p=norm))
-  return np.log(n)+LogVol-np.mean(np.log(nx)+np.log(ny)-np.log(nxy))
-
-def Gknnimproved_MI(samples,k):
-  n,d=samples.shape
-  x_tree=cKDTree(samples)
-  dist,idx=x_tree.query(samples,k=k+1,p=2)
-  term4=0.0
-  nx=np.empty(n,dtype=np.int)
-  ny=np.empty(n,dtype=np.int)
-  nz=np.empty(n,dtype=np.int) 
-  for ii in range(n):
-    samplex=samples[idx[ii,:],:]
-    u, s, vh = np.linalg.svd(samplex-np.mean(samplex,axis=0), full_matrices=True)
-    #s1=s/s[0]
-    #print(np.multiply.reduce(s/s[0]))
-    s=s/s[0]*dist[ii, -1]
-    term4-=np.sum(np.log(s))
-    samplex=(samples[idx[ii,:],:]-samples[ii,:])
-    ellip=np.einsum('ij,jm,km->ik',np.diag(1.0/s),vh,samplex)
-      #ellip=np.dot(np.diag(1.0/s),np.dot(vh,samplex.T))
-    ellip=np.einsum('ji,ji->i',ellip,ellip)
-      #ellip=np.diag(np.dot(ellip.T,ellip))
-    nx[ii]=len(ellip[ellip<=1])-1
-    if nx[ii]==0:
-      term4+=0.0     
-    else:
-      term4+=np.log(nx[ii])  
-
-    s1=s[:d//2]/s[0]*dist[ii, -1]
-    #print(s1)
-    term4+=np.sum(np.log(s1))
-    samplex=(samples[:,:]-samples[ii,:])
-    ellip=np.einsum('jm,km->kj',vh,samplex)
-    #print(ellip)
-    xxx=np.linalg.norm(ellip[:,:d//2]-ellip[ii,:d//2],axis=1)
-    ny[ii]=len(xxx[xxx<s1])-1
-    if ny[ii]==0:
-      term4-=0.0     
-    else:
-      term4-=np.log(ny[ii])  
-    s2=s[d//2:]/s[0]*dist[ii, -1]
-    term4+=np.sum(np.log(s2))
-    xxx2=np.linalg.norm(ellip[:,d//2:]-ellip[ii,d//2:],axis=1)
-      #ellip=np.diag(np.dot(ellip.T,ellip))
-    nz[ii]=len(xxx2[xxx2<s2])-1
-    if nz[ii]==0:
-      term4-=0.0     
-    else:
-      term4-=np.log(nz[ii])     
-  return np.log(n)+2*np.log(np.pi**(d/4.0)/gamma(d/4.0+1.0))-np.log(np.pi**(d/2.0)/gamma(d/2.0+1.0))+term4/n#+pp/n#+np.mean(0.5/nx)#+np.mean(np.log(nx)-digamma(nx))
-
-
-
-
-
+        raise NotImplementedError("Norm must be 1, 2 or np.inf")
+    dcmi2 = 0.0
+    dcmi = 0.0
+    nnx = possible_x.shape[0]
+    for jj in range(nnx):
+        samplex = samples[np.all((samples[:, :d//2] == possible_x[jj, :]), axis=1)]
+        nx = samplex.shape[0]
+        p = nx / n
+        if nx == 0:
+            dcmi = 0.0
+        else:
+            kdtree = cKDTree(samplex[:, d//2:])
+            distances, idx = kdtree.query(samplex[:, d//2:], k + 1, eps=0, p=norm)
+            ntotal = np.empty(nx, dtype=np.int)
+            for ii in range(nx):
+                ntotal[ii] = len(kdtree2.query_ball_point(samplex[ii, d//2:], r=distances[ii, -1], p=norm)) - 1
+            mix = -digamma(k) + digamma(nx)
+            dcmi -= p * mix
+            dcmi2 += -np.sum(digamma(ntotal))
+    return dcmi + dcmi2/n + digamma(n)

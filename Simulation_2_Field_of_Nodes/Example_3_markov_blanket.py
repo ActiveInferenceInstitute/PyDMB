@@ -7,7 +7,7 @@ import warnings
 import seaborn as sns
 import logging
 from Methods.PyDMB_math_methods import apply_all_MI_measures, calculate_mi, node_pair_mi
-from Methods.PyMDP_markov_blanket_methods import MarkovBlanket, analyze_markov_blanket
+from Methods.PyDMB_markov_blanket_methods import MarkovBlanket, analyze_markov_blanket
 from Methods.PyDMB_visualization_methods import (
     visualize_state_data, visualize_dysfunction_indices, visualize_dmbs, visualize_markov_blankets
 )

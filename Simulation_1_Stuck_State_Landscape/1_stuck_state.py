@@ -60,7 +60,58 @@ def create_gif():
     save_gif(frames, output_path)
     cleanup_frames(output_dir, NUM_ITERATIONS + 1)
 
+def create_time_series_plot(trace1, trace2, initial_x1, initial_x2):
+    """
+    Create a time series plot of the Y positions (free energy values) of both balls.
+    
+    Args:
+        trace1 (np.array): Trace of the first ball's x-positions.
+        trace2 (np.array): Trace of the second ball's x-positions.
+        initial_x1 (float): Initial x-coordinate of the first ball.
+        initial_x2 (float): Initial x-coordinate of the second ball.
+    """
+    logging.info("Creating time series plot of ball positions.")
+    
+    # Calculate free energy values for each position in the traces
+    y1 = free_energy_landscape(trace1)
+    y2 = free_energy_landscape(trace2)
+    
+    # Create the plot
+    fig, ax = plt.subplots(figsize=(10, 6))
+    ax.plot(range(NUM_ITERATIONS + 1), y1, 'r-', label=f'Ball from x1={initial_x1}')
+    ax.plot(range(NUM_ITERATIONS + 1), y2, 'b-', label=f'Ball from x2={initial_x2}')
+    
+    ax.set_xlabel('Time Step')
+    ax.set_ylabel('Free Energy')
+    ax.set_title('Time Series of Ball Positions in Static Free Energy Landscape')
+    ax.legend()
+    ax.grid(True)
+    
+    # Add x-axis limits
+    ax.set_xlim(0, NUM_ITERATIONS)
+    
+    # Add y-axis limits (if needed)
+    y_min = min(min(y1), min(y2))
+    y_max = max(max(y1), max(y2))
+    y_range = y_max - y_min
+    ax.set_ylim(y_min - 0.1 * y_range, y_max + 0.1 * y_range)
+    
+    # Generate an informative filename for the time series plot
+    output_filename = generate_output_filename(LEARNING_RATE, NUM_ITERATIONS, WIGGLE_AMPLITUDE)
+    output_filename = f"time_series_{output_filename.replace('.gif', '.png')}"
+    output_path = os.path.join(OUTPUT_DIR, output_filename)
+    plt.savefig(output_path)
+    plt.close(fig)
+    logging.info(f"Time series plot saved at: {output_path}")
+
 if __name__ == "__main__":
     logging.info("Starting GIF creation.")
     create_gif()
     logging.info("GIF creation finished.")
+    
+    # Add the time series plot creation
+    initial_x1, initial_x2 = -1, 1
+    trace1 = gradient_descent(initial_x1, LEARNING_RATE, NUM_ITERATIONS, WIGGLE_AMPLITUDE, gradient)
+    trace2 = gradient_descent(initial_x2, LEARNING_RATE, NUM_ITERATIONS, WIGGLE_AMPLITUDE, gradient)
+    create_time_series_plot(trace1, trace2, initial_x1, initial_x2)
+    logging.info("Time series plot creation finished.")

@@ -7,9 +7,9 @@ from PIL import Image
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
 # Define constants
-NUM_ITERATIONS = 120
-LEARNING_RATE = 0.01
-WIGGLE_AMPLITUDE = 0.2
+NUM_ITERATIONS = 300
+LEARNING_RATE = 0.015
+WIGGLE_AMPLITUDE = 0.1
 
 def setup_output_directory(dir_name):
     """Create output directory if it doesn't exist."""

@@ -1,139 +1,145 @@
 import os
 import sys
-import networkx as nx
+from pathlib import Path
 import numpy as np
-import matplotlib.pyplot as plt
-import warnings
-import seaborn as sns
+import networkx as nx
 import logging
-from Methods.PyDMB_math_methods import apply_all_MI_measures, calculate_mi, node_pair_mi
-from Methods.PyDMB_markov_blanket_methods import MarkovBlanket, analyze_markov_blanket
-from Methods.PyDMB_visualization_methods import (
-    visualize_state_data, visualize_dysfunction_indices, visualize_dmbs, visualize_markov_blankets
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from tqdm import tqdm
+import warnings
+import time
+import json
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+sys.path.append(str(Path(__file__).parent.parent))
+
+from Field_of_Nodes_Methods import (
+    process_p_value, generate_faceted_mi_timeseries, kraskov_mi
 )
-
-# Ensure Methods_Collection_00 is in the Python path
-current_dir = os.path.dirname(os.path.abspath(__file__))
-methods_collection_dir = os.path.join(current_dir, 'Methods')
-sys.path.append(methods_collection_dir)
-import Methods_Collection_00 as mtdc
-
-warnings.filterwarnings("ignore", category=RuntimeWarning)
 
 # Set up logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
 
-# Add the Estimating-Mutual-Information-using-kNN directory to the Python path
-knn_mi_dir = os.path.join(current_dir, 'Estimating-Mutual-Information-using-kNN')
-sys.path.append(knn_mi_dir)
+# Constants
+INPUT_DIR = Path(__file__).parent / "1_Field_of_Nodes_baseline" / "simulation_outputs"
+OUTPUT_DIR = Path(__file__).parent / "2_Markov_Blanket_Analysis"
+NODE_COUNTS = [10, 50]
+CONNECT_FRAC = [0.4, 0.9]
+TIME_STEPS = 30
 
-# Add the Methods directory to the Python path
-methods_dir = os.path.join(current_dir, 'Methods')
-sys.path.append(methods_dir)
+def identify_markov_blanket(G, node):
+    """Identify the Markov blanket for a given node in the graph."""
+    parents = list(G.predecessors(node))
+    children = list(G.successors(node))
+    spouses = set()
+    for child in children:
+        spouses.update(G.predecessors(child))
+    spouses.discard(node)
+    
+    blanket = set(parents + children + list(spouses))
+    return blanket
 
-# Create output directory if it doesn't exist
-output_dir = os.path.join(current_dir, "Example_3")
-os.makedirs(output_dir, exist_ok=True)
+def analyze_markov_blankets(G, node_states):
+    """Analyze Markov blankets for all nodes in the graph."""
+    n_nodes = len(G)
+    blankets = {}
+    for node in range(n_nodes):
+        blankets[node] = identify_markov_blanket(G, node)
+    
+    return blankets
 
-# Function to save results to a file
-def save_results(data, file_path):
-    with open(file_path, 'w') as f:
-        for key, value in data.items():
-            f.write(f"{key}: {value}\n")
+def calculate_mi_relationships(node_states, blankets):
+    """Calculate MI relationships between internal, blanket, and external states."""
+    n_nodes = node_states.shape[1]
+    relationships = {}
+    
+    for node in range(n_nodes):
+        blanket = blankets[node]
+        external = set(range(n_nodes)) - set([node]) - blanket
+        
+        internal_state = node_states[:, node]
+        blanket_state = node_states[:, list(blanket)].mean(axis=1)
+        external_state = node_states[:, list(external)].mean(axis=1)
+        
+        relationships[node] = {
+            'internal_blanket_mi': kraskov_mi(internal_state, blanket_state),
+            'internal_external_mi': kraskov_mi(internal_state, external_state),
+            'blanket_external_mi': kraskov_mi(blanket_state, external_state)
+        }
+    
+    return relationships
 
-# Step 1: Generate a random network
-logging.info("Generating random network...")
-G = nx.erdos_renyi_graph(n=100, p=0.01, seed=42)
-logging.info(f"Generated network with {G.number_of_nodes()} nodes and {G.number_of_edges()} edges")
+def plot_mi_relationships(relationships, output_path):
+    """Plot MI relationships for all nodes."""
+    n_nodes = len(relationships)
+    internal_blanket_mi = [rel['internal_blanket_mi'] for rel in relationships.values()]
+    internal_external_mi = [rel['internal_external_mi'] for rel in relationships.values()]
+    blanket_external_mi = [rel['blanket_external_mi'] for rel in relationships.values()]
+    
+    plt.figure(figsize=(12, 6))
+    plt.bar(range(n_nodes), internal_blanket_mi, alpha=0.5, label='Internal-Blanket MI')
+    plt.bar(range(n_nodes), internal_external_mi, alpha=0.5, label='Internal-External MI')
+    plt.bar(range(n_nodes), blanket_external_mi, alpha=0.5, label='Blanket-External MI')
+    
+    plt.xlabel('Node')
+    plt.ylabel('Mutual Information')
+    plt.title('MI Relationships for Each Node')
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(output_path)
+    plt.close()
 
-# Step 2: Simulate and apply information theory measures
-logging.info("Calculating Mutual Information using KSG1_MI...")
-samples = np.random.rand(100, 100)  # Ensure samples have an even number of dimensions
-if samples.shape[1] % 2 != 0:
-    samples = np.hstack((samples, np.zeros((samples.shape[0], 1))))  # Pad with zeros if odd
+def analyze_simulation_results(input_dir, output_dir):
+    """Analyze simulation results and generate Markov blanket analysis."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    
+    for connect_frac in CONNECT_FRAC:
+        for n in NODE_COUNTS:
+            logger.info(f"Analyzing results for connect_frac={connect_frac:.2f}, n={n}")
+            
+            # Load simulation results
+            input_file = input_dir / f"connect{connect_frac:.2f}_n{n}" / "simulation_results.json"
+            with open(input_file, 'r') as f:
+                results = json.load(f)
+            
+            node_states = np.array(results['node_states'])
+            graph_structure = np.array(results['graph_structure'])
+            G = nx.from_numpy_array(graph_structure, create_using=nx.DiGraph)
+            
+            # Analyze Markov blankets
+            blankets = analyze_markov_blankets(G, node_states)
+            
+            # Calculate MI relationships
+            relationships = calculate_mi_relationships(node_states, blankets)
+            
+            # Save results
+            output_subdir = output_dir / f"connect{connect_frac:.2f}_n{n}"
+            output_subdir.mkdir(parents=True, exist_ok=True)
+            
+            with open(output_subdir / "markov_blankets.json", 'w') as f:
+                json.dump({str(k): list(v) for k, v in blankets.items()}, f, indent=2)
+            
+            with open(output_subdir / "mi_relationships.json", 'w') as f:
+                json.dump(relationships, f, indent=2)
+            
+            # Plot MI relationships
+            plot_mi_relationships(relationships, output_subdir / "mi_relationships.png")
+            
+            logger.info(f"Analysis complete for connect_frac={connect_frac:.2f}, n={n}")
 
-mi_ksg1 = calculate_mi(samples, method=mtdc.KSG1_MI, k=3, norm=2)  # Ensure norm is within valid range
-logging.info(f"KSG1_MI result: {mi_ksg1}")
+def main():
+    start_time = time.time()
+    logger.info("Starting Markov Blanket Analysis")
+    
+    analyze_simulation_results(INPUT_DIR, OUTPUT_DIR)
+    
+    end_time = time.time()
+    execution_time = end_time - start_time
+    logger.info(f"Analysis complete. Total execution time: {execution_time:.2f} seconds")
 
-# Step 3: Visualize the network
-logging.info("Visualizing network...")
-plt.figure(figsize=(10, 10))
-pos = nx.spring_layout(G, seed=42)
-nx.draw(G, pos, with_labels=True, node_size=50, node_color="skyblue", edge_color="gray")
-plt.title("Random Network Visualization")
-plt.savefig(os.path.join(output_dir, "network_visualization.png"))
-plt.close()
-logging.info("Network visualization saved")
-
-# Create heatmap based on node degrees
-degree_matrix = nx.to_numpy_array(G)
-plt.figure(figsize=(12, 10))
-sns.heatmap(degree_matrix, cmap="YlOrRd", square=True)
-plt.title("Node Degree Heatmap")
-plt.savefig(os.path.join(output_dir, "degree_heatmap.png"))
-plt.close()
-
-# Create heatmap based on mutual information
-mi_matrix = np.zeros((G.number_of_nodes(), G.number_of_nodes()))
-for i in range(G.number_of_nodes()):
-    for j in range(G.number_of_nodes()):
-        mi_matrix[i, j] = node_pair_mi(G, i, j)
-
-plt.figure(figsize=(12, 10))
-sns.heatmap(mi_matrix, cmap="viridis", square=True)
-plt.title("Mutual Information Heatmap")
-plt.savefig(os.path.join(output_dir, "mi_heatmap.png"))
-plt.close()
-
-# Step 4: Save the results
-logging.info("Saving KSG1_MI result...")
-with open(os.path.join(output_dir, "mi_ksg1.txt"), "w") as f:
-    f.write(f"Mutual Information (KSG1): {mi_ksg1}\n")
-
-# Apply all MI measures
-logging.info("Applying all MI measures...")
-results = apply_all_MI_measures(G)
-
-# Save all results to files
-logging.info("Saving all MI measure results...")
-for method, result in results.items():
-    with open(os.path.join(output_dir, f"{method}.txt"), "w") as f:
-        f.write(f"{method}: {result}\n")
-    logging.info(f"{method}: {result}")
-
-# After applying methods, create a heatmap of the results
-method_results = {method: result for method, result in results.items() if not isinstance(result, str)}
-result_matrix = np.array(list(method_results.values())).reshape(-1, 1)
-plt.figure(figsize=(8, 12))
-sns.heatmap(result_matrix, annot=True, fmt=".4f", cmap="coolwarm", 
-            yticklabels=list(method_results.keys()), xticklabels=["MI Value"])
-plt.title("Mutual Information Estimation Results")
-plt.tight_layout()
-plt.savefig(os.path.join(output_dir, "mi_results_heatmap.png"))
-plt.close()
-
-# Step 5: Analyze Markov Blankets
-logging.info("Analyzing Markov Blankets...")
-interaction_matrix = nx.to_numpy_array(G)
-state_data = np.random.rand(25, G.number_of_nodes())  # Simulated state data
-
-# Create MarkovBlanket instance and analyze
-mb = MarkovBlanket(interaction_matrix)
-blankets = mb.define_blankets()
-dysfunction_indices = mb.compute_dysfunction_indices(blankets, state_data)
-dmbs = mb.identify_dmbs(dysfunction_indices)
-
-# Save Markov Blanket related results
-save_results(dysfunction_indices, os.path.join(output_dir, "dysfunction_indices.csv"))
-save_results(dmbs, os.path.join(output_dir, "dmbs.csv"))
-
-# Visualize Markov Blanket related results
-visualize_state_data(state_data)
-visualize_dysfunction_indices(dysfunction_indices)
-if dmbs:
-    visualize_dmbs(dmbs)
-else:
-    logging.warning("No DMBs to visualize.")
-visualize_markov_blankets(blankets, len(interaction_matrix))
-
-logging.info("Analysis complete. All results saved.")
+if __name__ == "__main__":
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        main()

@@ -346,7 +346,7 @@ def generate_faceted_mi_timeseries(simulation_results, output_dir):
     
     for connect_frac, n_results in simulation_results.items():
         for n, result in n_results.items():
-            node_states = np.array(result['node_states'])  # Convert to numpy array
+            node_states = np.array(result['node_states'])
             
             mi_timeseries = calculate_mi_timeseries(node_states, mi_methods)
             
@@ -362,13 +362,61 @@ def generate_faceted_mi_timeseries(simulation_results, output_dir):
             create_node_values_timeseries_plot(node_states, float(connect_frac), int(n), timeseries_path)
             
             # Create network animation GIF
-            # Note: You'll need to pass the graph structure here. For this example, I'm assuming you have it.
-            # You might need to modify this part based on how you're storing the graph structure.
-            G = nx.from_numpy_array(result.get('graph_structure', np.zeros((n, n))))
+            G = nx.from_numpy_array(result.get('graph_structure', np.zeros((int(n), int(n)))))
             gif_path = scenario_dir / f'network_animation.gif'
             create_network_animation_gif(G, node_states, gif_path)
             
+            # Generate plaintext files for full simulation trace and calculations
+            generate_plaintext_outputs(node_states, mi_timeseries, float(connect_frac), int(n), scenario_dir)
+            
             logger.info(f"Generated outputs for connect_frac={connect_frac:.2f}, n={n} in {scenario_dir}")
+
+def generate_plaintext_outputs(node_states, mi_timeseries, connect_frac, n, output_dir):
+    """
+    Generate plaintext files for full simulation trace and all calculations through time.
+    
+    Args:
+    node_states (np.array): Array of node states over time
+    mi_timeseries (dict): Dictionary of MI timeseries for different methods
+    connect_frac (float): Connectivity fraction
+    n (int): Number of nodes
+    output_dir (Path): Directory to save the output files
+    """
+    # Full simulation trace
+    with open(output_dir / 'full_simulation_trace.txt', 'w') as f:
+        f.write(f"Full Simulation Trace (connect_frac={connect_frac:.2f}, n={n})\n")
+        f.write("Time Step, " + ", ".join([f"Node {i}" for i in range(n)]) + "\n")
+        for t, state in enumerate(node_states):
+            f.write(f"{t}, " + ", ".join([f"{value:.4f}" for value in state]) + "\n")
+    
+    # MI calculations through time
+    for method, mi_data in mi_timeseries.items():
+        with open(output_dir / f'mi_calculations_{method}.txt', 'w') as f:
+            f.write(f"{method} MI Calculations (connect_frac={connect_frac:.2f}, n={n})\n")
+            f.write("Time Step, Node Pair, MI Value\n")
+            for t in range(mi_data.shape[0]):
+                for i in range(n):
+                    for j in range(i+1, n):
+                        f.write(f"{t}, ({i},{j}), {mi_data[t,i,j]:.6f}\n")
+    
+    # Summary statistics
+    with open(output_dir / 'summary_statistics.txt', 'w') as f:
+        f.write(f"Summary Statistics (connect_frac={connect_frac:.2f}, n={n})\n\n")
+        
+        # Node state statistics
+        f.write("Node State Statistics:\n")
+        f.write(f"Mean: {np.mean(node_states):.4f}\n")
+        f.write(f"Std Dev: {np.std(node_states):.4f}\n")
+        f.write(f"Min: {np.min(node_states):.4f}\n")
+        f.write(f"Max: {np.max(node_states):.4f}\n\n")
+        
+        # MI statistics
+        for method, mi_data in mi_timeseries.items():
+            f.write(f"{method} MI Statistics:\n")
+            f.write(f"Mean: {np.mean(mi_data):.6f}\n")
+            f.write(f"Std Dev: {np.std(mi_data):.6f}\n")
+            f.write(f"Min: {np.min(mi_data):.6f}\n")
+            f.write(f"Max: {np.max(mi_data):.6f}\n\n")
 
 # Update the main simulation function to include the new faceted MI timeseries generation
 def run_simulation(connect_fracs, node_counts, time_steps, seed, output_dir):

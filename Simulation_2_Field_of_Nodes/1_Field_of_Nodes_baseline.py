@@ -21,12 +21,12 @@ from Field_of_Nodes_Methods import (
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
-# Constants
-OUTPUT_DIR = Path(__file__).parent / "1_Field_of_Nodes_baseline"
-NODE_COUNTS = [10, 50]  
+# Variables
+OUTPUT_DIR = Path(__file__).parent / "Outputs"
+NODE_COUNTS = [10, 20]  
 CONNECT_FRAC = [0.3, 0.7]  
 SEED = 42
-TIME_STEPS = 200
+TIME_STEPS = 20
 
 def save_simulation_results(node_values, p, n, output_dir):
     """Save simulation results to a JSON file."""

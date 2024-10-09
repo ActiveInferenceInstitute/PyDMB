@@ -1,0 +1,20 @@
+Summary Statistics (connect_frac=0.50, n=50)
+
+Node State Statistics:
+Mean: 0.4856
+Std Dev: 0.1066
+Min: 0.1147
+Max: 0.8521
+
+Kraskov MI Statistics:
+Mean: 0.023719
+Std Dev: 0.155805
+Min: 0.000000
+Max: 1.500000
+
+Correlation MI Statistics:
+Mean: inf
+Std Dev: nan
+Min: 0.000000
+Max: inf
+

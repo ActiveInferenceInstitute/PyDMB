@@ -13,6 +13,19 @@ from Methods.PyDMB_information_methods import kraskov_mi, correlation_based_mi
 
 logger = logging.getLogger(__name__)
 
+def load_graph_from_json(file_path):
+    """Load graph structure from node_connections.json file."""
+    with open(file_path, 'r') as f:
+        connections = json.load(f)
+    
+    G = nx.DiGraph()
+    for node, neighbors in connections.items():
+        G.add_node(int(node))
+        for neighbor in neighbors:
+            G.add_edge(int(node), neighbor)
+    
+    return G
+
 def sigmoid(x: float) -> float:
     return 1 / (1 + np.exp(-x))
 
@@ -486,6 +499,226 @@ def generate_network_topology_description(G, connect_frac, n, output_path, conne
     with open(connections_path, 'w') as f:
         json.dump(node_connections, f, indent=2)
 
+def identify_markov_blanket(G, node):
+    """Identify the Markov blanket for a given node in the graph."""
+    parents = list(G.predecessors(node))
+    children = list(G.successors(node))
+    coparents = set()
+    for child in children:
+        coparents.update(G.predecessors(child))
+    coparents.discard(node)
+    
+    blanket = set(parents + children + list(coparents))
+    return blanket
+
+def analyze_markov_blankets(G):
+    """Analyze Markov blankets for all nodes in the graph."""
+    n_nodes = len(G)
+    blankets = {}
+    for node in range(n_nodes):
+        blankets[node] = identify_markov_blanket(G, node)
+    
+    return blankets
+
+def calculate_mi_relationships(node_states, blankets):
+    """Calculate MI relationships between internal, blanket, and external states."""
+    n_nodes = node_states.shape[1]
+    relationships = {}
+    
+    for node in range(n_nodes):
+        blanket = blankets[node]
+        external = set(range(n_nodes)) - set([node]) - blanket
+        
+        internal_state = node_states[:, node]
+        blanket_state = node_states[:, list(blanket)].mean(axis=1) if blanket else np.zeros_like(internal_state)
+        external_state = node_states[:, list(external)].mean(axis=1) if external else np.zeros_like(internal_state)
+        
+        relationships[node] = {}
+        
+        try:
+            relationships[node]['internal_blanket_mi'] = kraskov_mi(internal_state, blanket_state) if blanket else 0
+        except Exception as e:
+            logger.warning(f"Error calculating internal-blanket MI for node {node}: {str(e)}")
+            relationships[node]['internal_blanket_mi'] = np.nan
+        
+        try:
+            relationships[node]['internal_external_mi'] = kraskov_mi(internal_state, external_state) if external else 0
+        except Exception as e:
+            logger.warning(f"Error calculating internal-external MI for node {node}: {str(e)}")
+            relationships[node]['internal_external_mi'] = np.nan
+        
+        try:
+            relationships[node]['blanket_external_mi'] = kraskov_mi(blanket_state, external_state) if blanket and external else 0
+        except Exception as e:
+            logger.warning(f"Error calculating blanket-external MI for node {node}: {str(e)}")
+            relationships[node]['blanket_external_mi'] = np.nan
+    
+    return relationships
+
+def plot_mi_relationships(relationships, output_path):
+    """Plot MI relationships for all nodes as clustered bar chart."""
+    n_nodes = len(relationships)
+    mi_types = ['internal_blanket_mi', 'internal_external_mi', 'blanket_external_mi']
+    
+    # Prepare data
+    data = {mi_type: [relationships[node][mi_type] for node in range(n_nodes)] for mi_type in mi_types}
+    
+    # Set up the plot
+    fig, ax = plt.subplots(figsize=(max(12, n_nodes * 0.5), 8))
+    
+    # Set the width of each bar and the positions of the bars
+    width = 0.25
+    x = np.arange(n_nodes)
+    
+    # Create the bars
+    rects1 = ax.bar(x - width, data['internal_blanket_mi'], width, label='Internal-Blanket MI', alpha=0.8)
+    rects2 = ax.bar(x, data['internal_external_mi'], width, label='Internal-External MI', alpha=0.8)
+    rects3 = ax.bar(x + width, data['blanket_external_mi'], width, label='Blanket-External MI', alpha=0.8)
+    
+    # Customize the plot
+    ax.set_xlabel('Node')
+    ax.set_ylabel('Mutual Information')
+    ax.set_title('MI Relationships for Each Node')
+    ax.set_xticks(x)
+    ax.set_xticklabels(range(n_nodes))
+    ax.legend()
+    
+    # Add value labels on top of each bar
+    def autolabel(rects):
+        for rect in rects:
+            height = rect.get_height()
+            ax.annotate(f'{height:.2f}',
+                        xy=(rect.get_x() + rect.get_width() / 2, height),
+                        xytext=(0, 3),  # 3 points vertical offset
+                        textcoords="offset points",
+                        ha='center', va='bottom', rotation=90, fontsize=8)
+
+    autolabel(rects1)
+    autolabel(rects2)
+    autolabel(rects3)
+    
+    # Adjust layout and save
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=300, bbox_inches='tight')
+    plt.close()
+
+def plot_markov_blanket_sizes(blankets, output_path):
+    """Plot the sizes of Markov blankets for all nodes."""
+    sizes = [len(blanket) for blanket in blankets.values()]
+    plt.figure(figsize=(10, 6))
+    plt.bar(range(len(sizes)), sizes)
+    plt.xlabel('Node')
+    plt.ylabel('Markov Blanket Size')
+    plt.title('Markov Blanket Sizes for Each Node')
+    plt.tight_layout()
+    plt.savefig(output_path)
+    plt.close()
+
+def plot_mi_relationships_heatmap(relationships, output_path):
+    """Plot MI relationships as a heatmap."""
+    n_nodes = len(relationships)
+    mi_types = ['internal_blanket_mi', 'internal_external_mi', 'blanket_external_mi']
+    
+    mi_data = np.zeros((n_nodes, len(mi_types)))
+    for i, node in enumerate(relationships):
+        for j, mi_type in enumerate(mi_types):
+            mi_data[i, j] = relationships[node][mi_type]
+    
+    plt.figure(figsize=(12, 8))
+    sns.heatmap(mi_data, annot=True, fmt='.2f', cmap='YlOrRd',
+                xticklabels=['Internal-Blanket', 'Internal-External', 'Blanket-External'],
+                yticklabels=range(n_nodes))
+    
+    plt.title('Mutual Information Relationships Heatmap')
+    plt.xlabel('MI Type')
+    plt.ylabel('Node')
+    plt.tight_layout()
+    plt.savefig(output_path)
+    plt.close()
+
+def plot_markov_blanket_network(G, blankets, output_path):
+    """Plot the network with Markov blankets highlighted."""
+    pos = nx.spring_layout(G)
+    fig, ax = plt.subplots(figsize=(12, 8))
+    
+    # Plot all nodes and edges
+    nx.draw_networkx_edges(G, pos, ax=ax, arrows=True)
+    nx.draw_networkx_nodes(G, pos, node_color='lightgray', node_size=300, ax=ax)
+    nx.draw_networkx_labels(G, pos, ax=ax)
+    
+    # Highlight Markov blankets for a subset of nodes
+    colors = plt.cm.rainbow(np.linspace(0, 1, len(blankets)))
+    for i, (node, blanket) in enumerate(list(blankets.items())[:5]):  # Highlight first 5 nodes
+        nx.draw_networkx_nodes(G, pos, nodelist=[node], node_color=['red'], node_size=500, ax=ax)
+        nx.draw_networkx_nodes(G, pos, nodelist=list(blanket), node_color=[colors[i]] * len(blanket), node_size=300, alpha=0.5, ax=ax)
+    
+    plt.title('Network with Markov Blankets Highlighted')
+    ax.axis('off')
+    plt.tight_layout()
+    plt.savefig(output_path, bbox_inches='tight')
+    plt.close()
+
+def plot_mi_time_series(node_states, blankets, relationships, output_path):
+    """Plot time series of MI relationships for each node as a facet plot."""
+    n_nodes = node_states.shape[1]
+    time_steps = node_states.shape[0]
+    window_size = 50  # Rolling window size for MI calculation
+    
+    # Select a subset of nodes to plot (e.g., first 5 nodes)
+    nodes_to_plot = min(10, n_nodes)
+    
+    fig, axes = plt.subplots(nodes_to_plot, 3, figsize=(20, 4*nodes_to_plot), sharex=True)
+    fig.suptitle('Time Series of MI Relationships for Each Node', fontsize=16)
+    
+    mi_types = ['internal_blanket_mi', 'internal_external_mi', 'blanket_external_mi']
+    mi_labels = ['Internal-Blanket MI', 'Internal-External MI', 'Blanket-External MI']
+    
+    for node in range(nodes_to_plot):
+        blanket = blankets[node]
+        external = set(range(n_nodes)) - set([node]) - blanket
+        
+        for i, (mi_type, mi_label) in enumerate(zip(mi_types, mi_labels)):
+            mi_series = []
+            for t in range(window_size, time_steps):
+                internal_state = node_states[t-window_size:t, node]
+                blanket_state = node_states[t-window_size:t, list(blanket)].mean(axis=1) if blanket else np.zeros_like(internal_state)
+                external_state = node_states[t-window_size:t, list(external)].mean(axis=1) if external else np.zeros_like(internal_state)
+                
+                try:
+                    if mi_type == 'internal_blanket_mi':
+                        mi = kraskov_mi(internal_state, blanket_state) if blanket else 0
+                    elif mi_type == 'internal_external_mi':
+                        mi = kraskov_mi(internal_state, external_state) if external else 0
+                    else:  # blanket_external_mi
+                        mi = kraskov_mi(blanket_state, external_state) if blanket and external else 0
+                    mi_series.append(mi)
+                except Exception as e:
+                    logger.warning(f"Error calculating {mi_type} for node {node} at time step {t}: {str(e)}")
+                    mi_series.append(np.nan)
+            
+            axes[node, i].plot(range(window_size, time_steps), mi_series)
+            axes[node, i].set_title(f'Node {node}: {mi_label}')
+            axes[node, i].set_ylabel('Mutual Information')
+            
+            if node == nodes_to_plot - 1:
+                axes[node, i].set_xlabel('Time Step')
+            
+            # Add logging for debugging
+            if mi_series:
+                min_mi = np.nanmin(mi_series)
+                max_mi = np.nanmax(mi_series)
+                if np.isfinite(min_mi) and np.isfinite(max_mi):
+                    logger.info(f"Node {node}, {mi_label}: Min MI = {min_mi:.4f}, Max MI = {max_mi:.4f}")
+                else:
+                    logger.warning(f"Node {node}, {mi_label}: All MI values are NaN")
+            else:
+                logger.warning(f"Node {node}, {mi_label}: No valid MI values calculated")
+    
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    logger.info(f"MI time series plot saved to {output_path}")
+
 # Update the main simulation function to include the new faceted MI timeseries generation
 def run_simulation(connect_fracs, node_counts, time_steps, seed, output_dir):
     # ... (previous simulation code)
@@ -503,5 +736,3 @@ def run_simulation(connect_fracs, node_counts, time_steps, seed, output_dir):
 
     # Generate all outputs including faceted MI timeseries plots
     generate_faceted_mi_timeseries(simulation_results, output_dir / "simulation_outputs")
-
-    # ... (rest of the function remains unchanged)

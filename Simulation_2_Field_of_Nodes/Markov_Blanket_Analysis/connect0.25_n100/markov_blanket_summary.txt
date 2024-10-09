@@ -1,0 +1,17 @@
+Markov Blanket Analysis Summary
+================================
+
+Number of nodes: 100
+Average Markov blanket size: 98.92
+Median Markov blanket size: 99.00
+Minimum Markov blanket size: 97
+Maximum Markov blanket size: 99
+
+Average Internal-Blanket MI: 0.0061
+Average Internal-External MI: 0.0002
+Average Blanket-External MI: 0.0003
+
+Number of nodes with valid MI calculations:
+Internal-Blanket MI: 100
+Internal-External MI: 100
+Blanket-External MI: 100

@@ -23,8 +23,8 @@ logger = logging.getLogger(__name__)
 
 # Variables
 OUTPUT_DIR = Path(__file__).parent / "Outputs"
-NODE_COUNTS = [30, 100]  
-CONNECT_FRAC = [0.1, 0.3]  
+NODE_COUNTS = [100]  
+CONNECT_FRAC = [0.05, 0.15, 0.25]  
 SEED = 77
 TIME_STEPS = 100
 

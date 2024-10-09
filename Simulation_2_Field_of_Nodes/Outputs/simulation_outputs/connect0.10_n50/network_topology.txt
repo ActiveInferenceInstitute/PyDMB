@@ -1,0 +1,61 @@
+Network Topology Description (connect_frac=0.10, n=50)
+
+Number of nodes: 50
+Number of edges: 145
+Average degree: 5.80
+Density: 0.1184
+The graph is connected.
+Average shortest path length: 2.3755
+Global clustering coefficient: 0.1143
+
+Node degrees:
+Node 0: 7
+Node 1: 11
+Node 2: 3
+Node 3: 9
+Node 4: 4
+Node 5: 5
+Node 6: 7
+Node 7: 4
+Node 8: 7
+Node 9: 4
+Node 10: 7
+Node 11: 5
+Node 12: 8
+Node 13: 3
+Node 14: 12
+Node 15: 4
+Node 16: 6
+Node 17: 5
+Node 18: 5
+Node 19: 16
+Node 20: 5
+Node 21: 7
+Node 22: 3
+Node 23: 5
+Node 24: 7
+Node 25: 6
+Node 26: 8
+Node 27: 1
+Node 28: 5
+Node 29: 7
+Node 30: 5
+Node 31: 4
+Node 32: 6
+Node 33: 5
+Node 34: 6
+Node 35: 5
+Node 36: 4
+Node 37: 10
+Node 38: 6
+Node 39: 2
+Node 40: 3
+Node 41: 3
+Node 42: 7
+Node 43: 1
+Node 44: 10
+Node 45: 4
+Node 46: 6
+Node 47: 5
+Node 48: 5
+Node 49: 7

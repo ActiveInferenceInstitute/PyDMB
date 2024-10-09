@@ -7,11 +7,14 @@ import logging
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from tqdm import tqdm
 import warnings
+import time
+import json
 
 sys.path.append(str(Path(__file__).parent.parent))
 
 from Field_of_Nodes_Methods import (
-    process_p_value, create_faceted_timeseries_plot, create_network_animation_gif
+    process_p_value, create_faceted_timeseries_plot, create_network_animation_gif,
+    create_node_values_timeseries_plot, generate_faceted_mi_timeseries
 )
 
 # Set up logging
@@ -20,43 +23,81 @@ logger = logging.getLogger(__name__)
 
 # Constants
 OUTPUT_DIR = Path(__file__).parent / "1_Field_of_Nodes_baseline"
-NODE_COUNTS = [10, 50]  # Reduced to 2 options: minimum and maximum
-P_VALUES = [0.01, 0.5]  # Reduced to 2 options: minimum and maximum
+NODE_COUNTS = [10, 50]  
+CONNECT_FRAC = [0.3, 0.7]  
 SEED = 42
-TIME_STEPS = 100  # Increased to 100 for better visualization of dynamics
+TIME_STEPS = 200
+
+def save_simulation_results(node_values, p, n, output_dir):
+    """Save simulation results to a JSON file."""
+    results = {
+        "connectivity_fraction": p,
+        "node_count": n,
+        "time_steps": len(node_values),
+        "node_values": node_values.tolist()
+    }
+    
+    filename = f"simulation_results_p{p:.2f}_n{n}.json"
+    filepath = output_dir / filename
+    
+    with open(filepath, 'w') as f:
+        json.dump(results, f, indent=2)
+    
+    logger.info(f"Simulation results saved to {filepath}")
 
 def main():
+    start_time = time.time()
+    logger.info("Starting Field of Nodes baseline analysis")
+    
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    logger.info(f"Output directory created: {OUTPUT_DIR}")
+    
     all_graphs = {}
     all_node_values = {}
     all_mi_scores = {}
 
-    total_graphs = len(P_VALUES) * len(NODE_COUNTS)
+    total_graphs = len(CONNECT_FRAC) * len(NODE_COUNTS)
     logger.info(f"Generating {total_graphs} graphs in total")
+    logger.info(f"Node counts: {NODE_COUNTS}")
+    logger.info(f"Connectivity fractions: {CONNECT_FRAC}")
+    logger.info(f"Time steps: {TIME_STEPS}")
 
     with ProcessPoolExecutor() as executor:
-        futures = [executor.submit(process_p_value, p, NODE_COUNTS, TIME_STEPS, SEED) for p in P_VALUES]
-        for future in tqdm(as_completed(futures), total=len(P_VALUES), desc="Processing p values"):
-            p, _, graphs, node_values, mi_scores = future.result()
-            all_graphs[p] = graphs
-            all_node_values[p] = node_values
-            all_mi_scores[p] = mi_scores
+        futures = []
+        for p in CONNECT_FRAC:
+            logger.info(f"Submitting task for connectivity fraction: {p}")
+            future = executor.submit(process_p_value, p, NODE_COUNTS, TIME_STEPS, SEED)
+            futures.append(future)
+        
+        for future in tqdm(as_completed(futures), total=len(CONNECT_FRAC), desc="Processing connectivity fractions"):
+            try:
+                p, _, graphs, node_values, mi_scores = future.result()
+                all_graphs[p] = graphs
+                all_node_values[p] = node_values
+                all_mi_scores[p] = mi_scores
+                logger.info(f"Completed processing for connectivity fraction: {p}")
+            except Exception as e:
+                logger.error(f"Error processing connectivity fraction: {e}")
 
-    # Create faceted timeseries plot
-    faceted_timeseries_path = OUTPUT_DIR / 'faceted_mi_timeseries.png'
-    create_faceted_timeseries_plot(all_mi_scores, P_VALUES, NODE_COUNTS, faceted_timeseries_path)
-    logger.info(f"Faceted MI timeseries plot saved to {faceted_timeseries_path}")
+    logger.info("Graph generation and analysis complete")
 
-    # Create network animation GIFs
-    for p in P_VALUES:
+    # Prepare the simulation results in the format expected by generate_faceted_mi_timeseries
+    simulation_results = {}
+    for p in CONNECT_FRAC:
+        simulation_results[p] = {}
         for i, n in enumerate(NODE_COUNTS):
-            G = nx.from_numpy_array(all_graphs[p][i])
-            node_values = all_node_values[p][i]
-            gif_path = OUTPUT_DIR / f'network_animation_p{p:.2f}_n{n}.gif'
-            create_network_animation_gif(G, node_values, gif_path)
-            logger.info(f"Network animation GIF saved to {gif_path}")
+            simulation_results[p][n] = {
+                'node_states': all_node_values[p][i],
+                'graph_structure': all_graphs[p][i]
+            }
+    
+    output_dir = OUTPUT_DIR / 'simulation_outputs'
+    generate_faceted_mi_timeseries(simulation_results, output_dir)
+    logger.info(f"All simulation outputs saved in {output_dir}")
 
-    logger.info("Analysis complete.")
+    end_time = time.time()
+    execution_time = end_time - start_time
+    logger.info(f"Analysis complete. Total execution time: {execution_time:.2f} seconds")
 
 if __name__ == "__main__":
     with warnings.catch_warnings():

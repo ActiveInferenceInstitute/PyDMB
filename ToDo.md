@@ -27,6 +27,9 @@
   - Align with Generalized Notation standards.
   - Develop based on the open-source tech tree.
 
+- **Connect with Disconnection Hypothesis**
+  - Set up different network topologies and simulate the disconnection hypothesis.- 
+
 # Code Quality and Maintenance
 
 - **Testing**

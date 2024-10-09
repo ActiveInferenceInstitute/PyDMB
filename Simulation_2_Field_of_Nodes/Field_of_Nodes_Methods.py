@@ -347,6 +347,7 @@ def generate_faceted_mi_timeseries(simulation_results, output_dir):
     for connect_frac, n_results in simulation_results.items():
         for n, result in n_results.items():
             node_states = np.array(result['node_states'])
+            graph_structure = result['graph_structure']
             
             mi_timeseries = calculate_mi_timeseries(node_states, mi_methods)
             
@@ -362,14 +363,44 @@ def generate_faceted_mi_timeseries(simulation_results, output_dir):
             create_node_values_timeseries_plot(node_states, float(connect_frac), int(n), timeseries_path)
             
             # Create network animation GIF
-            G = nx.from_numpy_array(result.get('graph_structure', np.zeros((int(n), int(n)))))
+            G = nx.from_numpy_array(graph_structure)
             gif_path = scenario_dir / f'network_animation.gif'
             create_network_animation_gif(G, node_states, gif_path)
             
             # Generate plaintext files for full simulation trace and calculations
             generate_plaintext_outputs(node_states, mi_timeseries, float(connect_frac), int(n), scenario_dir)
             
+            # Create and save network representation
+            network_path = scenario_dir / f'network_representation.png'
+            create_network_representation(G, float(connect_frac), int(n), network_path)
+            
+            # Generate network topology description
+            topology_path = scenario_dir / f'network_topology.txt'
+            connections_path = scenario_dir / f'node_connections.json'
+            generate_network_topology_description(G, float(connect_frac), int(n), topology_path, connections_path)
+            
             logger.info(f"Generated outputs for connect_frac={connect_frac:.2f}, n={n} in {scenario_dir}")
+
+def create_network_representation(G, connect_frac, n, output_path):
+    """
+    Create and save a static representation of the network structure.
+    
+    Args:
+    G (networkx.Graph): The network graph
+    connect_frac (float): Connectivity fraction
+    n (int): Number of nodes
+    output_path (str): Path to save the output image
+    """
+    plt.figure(figsize=(10, 8))
+    pos = nx.spring_layout(G)
+    nx.draw(G, pos, with_labels=True, node_color='lightblue', 
+            node_size=500, font_size=10, font_weight='bold')
+    
+    plt.title(f'Network Structure (connect_frac={connect_frac:.2f}, n={n})')
+    plt.axis('off')
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=300, bbox_inches='tight')
+    plt.close()
 
 def generate_plaintext_outputs(node_states, mi_timeseries, connect_frac, n, output_dir):
     """
@@ -417,6 +448,43 @@ def generate_plaintext_outputs(node_states, mi_timeseries, connect_frac, n, outp
             f.write(f"Std Dev: {np.std(mi_data):.6f}\n")
             f.write(f"Min: {np.min(mi_data):.6f}\n")
             f.write(f"Max: {np.max(mi_data):.6f}\n\n")
+
+def generate_network_topology_description(G, connect_frac, n, output_path, connections_path):
+    """
+    Generate a plaintext file describing the network topology and a JSON file for node connections.
+    
+    Args:
+    G (networkx.Graph): The network graph
+    connect_frac (float): Connectivity fraction
+    n (int): Number of nodes
+    output_path (str): Path to save the output text file
+    connections_path (str): Path to save the node connections JSON file
+    """
+    with open(output_path, 'w') as f:
+        f.write(f"Network Topology Description (connect_frac={connect_frac:.2f}, n={n})\n\n")
+        
+        f.write(f"Number of nodes: {G.number_of_nodes()}\n")
+        f.write(f"Number of edges: {G.number_of_edges()}\n")
+        f.write(f"Average degree: {sum(dict(G.degree()).values()) / G.number_of_nodes():.2f}\n")
+        f.write(f"Density: {nx.density(G):.4f}\n")
+        
+        if nx.is_connected(G):
+            f.write("The graph is connected.\n")
+            f.write(f"Average shortest path length: {nx.average_shortest_path_length(G):.4f}\n")
+        else:
+            f.write("The graph is not connected.\n")
+            f.write(f"Number of connected components: {nx.number_connected_components(G)}\n")
+        
+        f.write(f"Global clustering coefficient: {nx.average_clustering(G):.4f}\n\n")
+        
+        f.write("Node degrees:\n")
+        for node, degree in G.degree():
+            f.write(f"Node {node}: {degree}\n")
+
+    # Create a separate JSON file for node connections
+    node_connections = {node: list(G.neighbors(node)) for node in G.nodes()}
+    with open(connections_path, 'w') as f:
+        json.dump(node_connections, f, indent=2)
 
 # Update the main simulation function to include the new faceted MI timeseries generation
 def run_simulation(connect_fracs, node_counts, time_steps, seed, output_dir):

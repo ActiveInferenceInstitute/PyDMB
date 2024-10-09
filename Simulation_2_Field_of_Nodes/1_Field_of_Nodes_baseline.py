@@ -23,10 +23,10 @@ logger = logging.getLogger(__name__)
 
 # Variables
 OUTPUT_DIR = Path(__file__).parent / "Outputs"
-NODE_COUNTS = [10, 20]  
-CONNECT_FRAC = [0.3, 0.7]  
-SEED = 42
-TIME_STEPS = 20
+NODE_COUNTS = [30, 100]  
+CONNECT_FRAC = [0.1, 0.3]  
+SEED = 77
+TIME_STEPS = 100
 
 def save_simulation_results(node_values, p, n, output_dir):
     """Save simulation results to a JSON file."""

@@ -4,8 +4,6 @@ from pathlib import Path
 import numpy as np
 import networkx as nx
 import logging
-from concurrent.futures import ProcessPoolExecutor, as_completed
-from tqdm import tqdm
 import warnings
 import time
 import json
@@ -14,34 +12,29 @@ import seaborn as sns
 
 sys.path.append(str(Path(__file__).parent.parent))
 
-from Field_of_Nodes_Methods import (
-    process_p_value, generate_faceted_mi_timeseries, kraskov_mi
-)
+from Field_of_Nodes_Methods import kraskov_mi
 
 # Set up logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
 # Constants
-INPUT_DIR = Path(__file__).parent / "1_Field_of_Nodes_baseline" / "simulation_outputs"
-OUTPUT_DIR = Path(__file__).parent / "2_Markov_Blanket_Analysis"
-NODE_COUNTS = [10, 50]
-CONNECT_FRAC = [0.4, 0.9]
-TIME_STEPS = 30
+INPUT_DIR = Path(__file__).parent / "Outputs" / "simulation_outputs"
+OUTPUT_DIR = Path(__file__).parent / "Markov_Blanket_Analysis"
 
 def identify_markov_blanket(G, node):
     """Identify the Markov blanket for a given node in the graph."""
     parents = list(G.predecessors(node))
     children = list(G.successors(node))
-    spouses = set()
+    coparents = set()
     for child in children:
-        spouses.update(G.predecessors(child))
-    spouses.discard(node)
+        coparents.update(G.predecessors(child))
+    coparents.discard(node)
     
-    blanket = set(parents + children + list(spouses))
+    blanket = set(parents + children + list(coparents))
     return blanket
 
-def analyze_markov_blankets(G, node_states):
+def analyze_markov_blankets(G):
     """Analyze Markov blankets for all nodes in the graph."""
     n_nodes = len(G)
     blankets = {}
@@ -91,31 +84,46 @@ def plot_mi_relationships(relationships, output_path):
     plt.savefig(output_path)
     plt.close()
 
+def plot_markov_blanket_sizes(blankets, output_path):
+    """Plot the sizes of Markov blankets for all nodes."""
+    sizes = [len(blanket) for blanket in blankets.values()]
+    plt.figure(figsize=(10, 6))
+    plt.bar(range(len(sizes)), sizes)
+    plt.xlabel('Node')
+    plt.ylabel('Markov Blanket Size')
+    plt.title('Markov Blanket Sizes for Each Node')
+    plt.tight_layout()
+    plt.savefig(output_path)
+    plt.close()
+
 def analyze_simulation_results(input_dir, output_dir):
     """Analyze simulation results and generate Markov blanket analysis."""
     output_dir.mkdir(parents=True, exist_ok=True)
     
-    for connect_frac in CONNECT_FRAC:
-        for n in NODE_COUNTS:
-            logger.info(f"Analyzing results for connect_frac={connect_frac:.2f}, n={n}")
+    for scenario_dir in input_dir.iterdir():
+        if scenario_dir.is_dir():
+            logger.info(f"Analyzing results in {scenario_dir}")
             
             # Load simulation results
-            input_file = input_dir / f"connect{connect_frac:.2f}_n{n}" / "simulation_results.json"
-            with open(input_file, 'r') as f:
-                results = json.load(f)
+            with open(scenario_dir / "full_simulation_trace.txt", 'r') as f:
+                lines = f.readlines()[2:]  # Skip header lines
+                node_states = np.array([list(map(float, line.strip().split(',')[1:])) for line in lines])
             
-            node_states = np.array(results['node_states'])
+            # Load graph structure
+            graph_file = next(scenario_dir.glob("simulation_results_*.json"))
+            with open(graph_file, 'r') as f:
+                results = json.load(f)
             graph_structure = np.array(results['graph_structure'])
             G = nx.from_numpy_array(graph_structure, create_using=nx.DiGraph)
             
             # Analyze Markov blankets
-            blankets = analyze_markov_blankets(G, node_states)
+            blankets = analyze_markov_blankets(G)
             
             # Calculate MI relationships
             relationships = calculate_mi_relationships(node_states, blankets)
             
             # Save results
-            output_subdir = output_dir / f"connect{connect_frac:.2f}_n{n}"
+            output_subdir = output_dir / scenario_dir.name
             output_subdir.mkdir(parents=True, exist_ok=True)
             
             with open(output_subdir / "markov_blankets.json", 'w') as f:
@@ -127,7 +135,23 @@ def analyze_simulation_results(input_dir, output_dir):
             # Plot MI relationships
             plot_mi_relationships(relationships, output_subdir / "mi_relationships.png")
             
-            logger.info(f"Analysis complete for connect_frac={connect_frac:.2f}, n={n}")
+            # Plot Markov blanket sizes
+            plot_markov_blanket_sizes(blankets, output_subdir / "markov_blanket_sizes.png")
+            
+            # Generate summary statistics
+            with open(output_subdir / "markov_blanket_summary.txt", 'w') as f:
+                f.write(f"Markov Blanket Analysis Summary\n")
+                f.write(f"================================\n\n")
+                f.write(f"Number of nodes: {len(G)}\n")
+                f.write(f"Average Markov blanket size: {np.mean([len(b) for b in blankets.values()]):.2f}\n")
+                f.write(f"Median Markov blanket size: {np.median([len(b) for b in blankets.values()]):.2f}\n")
+                f.write(f"Minimum Markov blanket size: {min([len(b) for b in blankets.values()])}\n")
+                f.write(f"Maximum Markov blanket size: {max([len(b) for b in blankets.values()])}\n\n")
+                f.write(f"Average Internal-Blanket MI: {np.mean([r['internal_blanket_mi'] for r in relationships.values()]):.4f}\n")
+                f.write(f"Average Internal-External MI: {np.mean([r['internal_external_mi'] for r in relationships.values()]):.4f}\n")
+                f.write(f"Average Blanket-External MI: {np.mean([r['blanket_external_mi'] for r in relationships.values()]):.4f}\n")
+            
+            logger.info(f"Analysis complete for {scenario_dir}")
 
 def main():
     start_time = time.time()

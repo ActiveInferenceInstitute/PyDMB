@@ -8,6 +8,10 @@ from Stuck_State_Config_Methods import (
     generate_output_filename, NUM_ITERATIONS, LEARNING_RATE, WIGGLE_AMPLITUDE
 )
 
+import matplotlib
+# Set the backend to 'Agg' before importing pyplot
+matplotlib.use('Agg')
+
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 

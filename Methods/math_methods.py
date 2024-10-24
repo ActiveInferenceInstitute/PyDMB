@@ -3,147 +3,10 @@ import logging
 import os
 from typing import Callable, Any, Dict, List, Tuple
 import networkx as nx
+from sklearn.metrics import mutual_info_regression
+from sklearn.preprocessing import KBinsDiscretizer
 
-from .PyDMB_information_methods import estimate_mutual_information, compute_entropy
-
-class MarkovBlanket:
-    def __init__(self, interaction_matrix: np.ndarray):
-        """
-        Initialize the MarkovBlanket instance with the given interaction matrix.
-
-        Args:
-            interaction_matrix (np.ndarray): The interaction matrix representing the system.
-        """
-        self.interaction_matrix = interaction_matrix
-        logging.info("MarkovBlanket instance created.")
-
-    def define_blankets(self) -> dict:
-        """
-        Define the Markov blankets for each variable in the interaction matrix.
-
-        Returns:
-            dict: A dictionary where keys are variable indices and values are arrays of neighbor indices.
-        """
-        blankets = {}
-        num_variables = len(self.interaction_matrix)
-        for i in range(num_variables):
-            neighbors = np.where(self.interaction_matrix[i] > 0)[0]
-            blankets[i] = neighbors
-        logging.info("Blankets defined.")
-        return blankets
-
-    def compute_dysfunction_indices(self, blankets: dict, state_data: np.ndarray) -> dict:
-        """
-        Compute the dysfunction indices for all Markov blankets.
-
-        Args:
-            blankets (dict): A dictionary of Markov blankets.
-            state_data (np.ndarray): The state data for the variables.
-
-        Returns:
-            dict: A dictionary where keys are variable indices and values are dysfunction indices.
-        """
-        logging.info("Computing dysfunction indices for all Markov blankets")
-        dysfunction_indices = {}
-        num_variables = state_data.shape[1]
-        
-        for var in range(num_variables):
-            blanket = blankets[var]
-            mb_data = state_data[:, np.append(var, blanket)]
-            
-            # Ensure mb_data has an even number of dimensions
-            if mb_data.shape[1] % 2 != 0:
-                mb_data = np.hstack((mb_data, np.zeros((mb_data.shape[0], 1))))
-            
-            # Compute mutual information
-            mi = estimate_mutual_information(mb_data[:, 0], mb_data[:, 1:], method='ksg')
-            
-            # Compute entropy of the variable
-            h = compute_entropy(mb_data[:, 0])
-            
-            # Compute dysfunction index
-            di = 1 - (mi / h) if h != 0 else 1  # Maximum dysfunction when entropy is zero
-            
-            dysfunction_indices[var] = di
-            logging.debug(f"Computed dysfunction index for variable {var}: {di}")
-        
-        logging.info("Finished computing all dysfunction indices")
-        return dysfunction_indices
-
-    def identify_dmbs(self, dysfunction_indices: dict, threshold: float = 0.5) -> dict:
-        """
-        Identify dysfunctional Markov blankets (DMBs) based on dysfunction indices.
-
-        Args:
-            dysfunction_indices (dict): A dictionary of dysfunction indices.
-            threshold (float): The threshold for identifying DMBs.
-
-        Returns:
-            dict: A dictionary of DMBs.
-        """
-        dmbs = {var: idx for var, idx in dysfunction_indices.items() if idx > threshold}
-        logging.info("DMBs identified.")
-        return dmbs
-
-def analyze_markov_blanket(interaction_matrix: np.ndarray, state_data: np.ndarray) -> Tuple[dict, dict]:
-    """
-    Analyze the Markov blanket using the interaction matrix and state data.
-
-    Args:
-        interaction_matrix (np.ndarray): The interaction matrix of the network.
-        state_data (np.ndarray): The state data for the variables.
-
-    Returns:
-        tuple: A tuple containing dysfunction indices and DMBs.
-    """
-    mb = MarkovBlanket(interaction_matrix)
-    blankets = mb.define_blankets()
-    dysfunction_indices = mb.compute_dysfunction_indices(blankets, state_data)
-    dmbs = mb.identify_dmbs(dysfunction_indices)
-    
-    # Define output directory for saving results
-    output_dir = 'Outputs'
-    os.makedirs(output_dir, exist_ok=True)
-    
-    # Save dysfunction indices
-    dysfunction_path = os.path.join(output_dir, "dysfunction_indices.csv")
-    with open(dysfunction_path, 'w') as f:
-        for var, di in dysfunction_indices.items():
-            f.write(f"{var},{di}\n")
-    logging.info(f"Dysfunction indices saved to {dysfunction_path}")
-    
-    # Save DMBs
-    dmbs_path = os.path.join(output_dir, "dmbs.csv")
-    with open(dmbs_path, 'w') as f:
-        for var, di in dmbs.items():
-            f.write(f"{var},{di}\n")
-    logging.info(f"DMBs saved to {dmbs_path}")
-    
-    # Visualization functions (Assuming these are correctly implemented in PyDMB_visualization_methods.py)
-    visualize_state_data(state_data)
-    visualize_dysfunction_indices(dysfunction_indices)
-    
-    if dmbs:  # Check if dmbs is not empty
-        visualize_dmbs(dmbs)
-    else:
-        logging.warning("No DMBs to visualize.")
-    
-    visualize_markov_blankets(blankets, len(interaction_matrix))
-    
-    return dysfunction_indices, dmbs
-
-def compute_dysfunction_index(markov_blanket: 'MarkovBlanket') -> float:
-    """
-    Compute the dysfunction index for a given Markov blanket.
-    
-    Args:
-        markov_blanket (MarkovBlanket): MarkovBlanket object
-
-    Returns:
-        float: Dysfunction index
-    """
-    # Placeholder for actual implementation
-    return 0.0
+logger = logging.getLogger(__name__)
 
 def create_example_interaction_matrix(n_nodes: int = 50) -> np.ndarray:
     """Create an example interaction matrix with random values."""
@@ -252,7 +115,7 @@ def calculate_mi(X: np.ndarray, Y: np.ndarray, method: str = 'ksg') -> float:
     Returns:
         float: The estimated mutual information.
     """
-    from .PyDMB_information_methods import estimate_mutual_information  # Correct import
+    from .PyDMB_information_methods import estimate_mutual_information  # Corrected import
     return estimate_mutual_information(X, Y, method)
 
 def compute_entropy(X: np.ndarray) -> float:
@@ -265,7 +128,7 @@ def apply_all_MI_measures(G: nx.Graph) -> dict:
 
 def calculate_mi_matrix(G: nx.Graph, method: str = 'ksg') -> Dict[str, np.ndarray]:
     """
-    Calculate the Mutual Information matrix for the given graph G using the specified MI estimation method.
+    Calculate the Mutual Information matrix for the given graph G using specified MI estimation methods.
 
     Args:
         G (nx.Graph): The input graph with simulation traces attached to each node.
@@ -274,7 +137,7 @@ def calculate_mi_matrix(G: nx.Graph, method: str = 'ksg') -> Dict[str, np.ndarra
     Returns:
         Dict[str, np.ndarray]: A dictionary mapping method names to their corresponding MI matrices.
     """
-    from .PyDMB_information_methods import estimate_mutual_information  # Correct import
+    from .PyDMB_information_methods import estimate_mutual_information  # Corrected import
 
     nodes = list(G.nodes())
     n_nodes = len(nodes)
@@ -313,7 +176,7 @@ def node_pair_mi(G: nx.Graph, node1: int, node2: int, method: str = 'ksg') -> fl
     Returns:
         float: The estimated mutual information between node1 and node2.
     """
-    from .PyDMB_information_methods import estimate_mutual_information  # Correct import
+    from .PyDMB_information_methods import estimate_mutual_information  # Corrected import
 
     try:
         X = np.array(G.nodes[node1]['trace'])
@@ -323,6 +186,30 @@ def node_pair_mi(G: nx.Graph, node1: int, node2: int, method: str = 'ksg') -> fl
         return mi
     except Exception as e:
         logging.error(f"Error calculating MI between Node {node1} and Node {node2}: {e}")
+        return np.nan
+
+def calculate_mutual_information(x: np.ndarray, y: np.ndarray) -> float:
+    """
+    Calculate mutual information between two continuous variables.
+
+    Args:
+        x (np.ndarray): First variable array.
+        y (np.ndarray): Second variable array.
+
+    Returns:
+        float: Estimated mutual information.
+    """
+    try:
+        # Reshape for sklearn functions
+        x_reshaped = x.reshape(-1, 1)
+        y = y  # Target variable
+
+        # Calculate MI using mutual_info_regression
+        mi = mutual_info_regression(x_reshaped, y, discrete_features=False)[0]
+        logger.debug(f"Calculated MI between variables: {mi}")
+        return mi
+    except Exception as e:
+        logger.error(f"Error calculating mutual information: {e}")
         return np.nan
 
 class AlgorithmFactory:
@@ -368,3 +255,4 @@ class AlgorithmFactory:
             return algorithms[name]
         else:
             raise ValueError(f"Algorithm '{name}' is not recognized.")
+

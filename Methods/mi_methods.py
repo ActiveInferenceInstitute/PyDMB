@@ -9,6 +9,8 @@ import seaborn as sns
 from typing import Dict, List
 from pathlib import Path
 from matplotlib.animation import FuncAnimation
+from sklearn.preprocessing import KBinsDiscretizer
+from sklearn.feature_selection import mutual_info_regression
 
 logger = logging.getLogger(__name__)
 
@@ -330,24 +332,64 @@ def generate_faceted_mi_timeseries(simulation_results: Dict, output_dir: Path):
     # Generate faceted plot in the main output directory
     plot_faceted_mi_timeseries(all_mi_scores, output_dir / 'faceted_mi_timeseries.png')
 
-def calculate_mi_relationships(node_states: np.ndarray, blankets: Dict[int, set]) -> Dict[int, Dict[str, float]]:
-    """Calculate MI relationships between internal, blanket, and external states."""
-    n_nodes = node_states.shape[1]
+def calculate_mi_relationships(node_states: np.ndarray, blankets: Dict[int, List[int]]) -> Dict[int, Dict[str, float]]:
+    """
+    Calculate MI and Correlation relationships between Internal-Blanket, Internal-External,
+    and Blanket-External states for each node.
+
+    Args:
+        node_states (np.ndarray): Array of shape (n_time_steps, n_nodes) containing node values over time.
+        blankets (Dict[int, List[int]]): Dictionary mapping each node to its Markov blanket nodes.
+
+    Returns:
+        Dict[int, Dict[str, float]]: MI and Correlation metrics for each node.
+    """
     relationships = {}
-    
-    for node in range(n_nodes):
-        blanket = blankets[node]
-        external = set(range(n_nodes)) - set([node]) - blanket
-        
+    est = KBinsDiscretizer(n_bins=10, encode='ordinal', strategy='uniform')
+
+    for node, blanket in blankets.items():
         internal_state = node_states[:, node]
-        blanket_state = node_states[:, list(blanket)].mean(axis=1) if blanket else np.zeros_like(internal_state)
-        external_state = node_states[:, list(external)].mean(axis=1) if external else np.zeros_like(internal_state)
+        if blanket:
+            blanket_state = node_states[:, blanket].mean(axis=1)
+        else:
+            blanket_state = np.zeros_like(internal_state)
+        
+        external = list(set(range(node_states.shape[1])) - set(blanket) - {node})
+        if external:
+            external_state = node_states[:, external].mean(axis=1)
+        else:
+            external_state = np.zeros_like(internal_state)
+        
+        # Reshape for sklearn functions
+        internal_state_reshaped = internal_state.reshape(-1, 1)
+        blanket_state_reshaped = blanket_state.reshape(-1, 1) if blanket else internal_state_reshaped
+        external_state_reshaped = external_state.reshape(-1, 1) if external else internal_state_reshaped
+        
+        # Discretize states for MI calculation
+        internal_binned = est.fit_transform(internal_state_reshaped).ravel()
+        blanket_binned = est.transform(blanket_state_reshaped).ravel() if blanket else np.zeros_like(internal_binned)
+        external_binned = est.transform(external_state_reshaped).ravel() if external else np.zeros_like(internal_binned)
+        
+        # Calculate Mutual Information
+        internal_blanket_mi = mutual_info_regression(internal_state_reshaped, blanket_binned, discrete_features=True)[0] if blanket else 0
+        internal_external_mi = mutual_info_regression(internal_state_reshaped, external_binned, discrete_features=True)[0] if external else 0
+        blanket_external_mi = mutual_info_regression(blanket_state_reshaped, external_binned, discrete_features=True)[0] if blanket and external else 0
+        
+        # Calculate Correlation
+        internal_blanket_corr = np.corrcoef(internal_state, blanket_state)[0, 1] if blanket else 0
+        internal_external_corr = np.corrcoef(internal_state, external_state)[0, 1] if external else 0
+        blanket_external_corr = np.corrcoef(blanket_state, external_state)[0, 1] if blanket and external else 0
         
         relationships[node] = {
-            'internal_blanket_mi': mutual_info_score(internal_state, blanket_state) if blanket else 0,
-            'internal_external_mi': mutual_info_score(internal_state, external_state) if external else 0,
-            'blanket_external_mi': mutual_info_score(blanket_state, external_state) if blanket and external else 0
+            "internal_blanket_mi": internal_blanket_mi,
+            "internal_blanket_correlation": internal_blanket_corr,
+            "internal_external_mi": internal_external_mi,
+            "internal_external_correlation": internal_external_corr,
+            "blanket_external_mi": blanket_external_mi,
+            "blanket_external_correlation": blanket_external_corr
         }
+        
+        logger.debug(f"Node {node}: MI and Correlation metrics calculated.")
     
     return relationships
 
@@ -370,6 +412,134 @@ def plot_mi_histogram(mi_matrix: np.ndarray, connect_frac: float, n: int, output
     plt.savefig(output_path)
     plt.close()
     logger.info(f"MI histogram plot saved to {output_path}")
+
+def estimate_mutual_information(X: np.ndarray, Y: np.ndarray, method: str = 'ksg') -> float:
+    """
+    Estimate mutual information between X and Y using the specified method.
+
+    Args:
+        X (np.ndarray): First variable array.
+        Y (np.ndarray): Second variable array.
+        method (str): The mutual information estimation method to use.
+
+    Returns:
+        float: The estimated mutual information.
+    """
+    # Placeholder implementation
+    # Replace with actual implementation or import from the correct module
+    return mutual_info_score(X, Y)
+
+def compute_entropy(X: np.ndarray) -> float:
+    """
+    Compute the entropy of a given array X.
+
+    Args:
+        X (np.ndarray): Input array.
+
+    Returns:
+        float: The entropy of the array.
+    """
+    # Placeholder implementation using scipy.stats.entropy
+    # Replace with actual implementation if needed
+    value, counts = np.unique(X, return_counts=True)
+    return entropy(counts, base=2)
+
+def plot_mi_relationships(relationships: Dict[int, Dict[str, float]], output_path: Path):
+    """Plot mutual information relationships."""
+    plt.figure(figsize=(10, 6))
+    internal_blanket_mi = [r['internal_blanket_mi'] for r in relationships.values()]
+    internal_external_mi = [r['internal_external_mi'] for r in relationships.values()]
+    blanket_external_mi = [r['blanket_external_mi'] for r in relationships.values()]
+
+    plt.plot(internal_blanket_mi, label='Internal-Blanket MI', marker='o')
+    plt.plot(internal_external_mi, label='Internal-External MI', marker='x')
+    plt.plot(blanket_external_mi, label='Blanket-External MI', marker='s')
+
+    plt.title('Mutual Information Relationships')
+    plt.xlabel('Node Index')
+    plt.ylabel('Mutual Information')
+    plt.legend()
+    plt.grid(True)
+    plt.tight_layout()
+    plt.savefig(output_path)
+    plt.close()
+    logger.info(f"MI relationships plot saved to {output_path}")
+
+def plot_mi_relationships_heatmap(relationships: Dict[int, Dict[str, float]], output_path: Path):
+    """Plot heatmap of mutual information relationships."""
+    plt.figure(figsize=(12, 10))
+    data = np.array([
+        [r['internal_blanket_mi'], r['internal_external_mi'], r['blanket_external_mi']]
+        for r in relationships.values()
+    ])
+    sns.heatmap(data, annot=True, fmt=".2f", cmap='coolwarm', cbar_kws={'label': 'Mutual Information'})
+    plt.title('MI Relationships Heatmap')
+    plt.xlabel('Relationship Type')
+    plt.ylabel('Node Index')
+    plt.xticks(ticks=[0.5, 1.5, 2.5], labels=['Internal-Blanket', 'Internal-External', 'Blanket-External'])
+    plt.tight_layout()
+    plt.savefig(output_path)
+    plt.close()
+    logger.info(f"MI relationships heatmap saved to {output_path}")
+
+def plot_markov_blanket_sizes(blankets: Dict[int, List[int]], output_path: Path):
+    """Plot the sizes of Markov blankets."""
+    sizes = [len(blanket) for blanket in blankets.values()]
+    plt.figure(figsize=(10, 6))
+    plt.hist(sizes, bins=range(1, max(sizes) + 2), color='skyblue', edgecolor='black')
+    plt.title('Distribution of Markov Blanket Sizes')
+    plt.xlabel('Size of Markov Blanket')
+    plt.ylabel('Frequency')
+    plt.grid(True)
+    plt.tight_layout()
+    plt.savefig(output_path)
+    plt.close()
+    logger.info(f"Markov blanket sizes plot saved to {output_path}")
+
+def plot_markov_blanket_network(G: nx.Graph, blankets: Dict[int, List[int]], output_path: Path):
+    """Plot the network with Markov blankets highlighted."""
+    plt.figure(figsize=(12, 10))
+    pos = nx.spring_layout(G)
+    
+    # Draw the entire network
+    nx.draw(G, pos, with_labels=True, node_color='lightgray', edge_color='gray', node_size=500)
+    
+    # Highlight Markov blankets
+    for node, blanket in blankets.items():
+        nx.draw_networkx_nodes(G, pos, nodelist=[node], node_color='red', node_size=600)
+        nx.draw_networkx_nodes(G, pos, nodelist=blanket, node_color='blue', node_size=500)
+        nx.draw_networkx_edges(G, pos, edgelist=[(node, b) for b in blanket], edge_color='blue', width=2)
+    
+    plt.title("Network with Markov Blankets Highlighted")
+    plt.tight_layout()
+    plt.savefig(output_path)
+    plt.close()
+    logger.info(f"Markov blanket network plot saved to {output_path}")
+
+def plot_mi_time_series(node_states: np.ndarray, blankets: Dict[int, List[int]], relationships: Dict[int, Dict[str, float]], output_path: Path):
+    """Plot time series of mutual information for each node."""
+    plt.figure(figsize=(12, 8))
+    num_nodes = node_states.shape[1]
+    time_steps = node_states.shape[0]
+    
+    for node in range(num_nodes):
+        internal_blanket_mi = [relationships[t][node]['internal_blanket_mi'] for t in range(time_steps)]
+        internal_external_mi = [relationships[t][node]['internal_external_mi'] for t in range(time_steps)]
+        blanket_external_mi = [relationships[t][node]['blanket_external_mi'] for t in range(time_steps)]
+        
+        plt.plot(internal_blanket_mi, label=f'Node {node} Internal-Blanket MI', linestyle='-')
+        plt.plot(internal_external_mi, label=f'Node {node} Internal-External MI', linestyle='--')
+        plt.plot(blanket_external_mi, label=f'Node {node} Blanket-External MI', linestyle=':')
+    
+    plt.title('Mutual Information Time Series')
+    plt.xlabel('Time Step')
+    plt.ylabel('Mutual Information')
+    plt.legend()
+    plt.grid(True)
+    plt.tight_layout()
+    plt.savefig(output_path)
+    plt.close()
+    logger.info(f"MI time series plot saved to {output_path}")
 
 __all__ = [
     'apply_all_MI_measures', 'calculate_mi_matrix', 'kraskov_mi', 'correlation_based_mi',

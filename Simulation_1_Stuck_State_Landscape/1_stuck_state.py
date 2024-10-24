@@ -1,3 +1,6 @@
+import matplotlib
+matplotlib.use('Agg')  # Use non-interactive backend
+
 import numpy as np
 import matplotlib.pyplot as plt
 from Stuck_State_Config_Methods import *
@@ -105,6 +108,9 @@ def create_time_series_plot(trace1, trace2, initial_x1, initial_x2):
     logging.info(f"Time series plot saved at: {output_path}")
 
 if __name__ == "__main__":
+    # Set the backend again just to be sure
+    plt.switch_backend('Agg')
+    
     logging.info("Starting GIF creation.")
     create_gif()
     logging.info("GIF creation finished.")

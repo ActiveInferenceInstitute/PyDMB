@@ -1,18 +1,27 @@
+# Set matplotlib backend before any other imports
+import matplotlib
+matplotlib.use('Agg')  # Force non-interactive backend
+
 import numpy as np
-from sklearn.metrics import mutual_info_score
-from scipy.special import digamma
-import networkx as nx
 import logging
-from scipy.stats import entropy
+from pathlib import Path
+from typing import Dict, List
 import matplotlib.pyplot as plt
 import seaborn as sns
-from typing import Dict, List
-from pathlib import Path
-from matplotlib.animation import FuncAnimation
-from sklearn.preprocessing import KBinsDiscretizer
+import networkx as nx
 from sklearn.feature_selection import mutual_info_regression
+from scipy.stats import entropy
+import pandas as pd
+import math
+from scipy.special import digamma
+from matplotlib.animation import FuncAnimation
 
+# Configure logging
 logger = logging.getLogger(__name__)
+
+# At the top of the file, add these lines to suppress font logging
+import logging
+logging.getLogger('matplotlib.font_manager').disabled = True
 
 def safe_call(func):
     def wrapper(*args, **kwargs):
@@ -34,25 +43,43 @@ def safe_mi_calculation(func):
 
 @safe_mi_calculation
 def kraskov_mi(x: np.ndarray, y: np.ndarray, k: int = 3) -> float:
-    from scipy.spatial import KDTree
+    """
+    Calculate mutual information using the Kraskov estimator.
     
-    x = np.atleast_2d(x).T
-    y = np.atleast_2d(y).T
-    
-    n = x.shape[0]
-    data = np.hstack((x, y))
-    tree = KDTree(data)
-    tree_x = KDTree(x)
-    tree_y = KDTree(y)
-    
-    nn_distances, _ = tree.query(data, k=k+1, p=np.inf)
-    epsilon = nn_distances[:, -1]
-    
-    nx = np.array([len(tree_x.query_ball_point(point, r=dist, p=np.inf)) for point, dist in zip(x, epsilon)])
-    ny = np.array([len(tree_y.query_ball_point(point, r=dist, p=np.inf)) for point, dist in zip(y, epsilon)])
-    
-    mi = digamma(k) + digamma(n) - np.mean(digamma(nx) + digamma(ny))
-    return max(0, mi)  # MI should not be negative
+    Args:
+        x (np.ndarray): First variable array
+        y (np.ndarray): Second variable array
+        k (int): Number of nearest neighbors to use
+        
+    Returns:
+        float: Estimated mutual information
+    """
+    try:
+        from scipy.spatial import KDTree
+        
+        x = np.atleast_2d(x).T
+        y = np.atleast_2d(y).T
+        
+        n = x.shape[0]
+        data = np.hstack((x, y))
+        tree = KDTree(data)
+        tree_x = KDTree(x)
+        tree_y = KDTree(y)
+        
+        nn_distances, _ = tree.query(data, k=k+1, p=np.inf)
+        epsilon = nn_distances[:, -1]
+        
+        nx = np.array([len(tree_x.query_ball_point(point, r=dist, p=np.inf)) 
+                      for point, dist in zip(x, epsilon)])
+        ny = np.array([len(tree_y.query_ball_point(point, r=dist, p=np.inf)) 
+                      for point, dist in zip(y, epsilon)])
+        
+        mi = digamma(k) + digamma(n) - np.mean(digamma(nx) + digamma(ny))
+        return max(0, mi)  # MI should not be negative
+        
+    except Exception as e:
+        logger.warning(f"Error in Kraskov MI calculation: {str(e)}")
+        return 0.0
 
 @safe_mi_calculation
 def mutual_information_histogram(x: np.ndarray, y: np.ndarray, bins: int = 10) -> float:
@@ -284,18 +311,19 @@ def create_static_network_visualization(G: nx.Graph, output_path: Path):
 
 def create_network_animation_gif(G: nx.Graph, node_values_over_time: np.ndarray, output_path: Path):
     """Create an animated GIF of the network evolution."""
-    pos = nx.spring_layout(G)
-    
-    fig, ax = plt.subplots(figsize=(10, 8))
+    fig, ax = plt.subplots(figsize=(10, 10))
+    pos = nx.spring_layout(G)  # Calculate layout once
     
     def update(frame):
         ax.clear()
-        node_colors = node_values_over_time[frame]
-        nx.draw(G, pos, with_labels=True, node_color=node_colors, cmap=plt.cm.viridis, edge_color='gray', node_size=500)
-        ax.set_title(f"Network Evolution at Time Step {frame}")
+        node_colors = [node_values_over_time[frame][node] for node in G.nodes()]
+        nx.draw(G, pos=pos, node_color=node_colors, 
+                with_labels=True, node_size=500, 
+                cmap=plt.cm.viridis, ax=ax)
+        ax.set_title(f'Time Step: {frame}')
     
     ani = FuncAnimation(fig, update, frames=len(node_values_over_time), repeat=False)
-    ani.save(output_path, writer='imagemagick', fps=2)
+    ani.save(str(output_path), writer='pillow')
     plt.close()
     logger.info(f"Network animation GIF saved to {output_path}")
 
@@ -359,6 +387,11 @@ def calculate_mi_relationships(node_states: np.ndarray, blankets: Dict[int, List
             external_state = node_states[:, external].mean(axis=1)
         else:
             external_state = np.zeros_like(internal_state)
+        
+        # Check if states are empty
+        if internal_state.size == 0 or blanket_state.size == 0 or external_state.size == 0:
+            logger.warning(f"Empty state data for node {node}. Skipping MI calculation.")
+            continue
         
         # Reshape for sklearn functions
         internal_state_reshaped = internal_state.reshape(-1, 1)
@@ -444,102 +477,378 @@ def compute_entropy(X: np.ndarray) -> float:
     value, counts = np.unique(X, return_counts=True)
     return entropy(counts, base=2)
 
-def plot_mi_relationships(relationships: Dict[int, Dict[str, float]], output_path: Path):
-    """Plot mutual information relationships."""
-    plt.figure(figsize=(10, 6))
-    internal_blanket_mi = [r['internal_blanket_mi'] for r in relationships.values()]
-    internal_external_mi = [r['internal_external_mi'] for r in relationships.values()]
-    blanket_external_mi = [r['blanket_external_mi'] for r in relationships.values()]
+def plot_mi_relationships(relationships, output_path):
+    """
+    Create a grouped histogram of mutual information relationships per node.
+    
+    Args:
+        relationships (Dict[str, Dict[str, float]]): Dictionary of MI relationships per node
+        output_path (Path): Path to save the visualization
+    """
+    try:
+        plt.switch_backend('Agg')
+        
+        # Convert relationships to DataFrame format for easier plotting
+        data = []
+        for node, values in relationships.items():
+            for rel_type, mi_value in values.items():
+                # Clean up relationship type names for display
+                rel_type = rel_type.replace('_mi', '').replace('_', '-').title()
+                data.append({
+                    'Node': int(node),
+                    'Relationship': rel_type,
+                    'MI Value': float(mi_value)
+                })
+        
+        df = pd.DataFrame(data)
+        
+        # Create figure
+        plt.figure(figsize=(15, 8))
+        
+        # Create grouped bars
+        bar_width = 0.25
+        nodes = sorted(df['Node'].unique())
+        relationships = df['Relationship'].unique()
+        
+        # Define colors for each relationship type using Red/Blue/Green scheme
+        colors = {
+            'Internal-Blanket': '#FF0000',    # Red
+            'Internal-External': '#00FF00',    # Green
+            'Blanket-External': '#0000FF'      # Blue
+        }
+        
+        # Plot bars for each relationship type
+        for idx, relationship in enumerate(relationships):
+            positions = np.arange(len(nodes)) + idx * bar_width
+            values = [df[(df['Node'] == node) & (df['Relationship'] == relationship)]['MI Value'].iloc[0] 
+                     for node in nodes]
+            
+            plt.bar(positions, values, 
+                   width=bar_width, 
+                   label=relationship,
+                   color=colors[relationship],
+                   alpha=0.7)
+        
+        # Customize the plot
+        plt.xlabel('Node', fontsize=12, labelpad=10)
+        plt.ylabel('Mutual Information', fontsize=12, labelpad=10)
+        plt.title('Mutual Information Relationships by Node', fontsize=14, pad=20)
+        
+        # Set x-axis ticks in the middle of each group
+        plt.xticks(np.arange(len(nodes)) + bar_width, nodes)
+        
+        # Add legend
+        plt.legend(title='Relationship Type', 
+                  bbox_to_anchor=(1.05, 1),
+                  loc='upper left')
+        
+        # Add grid for better readability
+        plt.grid(True, axis='y', linestyle='--', alpha=0.7)
+        
+        # Adjust layout to prevent label cutoff
+        plt.tight_layout()
+        
+        # Save the plot
+        output_path = Path(output_path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(output_path, dpi=300, bbox_inches='tight')
+        logger.info(f"Saved MI relationships plot to {output_path}")
+        
+    except Exception as e:
+        logger.error(f"Error creating MI relationships plot: {str(e)}")
+    finally:
+        plt.close('all')
 
-    plt.plot(internal_blanket_mi, label='Internal-Blanket MI', marker='o')
-    plt.plot(internal_external_mi, label='Internal-External MI', marker='x')
-    plt.plot(blanket_external_mi, label='Blanket-External MI', marker='s')
-
-    plt.title('Mutual Information Relationships')
-    plt.xlabel('Node Index')
-    plt.ylabel('Mutual Information')
-    plt.legend()
-    plt.grid(True)
-    plt.tight_layout()
-    plt.savefig(output_path)
-    plt.close()
-    logger.info(f"MI relationships plot saved to {output_path}")
-
-def plot_mi_relationships_heatmap(relationships: Dict[int, Dict[str, float]], output_path: Path):
+def plot_mi_relationships_heatmap(relationships: Dict[str, Dict[str, float]], output_path: Path):
     """Plot heatmap of mutual information relationships."""
-    plt.figure(figsize=(12, 10))
-    data = np.array([
-        [r['internal_blanket_mi'], r['internal_external_mi'], r['blanket_external_mi']]
-        for r in relationships.values()
-    ])
-    sns.heatmap(data, annot=True, fmt=".2f", cmap='coolwarm', cbar_kws={'label': 'Mutual Information'})
-    plt.title('MI Relationships Heatmap')
-    plt.xlabel('Relationship Type')
-    plt.ylabel('Node Index')
-    plt.xticks(ticks=[0.5, 1.5, 2.5], labels=['Internal-Blanket', 'Internal-External', 'Blanket-External'])
-    plt.tight_layout()
-    plt.savefig(output_path)
-    plt.close()
-    logger.info(f"MI relationships heatmap saved to {output_path}")
+    try:
+        plt.switch_backend('Agg')
+        fig = plt.figure(figsize=(12, 10))
+        
+        # Convert relationships to matrix form
+        sorted_nodes = sorted([int(k) for k in relationships.keys()])
+        data = np.array([
+            [relationships[str(n)]['internal_blanket_mi'],
+             relationships[str(n)]['internal_external_mi'],
+             relationships[str(n)]['blanket_external_mi']]
+            for n in sorted_nodes
+        ])
+        
+        sns.heatmap(data, annot=True, fmt=".2f", cmap='coolwarm',
+                    xticklabels=['Internal-Blanket', 'Internal-External', 'Blanket-External'],
+                    yticklabels=sorted_nodes,
+                    cbar_kws={'label': 'Mutual Information'})
+        plt.title('MI Relationships Heatmap')
+        plt.xlabel('Relationship Type')
+        plt.ylabel('Node Index')
+        plt.tight_layout()
+        plt.savefig(output_path)
+        plt.close()
+        logger.info(f"MI relationships heatmap saved to {output_path}")
+    except Exception as e:
+        logger.error(f"Error plotting MI heatmap: {str(e)}")
+        plt.close('all')
 
 def plot_markov_blanket_sizes(blankets: Dict[int, List[int]], output_path: Path):
     """Plot the sizes of Markov blankets."""
-    sizes = [len(blanket) for blanket in blankets.values()]
-    plt.figure(figsize=(10, 6))
-    plt.hist(sizes, bins=range(1, max(sizes) + 2), color='skyblue', edgecolor='black')
-    plt.title('Distribution of Markov Blanket Sizes')
-    plt.xlabel('Size of Markov Blanket')
-    plt.ylabel('Frequency')
-    plt.grid(True)
-    plt.tight_layout()
-    plt.savefig(output_path)
-    plt.close()
-    logger.info(f"Markov blanket sizes plot saved to {output_path}")
+    try:
+        plt.switch_backend('Agg')
+        fig = plt.figure(figsize=(10, 6))
+        sizes = [len(blanket) for blanket in blankets.values()]
+        plt.hist(sizes, bins=range(min(sizes), max(sizes) + 2), 
+                 color='skyblue', edgecolor='black', align='left')
+        plt.title('Distribution of Markov Blanket Sizes')
+        plt.xlabel('Size of Markov Blanket')
+        plt.ylabel('Frequency')
+        plt.grid(True)
+        plt.tight_layout()
+        plt.savefig(output_path)
+        plt.close()
+        logger.info(f"Markov blanket sizes plot saved to {output_path}")
+    except Exception as e:
+        logger.error(f"Error plotting Markov blanket sizes: {str(e)}")
+        plt.close('all')
 
-def plot_markov_blanket_network(G: nx.Graph, blankets: Dict[int, List[int]], output_path: Path):
-    """Plot the network with Markov blankets highlighted."""
-    plt.figure(figsize=(12, 10))
-    pos = nx.spring_layout(G)
+def plot_markov_blanket_network(G, blankets, output_path):
+    """
+    Create a multi-faceted plot showing Internal/Blanket/External states for each node.
     
-    # Draw the entire network
-    nx.draw(G, pos, with_labels=True, node_color='lightgray', edge_color='gray', node_size=500)
-    
-    # Highlight Markov blankets
-    for node, blanket in blankets.items():
-        nx.draw_networkx_nodes(G, pos, nodelist=[node], node_color='red', node_size=600)
-        nx.draw_networkx_nodes(G, pos, nodelist=blanket, node_color='blue', node_size=500)
-        nx.draw_networkx_edges(G, pos, edgelist=[(node, b) for b in blanket], edge_color='blue', width=2)
-    
-    plt.title("Network with Markov Blankets Highlighted")
-    plt.tight_layout()
-    plt.savefig(output_path)
-    plt.close()
-    logger.info(f"Markov blanket network plot saved to {output_path}")
-
-def plot_mi_time_series(node_states: np.ndarray, blankets: Dict[int, List[int]], relationships: Dict[int, Dict[str, float]], output_path: Path):
-    """Plot time series of mutual information for each node."""
-    plt.figure(figsize=(12, 8))
-    num_nodes = node_states.shape[1]
-    time_steps = node_states.shape[0]
-    
-    for node in range(num_nodes):
-        internal_blanket_mi = [relationships[t][node]['internal_blanket_mi'] for t in range(time_steps)]
-        internal_external_mi = [relationships[t][node]['internal_external_mi'] for t in range(time_steps)]
-        blanket_external_mi = [relationships[t][node]['blanket_external_mi'] for t in range(time_steps)]
+    Args:
+        G (nx.Graph): NetworkX graph of the system
+        blankets (Dict[int, List[int]]): Dictionary mapping nodes to their Markov blankets
+        output_path (Path): Path to save the visualization
+    """
+    try:
+        plt.switch_backend('Agg')
         
-        plt.plot(internal_blanket_mi, label=f'Node {node} Internal-Blanket MI', linestyle='-')
-        plt.plot(internal_external_mi, label=f'Node {node} Internal-External MI', linestyle='--')
-        plt.plot(blanket_external_mi, label=f'Node {node} Blanket-External MI', linestyle=':')
+        n_nodes = len(G.nodes())
+        n_cols = min(3, n_nodes)  # Maximum 3 columns
+        n_rows = math.ceil(n_nodes / n_cols)
+        
+        # Create figure with subplots
+        fig = plt.figure(figsize=(5*n_cols, 4*n_rows))
+        
+        # Create a single layout for consistency across subplots
+        pos = nx.spring_layout(G, k=1.5, iterations=50)
+        
+        # Define colors using Red/Blue/Green scheme
+        colors = {
+            'internal': '#FF0000',  # Red
+            'blanket': '#0000FF',   # Blue
+            'external': '#00FF00'   # Green
+        }
+        
+        for node_idx, node in enumerate(G.nodes()):
+            # Create subplot
+            ax = plt.subplot(n_rows, n_cols, node_idx + 1)
+            
+            # Determine node colors based on their role
+            node_colors = []
+            for n in G.nodes():
+                if n == node:
+                    node_colors.append(colors['internal'])  # Internal node
+                elif n in blankets.get(node, []):
+                    node_colors.append(colors['blanket'])   # Blanket node
+                else:
+                    node_colors.append(colors['external'])  # External node
+            
+            # Draw the network
+            nx.draw_networkx_nodes(G, pos, 
+                                 node_color=node_colors,
+                                 node_size=500,
+                                 alpha=0.7,
+                                 ax=ax)
+            
+            # Draw edges with reduced alpha for better visibility
+            nx.draw_networkx_edges(G, pos,
+                                 alpha=0.2,
+                                 ax=ax)
+            
+            # Add node labels
+            nx.draw_networkx_labels(G, pos,
+                                  font_size=8,
+                                  font_weight='bold',
+                                  ax=ax)
+            
+            # Set title and remove axes
+            ax.set_title(f'Node {node} Partition', fontsize=10, pad=10)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.set_frame_on(False)
+        
+        # Add legend to the figure
+        legend_elements = [
+            plt.Line2D([0], [0], marker='o', color='w',
+                      markerfacecolor=colors['internal'],
+                      label='Internal',
+                      markersize=10),
+            plt.Line2D([0], [0], marker='o', color='w',
+                      markerfacecolor=colors['blanket'],
+                      label='Blanket',
+                      markersize=10),
+            plt.Line2D([0], [0], marker='o', color='w',
+                      markerfacecolor=colors['external'],
+                      label='External',
+                      markersize=10)
+        ]
+        
+        # Place legend outside the subplots
+        fig.legend(handles=legend_elements,
+                  loc='center right',
+                  bbox_to_anchor=(0.98, 0.5),
+                  title='Node Types')
+        
+        # Adjust layout to prevent overlap
+        plt.tight_layout(rect=[0, 0, 0.95, 1])
+        
+        # Save the figure
+        output_path = Path(output_path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(output_path, dpi=300, bbox_inches='tight')
+        logger.info(f"Saved Markov blanket network plot to {output_path}")
+        
+    except Exception as e:
+        logger.error(f"Error creating Markov blanket network plot: {str(e)}")
+    finally:
+        plt.close('all')
+
+def plot_mi_time_series(node_states: np.ndarray, blankets: Dict[int, List[int]], 
+                       relationships: Dict[str, Dict[str, float]], output_path: Path):
+    """Plot time series of mutual information for each node."""
+    try:
+        plt.switch_backend('Agg')
+        fig = plt.figure(figsize=(15, 10))
+        
+        # Get top 5 nodes by total MI
+        total_mi = {int(node): sum(vals.values()) 
+                    for node, vals in relationships.items()}
+        top_nodes = sorted(total_mi.items(), key=lambda x: x[1], reverse=True)[:5]
+        
+        logger.info(f"Analyzing top 5 nodes by total mutual information:")
+        for node, mi_sum in top_nodes:
+            logger.info(f"Node {node}: total MI = {mi_sum:.4f}")
+        
+        # Calculate MI over time windows
+        window_size = 20
+        time_steps = node_states.shape[0]
+        time_points = range(window_size, time_steps)
+        
+        for node, mi_sum in top_nodes:
+            states = get_node_states(node_states, node, blankets.get(node, []))
+            mi_series = {
+                'internal_blanket': [],
+                'internal_external': [],
+                'blanket_external': []
+            }
+            
+            for t in time_points:
+                window_data = {
+                    'internal': states['internal_state'][t-window_size:t],
+                    'blanket': states['blanket_state'][t-window_size:t],
+                    'external': states['external_state'][t-window_size:t]
+                }
+                
+                # Calculate MI for each relationship type
+                for rel_type, (state1, state2) in [
+                    ('internal_blanket', ('internal', 'blanket')),
+                    ('internal_external', ('internal', 'external')),
+                    ('blanket_external', ('blanket', 'external'))
+                ]:
+                    if (rel_type == 'internal_blanket' and not states['blanket_nodes']) or \
+                       (rel_type in ['internal_external', 'blanket_external'] and not states['external_nodes']):
+                        mi_series[rel_type].append(0.0)
+                        continue
+                        
+                    mi = calculate_mutual_information(
+                        window_data[state1],
+                        window_data[state2]
+                    )
+                    mi_series[rel_type].append(mi)
+            
+            # Plot with distinct colors and styles
+            plt.plot(time_points, mi_series['internal_blanket'],
+                    label=f'Node {node} Internal-Blanket', linestyle='-')
+            plt.plot(time_points, mi_series['internal_external'],
+                    label=f'Node {node} Internal-External', linestyle='--')
+            plt.plot(time_points, mi_series['blanket_external'],
+                    label=f'Node {node} Blanket-External', linestyle=':')
+            
+            logger.debug(f"Node {node} time series: "
+                        f"avg internal-blanket MI = {np.mean(mi_series['internal_blanket']):.4f}, "
+                        f"avg internal-external MI = {np.mean(mi_series['internal_external']):.4f}, "
+                        f"avg blanket-external MI = {np.mean(mi_series['blanket_external']):.4f}")
+        
+        plt.title('Mutual Information Time Series (Top 5 Nodes)')
+        plt.xlabel('Time Step')
+        plt.ylabel('Mutual Information')
+        plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+        plt.grid(True)
+        plt.savefig(output_path, bbox_inches='tight', dpi=300)
+        plt.close()
+        logger.info(f"MI time series plot saved to {output_path}")
+    except Exception as e:
+        logger.error(f"Error plotting MI time series: {str(e)}")
+        plt.close('all')
+
+def calculate_mutual_information(X: np.ndarray, Y: np.ndarray) -> float:
+    """
+    Safely calculate mutual information between two variables.
     
-    plt.title('Mutual Information Time Series')
-    plt.xlabel('Time Step')
-    plt.ylabel('Mutual Information')
-    plt.legend()
-    plt.grid(True)
-    plt.tight_layout()
-    plt.savefig(output_path)
-    plt.close()
-    logger.info(f"MI time series plot saved to {output_path}")
+    Args:
+        X (np.ndarray): First variable array
+        Y (np.ndarray): Second variable array
+        
+    Returns:
+        float: Mutual information value or 0.0 if calculation fails
+    """
+    try:
+        if X.size == 0 or Y.size == 0:
+            logger.warning("Empty array provided for MI calculation")
+            return 0.0
+            
+        # Ensure proper shapes
+        X = X.reshape(-1, 1)
+        Y = Y.reshape(-1)
+        
+        # Calculate MI using sklearn's mutual_info_regression
+        mi = mutual_info_regression(X, Y, discrete_features=False)[0]
+        return float(mi)
+        
+    except Exception as e:
+        logger.warning(f"Error calculating mutual information: {str(e)}")
+        return 0.0
+
+def get_node_states(node_states: np.ndarray, node: int, blanket: List[int]) -> Dict[str, np.ndarray]:
+    """
+    Extract internal, blanket, and external states for a given node.
+    
+    Args:
+        node_states (np.ndarray): Full state data array (time_steps, n_nodes)
+        node (int): Target node index
+        blanket (List[int]): List of indices for the node's Markov blanket
+        
+    Returns:
+        Dict[str, np.ndarray]: Dictionary containing internal, blanket, and external states
+    """
+    n_nodes = node_states.shape[1]
+    
+    # Get internal state
+    internal_state = node_states[:, node]
+    
+    # Get blanket state (average if multiple nodes)
+    blanket_state = node_states[:, blanket].mean(axis=1) if blanket else np.zeros_like(internal_state)
+    
+    # Get external nodes and state
+    external_nodes = list(set(range(n_nodes)) - set(blanket) - {node})
+    external_state = node_states[:, external_nodes].mean(axis=1) if external_nodes else np.zeros_like(internal_state)
+    
+    return {
+        "internal_state": internal_state,
+        "blanket_state": blanket_state,
+        "external_state": external_state,
+        "blanket_nodes": blanket,
+        "external_nodes": external_nodes
+    }
 
 __all__ = [
     'apply_all_MI_measures', 'calculate_mi_matrix', 'kraskov_mi', 'correlation_based_mi',

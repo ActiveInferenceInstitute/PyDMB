@@ -1,0 +1,186 @@
+{
+  "0": {
+    "upstream": [],
+    "downstream": [],
+    "co_parents": [],
+    "dysfunction_index": 0.0,
+    "is_dmb": false
+  },
+  "1": {
+    "upstream": [],
+    "downstream": [],
+    "co_parents": [],
+    "dysfunction_index": 0.0,
+    "is_dmb": false
+  },
+  "2": {
+    "upstream": [],
+    "downstream": [],
+    "co_parents": [],
+    "dysfunction_index": 0.0,
+    "is_dmb": false
+  },
+  "3": {
+    "upstream": [
+      4,
+      8
+    ],
+    "downstream": [
+      4,
+      8
+    ],
+    "co_parents": [],
+    "dysfunction_index": 0.9433601099356234,
+    "is_dmb": true
+  },
+  "4": {
+    "upstream": [
+      3,
+      8,
+      14
+    ],
+    "downstream": [
+      3,
+      8,
+      14
+    ],
+    "co_parents": [],
+    "dysfunction_index": 0.9948639451966871,
+    "is_dmb": true
+  },
+  "5": {
+    "upstream": [
+      12,
+      15
+    ],
+    "downstream": [
+      12,
+      15
+    ],
+    "co_parents": [],
+    "dysfunction_index": 0.9811262128543926,
+    "is_dmb": true
+  },
+  "6": {
+    "upstream": [
+      11,
+      13
+    ],
+    "downstream": [
+      11,
+      13
+    ],
+    "co_parents": [],
+    "dysfunction_index": 1.0,
+    "is_dmb": true
+  },
+  "7": {
+    "upstream": [
+      10,
+      15
+    ],
+    "downstream": [
+      10,
+      15
+    ],
+    "co_parents": [],
+    "dysfunction_index": 1.0,
+    "is_dmb": true
+  },
+  "8": {
+    "upstream": [
+      3,
+      4
+    ],
+    "downstream": [
+      3,
+      4
+    ],
+    "co_parents": [],
+    "dysfunction_index": 0.9577600731534093,
+    "is_dmb": true
+  },
+  "9": {
+    "upstream": [],
+    "downstream": [],
+    "co_parents": [],
+    "dysfunction_index": 0.0,
+    "is_dmb": false
+  },
+  "10": {
+    "upstream": [
+      7,
+      13
+    ],
+    "downstream": [
+      7,
+      13
+    ],
+    "co_parents": [],
+    "dysfunction_index": 0.9753170162166952,
+    "is_dmb": true
+  },
+  "11": {
+    "upstream": [
+      6
+    ],
+    "downstream": [
+      6
+    ],
+    "co_parents": [],
+    "dysfunction_index": 0.9859988815947323,
+    "is_dmb": true
+  },
+  "12": {
+    "upstream": [
+      5
+    ],
+    "downstream": [
+      5
+    ],
+    "co_parents": [],
+    "dysfunction_index": 0.9776127095674512,
+    "is_dmb": true
+  },
+  "13": {
+    "upstream": [
+      6,
+      10,
+      14
+    ],
+    "downstream": [
+      6,
+      10,
+      14
+    ],
+    "co_parents": [],
+    "dysfunction_index": 1.0,
+    "is_dmb": true
+  },
+  "14": {
+    "upstream": [
+      4,
+      13
+    ],
+    "downstream": [
+      4,
+      13
+    ],
+    "co_parents": [],
+    "dysfunction_index": 1.0,
+    "is_dmb": true
+  },
+  "15": {
+    "upstream": [
+      5,
+      7
+    ],
+    "downstream": [
+      5,
+      7
+    ],
+    "co_parents": [],
+    "dysfunction_index": 0.9889289054427277,
+    "is_dmb": true
+  }
+}

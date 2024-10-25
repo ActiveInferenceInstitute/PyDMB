@@ -1,0 +1,82 @@
+{
+  "0": {
+    "internal_blanket_mi": 0.0,
+    "internal_external_mi": 0.09502395803781072,
+    "blanket_external_mi": 0.0
+  },
+  "1": {
+    "internal_blanket_mi": 0.0,
+    "internal_external_mi": 0.09895004935335994,
+    "blanket_external_mi": 0.0
+  },
+  "2": {
+    "internal_blanket_mi": 0.0,
+    "internal_external_mi": 0.23979461918841816,
+    "blanket_external_mi": 0.0
+  },
+  "3": {
+    "internal_blanket_mi": 0.17417170447080332,
+    "internal_external_mi": 0.2459860189370784,
+    "blanket_external_mi": 0.03765034650093213
+  },
+  "4": {
+    "internal_blanket_mi": 0.25618890481833123,
+    "internal_external_mi": 0.06560761140945148,
+    "blanket_external_mi": 0.1793756871755856
+  },
+  "5": {
+    "internal_blanket_mi": 0.1329706082822124,
+    "internal_external_mi": 0.0,
+    "blanket_external_mi": 0.16112902054919198
+  },
+  "6": {
+    "internal_blanket_mi": 0.284805305823971,
+    "internal_external_mi": 0.24668503196222735,
+    "blanket_external_mi": 0.32682756814609704
+  },
+  "7": {
+    "internal_blanket_mi": 0.0,
+    "internal_external_mi": 0.15849830080330252,
+    "blanket_external_mi": 0.0
+  },
+  "8": {
+    "internal_blanket_mi": 0.2302181940083119,
+    "internal_external_mi": 0.014390609779553198,
+    "blanket_external_mi": 0.1819479980393215
+  },
+  "9": {
+    "internal_blanket_mi": 0.0,
+    "internal_external_mi": 0.27561440335433396,
+    "blanket_external_mi": 0.0
+  },
+  "10": {
+    "internal_blanket_mi": 0.17181906753354825,
+    "internal_external_mi": 0.14707285299049788,
+    "blanket_external_mi": 0.2943685601680617
+  },
+  "11": {
+    "internal_blanket_mi": 0.0,
+    "internal_external_mi": 0.1509030046811013,
+    "blanket_external_mi": 0.0
+  },
+  "12": {
+    "internal_blanket_mi": 0.13115462437190306,
+    "internal_external_mi": 0.15753210121527195,
+    "blanket_external_mi": 0.0
+  },
+  "13": {
+    "internal_blanket_mi": 0.2872793976746921,
+    "internal_external_mi": 0.1937337622576054,
+    "blanket_external_mi": 0.24706498329462345
+  },
+  "14": {
+    "internal_blanket_mi": 0.0,
+    "internal_external_mi": 0.24151485510161663,
+    "blanket_external_mi": 0.0
+  },
+  "15": {
+    "internal_blanket_mi": 0.0,
+    "internal_external_mi": 0.15897689323985809,
+    "blanket_external_mi": 0.0
+  }
+}

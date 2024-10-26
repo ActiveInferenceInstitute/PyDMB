@@ -3,6 +3,7 @@ import logging
 from typing import Dict, List, Tuple
 import networkx as nx
 from .mi_methods import calculate_mi_relationships
+from sklearn.preprocessing import KBinsDiscretizer
 
 logger = logging.getLogger(__name__)
 
@@ -118,14 +119,6 @@ def analyze_markov_blanket(interaction_matrix: np.ndarray, state_data: np.ndarra
 def analyze_blanket_information(interaction_matrix: np.ndarray, state_data: np.ndarray, blankets: Dict[int, List[int]]) -> Dict[str, Dict]:
     """
     Perform information theoretic analysis of Markov blankets.
-    
-    Args:
-        interaction_matrix (np.ndarray): The interaction matrix of the network
-        state_data (np.ndarray): Time series data for all nodes
-        blankets (Dict[int, List[int]]): Dictionary mapping nodes to their Markov blankets
-        
-    Returns:
-        Dict[str, Dict]: Dictionary containing various information measures and state analyses
     """
     from sklearn.feature_selection import mutual_info_regression
     
@@ -135,6 +128,9 @@ def analyze_blanket_information(interaction_matrix: np.ndarray, state_data: np.n
         'information_measures': {}
     }
     
+    # Initialize discretizer
+    est = KBinsDiscretizer(n_bins=10, encode='ordinal', strategy='uniform')
+    
     for node, blanket in blankets.items():
         try:
             # Convert node to int to ensure JSON serializable
@@ -143,27 +139,32 @@ def analyze_blanket_information(interaction_matrix: np.ndarray, state_data: np.n
             blanket = [int(b) for b in blanket]
             
             # Get node states
-            internal_state = state_data[:, node]
-            blanket_state = state_data[:, blanket].mean(axis=1) if blanket else np.zeros_like(internal_state)
+            internal_state = state_data[:, node].reshape(-1, 1)
+            blanket_state = state_data[:, blanket].mean(axis=1).reshape(-1, 1) if blanket else np.zeros_like(internal_state)
             
             # Get external nodes (nodes not in blanket or self)
             external_nodes = [int(n) for n in set(range(state_data.shape[1])) - set(blanket) - {node}]
-            external_state = state_data[:, external_nodes].mean(axis=1) if external_nodes else np.zeros_like(internal_state)
+            external_state = state_data[:, external_nodes].mean(axis=1).reshape(-1, 1) if external_nodes else np.zeros_like(internal_state)
+            
+            # Discretize states for better MI estimation
+            internal_state_disc = est.fit_transform(internal_state)
+            blanket_state_disc = est.fit_transform(blanket_state) if blanket else np.zeros_like(internal_state)
+            external_state_disc = est.fit_transform(external_state) if external_nodes else np.zeros_like(internal_state)
             
             # Calculate information measures
             internal_blanket_mi = mutual_info_regression(
-                internal_state.reshape(-1, 1),
-                blanket_state
+                internal_state_disc,
+                blanket_state_disc.ravel()
             )[0] if blanket else 0.0
             
             internal_external_mi = mutual_info_regression(
-                internal_state.reshape(-1, 1),
-                external_state
+                internal_state_disc,
+                external_state_disc.ravel()
             )[0] if external_nodes else 0.0
             
             blanket_external_mi = mutual_info_regression(
-                blanket_state.reshape(-1, 1),
-                external_state
+                blanket_state_disc,
+                external_state_disc.ravel()
             )[0] if blanket and external_nodes else 0.0
             
             # Separate blanket nodes by type
@@ -174,9 +175,9 @@ def analyze_blanket_information(interaction_matrix: np.ndarray, state_data: np.n
             # Store results with converted numpy values to Python native types
             analysis_results['node_analysis'][str(node)] = {
                 'states': {
-                    'internal': [float(x) for x in internal_state],
-                    'blanket': [float(x) for x in blanket_state],
-                    'external': [float(x) for x in external_state]
+                    'internal': [float(x) for x in internal_state.ravel()],
+                    'blanket': [float(x) for x in blanket_state.ravel()],
+                    'external': [float(x) for x in external_state.ravel()]
                 },
                 'blanket_composition': {
                     'upstream': upstream,

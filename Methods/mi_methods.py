@@ -15,6 +15,7 @@ import pandas as pd
 import math
 from scipy.special import digamma
 from matplotlib.animation import FuncAnimation
+from sklearn.preprocessing import KBinsDiscretizer
 
 # Configure logging
 logger = logging.getLogger(__name__)

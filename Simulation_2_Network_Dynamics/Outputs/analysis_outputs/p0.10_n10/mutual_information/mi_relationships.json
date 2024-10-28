@@ -1,0 +1,52 @@
+{
+  "0": {
+    "internal_blanket_mi": 0.0,
+    "internal_external_mi": 0.142073951475846,
+    "blanket_external_mi": 0.0
+  },
+  "1": {
+    "internal_blanket_mi": 0.0,
+    "internal_external_mi": 0.330036796442402,
+    "blanket_external_mi": 0.0
+  },
+  "2": {
+    "internal_blanket_mi": 0.0,
+    "internal_external_mi": 0.08484921405844048,
+    "blanket_external_mi": 0.0
+  },
+  "3": {
+    "internal_blanket_mi": 0.011237555562425339,
+    "internal_external_mi": 0.37503140177162386,
+    "blanket_external_mi": 0.2616915865338223
+  },
+  "4": {
+    "internal_blanket_mi": 0.0,
+    "internal_external_mi": 0.48868091523848367,
+    "blanket_external_mi": 0.0
+  },
+  "5": {
+    "internal_blanket_mi": 0.0,
+    "internal_external_mi": 0.44780000570937917,
+    "blanket_external_mi": 0.0
+  },
+  "6": {
+    "internal_blanket_mi": 0.023246400316203175,
+    "internal_external_mi": 0.22617090268540574,
+    "blanket_external_mi": 0.3313581978038167
+  },
+  "7": {
+    "internal_blanket_mi": 0.0684633166896571,
+    "internal_external_mi": 0.14290446736591633,
+    "blanket_external_mi": 0.22681991292488135
+  },
+  "8": {
+    "internal_blanket_mi": 0.08770764589382107,
+    "internal_external_mi": 0.36865443008996124,
+    "blanket_external_mi": 0.18717439005599523
+  },
+  "9": {
+    "internal_blanket_mi": 0.0,
+    "internal_external_mi": 0.21090999801256993,
+    "blanket_external_mi": 0.0
+  }
+}

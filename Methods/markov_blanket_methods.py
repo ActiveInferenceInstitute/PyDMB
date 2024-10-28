@@ -88,7 +88,6 @@ class MarkovBlanket:
             Dict[int, float]: A dictionary of DMBs.
         """
         dmbs = {var: di for var, di in dysfunction_indices.items() if di > threshold}
-        logging.info(f"Identified {len(dmbs)} DMBs with dysfunction index > {threshold}")
         return dmbs
 
 def analyze_markov_blanket(interaction_matrix: np.ndarray, state_data: np.ndarray) -> Tuple[Dict[int, List[int]], Dict[int, float], Dict[int, float], Dict[str, Dict]]:

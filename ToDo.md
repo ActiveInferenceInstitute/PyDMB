@@ -1,54 +1,90 @@
 # (Dys)functional Markov Blankets
 
-- **Define Analytical Measures**
-  - Implement metrics to quantify system performance and dysfunction.
-  - Select appropriate datasets to apply and validate the framework.
+- **Extend Analytical Measures**
+  - ✓ ~~Basic perturbation analysis implemented~~
+  - Add information-theoretic measures (transfer entropy, mutual information)
+  - Implement network resilience metrics
+  - Add statistical validation methods
 
 - **System Perturbations**
-  - Design various perturbations.
-  - Assess their impact using the defined analytical measures.
+  - ✓ ~~Basic perturbation framework implemented~~
+  - Add targeted node perturbations
+  - Implement cascading failure scenarios
+  - Add temporal perturbation patterns
 
 - **Model Enhancement**
-  - Transition node activity to an Active Inference generative model.
-  - Update `Simulation_2_Field_of_Nodes/Field_of_Nodes_Methods.py` accordingly.
+  - Transition node activity to an Active Inference generative model
+  - Integrate predictive processing principles
+  - Update simulation methods with free energy minimization
+  - Add hierarchical network structure support
 
-- **Markov Blanket Integration**
-  - Review and incorporate insights from Markov Blanket analyses in `Simulation_2_Field_of_Nodes/Markov_Blanket_Analysis/`.
+- **Markov Blanket Analysis**
+  - ✓ ~~Basic Markov blanket identification implemented~~
+  - Add dynamic Markov blanket tracking
+  - Implement blanket stability metrics
+  - Add nested Markov blanket analysis
 
-- **Validation**
-  - Ensure simulation outputs maintain data integrity and consistency.
+# Active Inference Integration
 
-# Active Inference
+- **PyMDP Integration**
+  - Create wrapper classes for PyMDP compatibility
+  - Implement belief updating mechanisms
+  - Add precision-weighted prediction error computation
+  - Design message passing interfaces for Structured Active Inference
 
-- **Integration with PyMDP**
-  - Evaluate and integrate PyMDP functionalities as needed.
+- **Theoretical Framework**
+  - Map current implementation to free energy principle
+  - Document mathematical foundations
+  - Create validation scenarios for theory testing
 
-- **Connection with Generalized Notation**
-  - Align with Generalized Notation standards.
-  - Develop based on the open-source tech tree.
-
-- **Connect with Disconnection Hypothesis**
-  - Set up different network topologies and simulate the disconnection hypothesis.
+- **Disconnection Hypothesis**
+  - ✓ ~~Basic network topology analysis implemented~~
+  - Add specific psychiatric disorder models
+  - Implement connectivity disruption patterns
+  - Create validation scenarios
 
 # Code Quality and Maintenance
 
 - **Testing**
-  - Implement comprehensive unit tests for all modules.
+  - Add unit tests for core functions
+  - Implement integration tests
+  - Add performance benchmarks
+  - Create test data generators
 
 - **Performance Optimization**
-  - Profile critical sections.
-  - Refactor to eliminate bottlenecks.
+  - Profile simulation bottlenecks
+  - Optimize Markov blanket calculations
+  - Add parallel processing where beneficial
+  - Implement caching strategies
 
 - **Documentation**
-  - Add thorough docstrings and usage examples.
-  - Ensure the codebase is well-documented for future development.
+  - Add API documentation
+  - Create usage tutorials
+  - Add theoretical background
+  - Document analysis pipelines
 
-- **User Interface & Visualization**
-  - Develop tools to interact with and visualize simulation results.
+- **Visualization**
+  - Add interactive network visualizations
+  - Create time series analysis plots
+  - Implement perturbation response visualizations
+  - Add statistical analysis dashboards
 
-- **Version Control**
-  - Adopt best practices for version control, including branching strategies and commit message guidelines.
+- **Development Infrastructure**
+  - Set up automated testing workflow
+  - Add code quality checks
+  - Implement version tagging
+  - Create development guidelines
 
-- **CI/CD Pipelines**
-  - Set up automated testing and deployment processes.
+# New Features
 
+- **Data Integration**
+  - Add real network dataset support
+  - Implement data preprocessing pipeline
+  - Create validation datasets
+  - Add data export formats
+
+- **Analysis Tools**
+  - Improve batch analysis scripts
+  - Add statistical analysis suite
+  - Implement comparison tools
+  - Add result aggregation utilities

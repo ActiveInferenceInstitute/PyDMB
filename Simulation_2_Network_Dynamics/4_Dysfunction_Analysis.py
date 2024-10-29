@@ -186,21 +186,26 @@ class DysfunctionAnalyzer:
         
         return results
 
-    def plot_dysfunction_heatmap(self, dysfunction_indices: Dict[int, float], 
-                               p: float, n: int, output_path: Path):
-        """Plot heatmap of dysfunction indices."""
-        plt.figure(figsize=(10, 8))
-        data = np.zeros((n, n))
-        for node, index in dysfunction_indices.items():
-            data[int(node), :] = float(index)  # Convert indices to native Python types
+    def plot_dysfunction_bar(self, dysfunction_indices: Dict[int, float], 
+                             p: float, n: int, output_path: Path):
+        """Plot bar chart of dysfunction indices."""
+        plt.figure(figsize=(12, 8))
         
-        sns.heatmap(data, cmap='YlOrRd', annot=True, fmt='.2f')
-        plt.title(f'Dysfunction Indices (p={p:.2f}, n={n})')
-        plt.xlabel('Node')
-        plt.ylabel('Node')
+        # Sort dysfunction indices by node
+        sorted_indices = sorted(dysfunction_indices.items())
+        nodes, indices = zip(*sorted_indices)
+        
+        plt.bar(nodes, indices, color='skyblue')
+        plt.title(f'Dysfunction Indices (p={p:.2f}, n={n})', fontsize=16)
+        plt.xlabel('Node', fontsize=14)
+        plt.ylabel('Dysfunction Index', fontsize=14)
+        plt.xticks(nodes, fontsize=12)
+        plt.yticks(fontsize=12)
+        plt.grid(axis='y', linestyle='--', alpha=0.7)
         plt.tight_layout()
-        plt.savefig(output_path)
+        plt.savefig(output_path, dpi=300, bbox_inches='tight')
         plt.close()
+        logger.info(f"Dysfunction bar plot saved to {output_path}")
 
     def analyze_simulation_file(self, file_path: Path):
         """Analyze a single simulation file."""
@@ -260,10 +265,10 @@ class DysfunctionAnalyzer:
                 json.dump(results, f, indent=2)
             
             # Generate dysfunction-specific visualizations
-            self.plot_dysfunction_heatmap(
+            self.plot_dysfunction_bar(
                 dysfunction_indices, 
                 p, n, 
-                output_subdir / 'dysfunction_heatmap.png'
+                output_subdir / 'dysfunction_bar.png'
             )
             
             self.plot_temporal_dysfunction(
@@ -523,17 +528,36 @@ class DysfunctionAnalyzer:
         plt.savefig(output_path)
         plt.close()
 
+def setup_dysfunction_logging(logs_dir: Path) -> logging.Logger:
+    """Set up logging for dysfunction analysis."""
+    logs_dir.mkdir(exist_ok=True)
+    
+    logger = logging.getLogger(__name__)
+    logger.setLevel(logging.DEBUG)
+    
+    # File handler
+    fh = logging.FileHandler(logs_dir / 'dysfunction_analysis.log')
+    fh.setLevel(logging.DEBUG)
+    
+    # Console handler
+    ch = logging.StreamHandler()
+    ch.setLevel(logging.INFO)
+    
+    # Formatter
+    formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(name)s - %(message)s')
+    fh.setFormatter(formatter)
+    ch.setFormatter(formatter)
+    
+    logger.addHandler(fh)
+    logger.addHandler(ch)
+    
+    return logger
+
 def main():
     """Main function to run the dysfunction analysis."""
-    # Set debug level logging
-    logging.basicConfig(
-        level=logging.DEBUG,
-        format='%(asctime)s - %(levelname)s - %(message)s',
-        handlers=[
-            logging.FileHandler('dysfunction_analysis.log'),
-            logging.StreamHandler()
-        ]
-    )
+    current_dir = Path(__file__).parent
+    logs_dir = current_dir / "logs"
+    logger = setup_dysfunction_logging(logs_dir)
     
     input_dir = Path(__file__).parent / "Outputs" / "simulation_outputs"
     output_dir = Path(__file__).parent / "Outputs" / "analysis_outputs"

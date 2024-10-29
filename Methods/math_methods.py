@@ -3,7 +3,7 @@ import logging
 import os
 from typing import Callable, Any, Dict, List, Tuple
 import networkx as nx
-from sklearn.metrics import mutual_info_regression
+from sklearn.feature_selection import mutual_info_regression
 from sklearn.preprocessing import KBinsDiscretizer
 
 logger = logging.getLogger(__name__)

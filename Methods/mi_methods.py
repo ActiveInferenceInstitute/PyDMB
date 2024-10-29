@@ -16,11 +16,15 @@ import math
 from scipy.special import digamma
 from matplotlib.animation import FuncAnimation
 from sklearn.preprocessing import KBinsDiscretizer
+import matplotlib.gridspec as gridspec
+import traceback
+from .config import PerturbationConfig
+import json
+import time
 
 # Configure logging
 logger = logging.getLogger(__name__)
 
-# At the top of the file, add these lines to suppress font logging
 import logging
 logging.getLogger('matplotlib.font_manager').disabled = True
 
@@ -103,9 +107,41 @@ def mutual_information_histogram(x: np.ndarray, y: np.ndarray, bins: int = 10) -
 
 @safe_mi_calculation
 def correlation_based_mi(x: np.ndarray, y: np.ndarray) -> float:
-    correlation = np.corrcoef(x.flatten(), y.flatten())[0, 1]
-    mi = -0.5 * np.log(1 - correlation**2)
-    return max(0, mi)  # MI should not be negative
+    """
+    Calculate mutual information based on correlation coefficient.
+    Handles edge cases and invalid values.
+    
+    Args:
+        x (np.ndarray): First variable array
+        y (np.ndarray): Second variable array
+        
+    Returns:
+        float: MI value
+    """
+    try:
+        # Handle edge cases
+        if np.all(x == x[0]) or np.all(y == y[0]):  # Constant signals
+            return 0.0
+            
+        # Calculate correlation coefficient
+        correlation = np.corrcoef(x.flatten(), y.flatten())[0, 1]
+        
+        # Handle invalid correlation values
+        if np.isnan(correlation) or np.isinf(correlation):
+            return 0.0
+            
+        # Handle perfect correlation edge case
+        if abs(correlation) >= 1.0:
+            return 15.0  # Use a high but finite value
+            
+        # Calculate MI with bounds checking
+        mi = -0.5 * np.log(max(1e-10, 1 - correlation**2))  # Avoid log(0)
+        
+        return max(0.0, min(mi, 15.0))  # Bound the output
+        
+    except Exception as e:
+        logger.warning(f"Error in correlation_based_mi: {str(e)}")
+        return 0.0
 
 @safe_call
 def calculate_mi_matrix(G: nx.Graph) -> dict:
@@ -238,34 +274,77 @@ def calculate_mi_timeseries(node_states, mi_methods, connect_frac, n):
     logger.info(f"Completed calculation of mutual information timeseries for connect_frac={connect_frac:.2f}, n={n}")
     return mi_timeseries
 
-def plot_faceted_mi_timeseries(all_mi_scores, output_path):
+def plot_faceted_mi_timeseries(all_mi_scores: Dict, output_path: Path):
     """Plot faceted mutual information timeseries for all connectivity fractions and node counts."""
-    num_methods = len(next(iter(all_mi_scores.values())).values())
-    num_connect_fracs = len(all_mi_scores)
-    
-    fig, axes = plt.subplots(num_connect_fracs, num_methods, figsize=(15, 10), sharex=True, sharey=True)
-    
-    if num_connect_fracs == 1:
-        axes = np.expand_dims(axes, axis=0)
-    if num_methods == 1:
-        axes = np.expand_dims(axes, axis=1)
-    
-    for i, (p, node_scores) in enumerate(all_mi_scores.items()):
-        for j, (n, mi_scores) in enumerate(node_scores.items()):
-            for method, scores in mi_scores.items():
-                avg_scores = np.mean(scores, axis=(1, 2))
-                axes[i, j].plot(avg_scores, label=method, linewidth=2)
-            axes[i, j].set_title(f"p={p:.2f}, n={n}", fontsize=14)
-            if i == num_connect_fracs - 1:
-                axes[i, j].set_xlabel("Time Step", fontsize=12)
-            if j == 0:
-                axes[i, j].set_ylabel("Average MI", fontsize=12)
-    
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc='upper right', fontsize=10)
-    plt.tight_layout()
-    plt.savefig(output_path)
-    plt.close()
+    try:
+        plt.figure(figsize=(15, 10))
+        
+        # Get number of unique p and n values
+        p_values = sorted(all_mi_scores.keys())
+        n_values = sorted(set(n for p in p_values for n in all_mi_scores[p].keys()))
+        
+        num_rows = len(p_values)
+        num_cols = len(n_values)
+        
+        # Create subplot grid
+        fig, axes = plt.subplots(num_rows, num_cols, 
+                                figsize=(5*num_cols, 4*num_rows),
+                                sharex=True, sharey=True)
+        
+        # Handle single row/column cases
+        if num_rows == 1 and num_cols == 1:
+            axes = np.array([[axes]])
+        elif num_rows == 1:
+            axes = axes.reshape(1, -1)
+        elif num_cols == 1:
+            axes = axes.reshape(-1, 1)
+            
+        # Plot MI scores for each combination of p and n
+        for i, p in enumerate(p_values):
+            for j, n in enumerate(n_values):
+                if n in all_mi_scores[p]:
+                    mi_scores = all_mi_scores[p][n]
+                    ax = axes[i, j]
+                    
+                    # Handle both dictionary and numpy array formats
+                    if isinstance(mi_scores, dict):
+                        for method, scores in mi_scores.items():
+                            if isinstance(scores, np.ndarray):
+                                # For 3D array (time, nodes, nodes), take mean over node pairs
+                                if len(scores.shape) == 3:
+                                    avg_scores = np.mean(scores, axis=(1,2))
+                                else:
+                                    avg_scores = np.mean(scores, axis=1)
+                                ax.plot(avg_scores, label=method)
+                    else:
+                        # Handle numpy array directly
+                        if len(mi_scores.shape) == 3:
+                            avg_scores = np.mean(mi_scores, axis=(1,2))
+                        else:
+                            avg_scores = np.mean(mi_scores, axis=1)
+                        ax.plot(avg_scores, label='MI')
+                    
+                    ax.set_title(f'p={p:.2f}, n={n}')
+                    ax.grid(True)
+                    ax.legend()
+                    
+                    if i == num_rows - 1:
+                        ax.set_xlabel('Time Step')
+                    if j == 0:
+                        ax.set_ylabel('Average MI')
+        
+        plt.tight_layout()
+        output_path = Path(output_path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(output_path, dpi=300, bbox_inches='tight')
+        plt.close()
+        
+        logger.info(f"Faceted MI timeseries plot saved to {output_path}")
+        
+    except Exception as e:
+        logger.error(f"Error in plot_faceted_mi_timeseries: {str(e)}")
+        logger.error(traceback.format_exc())
+        plt.close('all')
 
 def plot_dyad_traces(scores_array: np.ndarray, p: float, n: int, output_path: Path):
     """
@@ -363,69 +442,135 @@ def generate_faceted_mi_timeseries(simulation_results: Dict, output_dir: Path):
 
 def calculate_mi_relationships(node_states: np.ndarray, blankets: Dict[int, List[int]]) -> Dict[int, Dict[str, float]]:
     """
-    Calculate MI and Correlation relationships between Internal-Blanket, Internal-External,
-    and Blanket-External states for each node.
-
-    Args:
-        node_states (np.ndarray): Array of shape (n_time_steps, n_nodes) containing node values over time.
-        blankets (Dict[int, List[int]]): Dictionary mapping each node to its Markov blanket nodes.
-
-    Returns:
-        Dict[int, Dict[str, float]]: MI and Correlation metrics for each node.
+    Calculate MI relationships between Internal-Blanket, Internal-External,
+    and Blanket-External states for each node with exact blanket definitions.
+    
+    A node's Markov blanket consists of:
+    - Parents (nodes that directly influence it)
+    - Children (nodes it directly influences)
+    - Co-parents (other nodes that influence its children)
+    
+    No additional nodes should be added to compensate for empty blankets.
     """
     relationships = {}
-    est = KBinsDiscretizer(n_bins=10, encode='ordinal', strategy='uniform')
+    n_nodes = node_states.shape[1]
 
-    for node, blanket in blankets.items():
-        internal_state = node_states[:, node]
-        if blanket:
-            blanket_state = node_states[:, blanket].mean(axis=1)
-        else:
-            blanket_state = np.zeros_like(internal_state)
-        
-        external = list(set(range(node_states.shape[1])) - set(blanket) - {node})
-        if external:
-            external_state = node_states[:, external].mean(axis=1)
-        else:
-            external_state = np.zeros_like(internal_state)
-        
-        # Check if states are empty
-        if internal_state.size == 0 or blanket_state.size == 0 or external_state.size == 0:
-            logger.warning(f"Empty state data for node {node}. Skipping MI calculation.")
-            continue
-        
-        # Reshape for sklearn functions
-        internal_state_reshaped = internal_state.reshape(-1, 1)
-        blanket_state_reshaped = blanket_state.reshape(-1, 1) if blanket else internal_state_reshaped
-        external_state_reshaped = external_state.reshape(-1, 1) if external else internal_state_reshaped
-        
-        # Discretize states for MI calculation
-        internal_binned = est.fit_transform(internal_state_reshaped).ravel()
-        blanket_binned = est.transform(blanket_state_reshaped).ravel() if blanket else np.zeros_like(internal_binned)
-        external_binned = est.transform(external_state_reshaped).ravel() if external else np.zeros_like(internal_binned)
-        
-        # Calculate Mutual Information
-        internal_blanket_mi = mutual_info_regression(internal_state_reshaped, blanket_binned, discrete_features=True)[0] if blanket else 0
-        internal_external_mi = mutual_info_regression(internal_state_reshaped, external_binned, discrete_features=True)[0] if external else 0
-        blanket_external_mi = mutual_info_regression(blanket_state_reshaped, external_binned, discrete_features=True)[0] if blanket and external else 0
-        
-        # Calculate Correlation
-        internal_blanket_corr = np.corrcoef(internal_state, blanket_state)[0, 1] if blanket else 0
-        internal_external_corr = np.corrcoef(internal_state, external_state)[0, 1] if external else 0
-        blanket_external_corr = np.corrcoef(blanket_state, external_state)[0, 1] if blanket and external else 0
-        
-        relationships[node] = {
-            "internal_blanket_mi": internal_blanket_mi,
-            "internal_blanket_correlation": internal_blanket_corr,
-            "internal_external_mi": internal_external_mi,
-            "internal_external_correlation": internal_external_corr,
-            "blanket_external_mi": blanket_external_mi,
-            "blanket_external_correlation": blanket_external_corr
-        }
-        
-        logger.debug(f"Node {node}: MI and Correlation metrics calculated.")
+    for node in range(n_nodes):
+        try:
+            # Get node's own state (internal state)
+            internal_state = node_states[:, node]
+            
+            # Get exact blanket nodes - no substitutions if empty
+            blanket_nodes = blankets.get(node, [])
+            
+            # Calculate blanket state if blanket nodes exist
+            if blanket_nodes:
+                blanket_state = node_states[:, blanket_nodes].mean(axis=1)
+                logger.debug(f"Node {node} has {len(blanket_nodes)} blanket nodes")
+            else:
+                blanket_state = np.zeros_like(internal_state)
+                logger.debug(f"Node {node} has no blanket nodes")
+            
+            # Get exact external nodes - no substitutions if empty
+            external_nodes = list(set(range(n_nodes)) - set(blanket_nodes) - {node})
+            
+            # Calculate external state if external nodes exist
+            if external_nodes:
+                external_state = node_states[:, external_nodes].mean(axis=1)
+                logger.debug(f"Node {node} has {len(external_nodes)} external nodes")
+            else:
+                external_state = np.zeros_like(internal_state)
+                logger.debug(f"Node {node} has no external nodes (fully connected)")
+            
+            # Ensure states are properly shaped
+            internal_state = internal_state.reshape(-1, 1)
+            blanket_state = blanket_state.reshape(-1, 1)
+            external_state = external_state.reshape(-1, 1)
+            
+            # Calculate MI relationships - always calculate even if no nodes
+            # This ensures we track the absence of relationships explicitly
+            internal_blanket_mi = calculate_mutual_information(internal_state, blanket_state) if blanket_nodes else 0.0
+            internal_external_mi = calculate_mutual_information(internal_state, external_state) if external_nodes else 0.0
+            blanket_external_mi = calculate_mutual_information(blanket_state, external_state) if blanket_nodes and external_nodes else 0.0
+            
+            relationships[node] = {
+                "internal_blanket_mi": float(internal_blanket_mi),
+                "internal_external_mi": float(internal_external_mi),
+                "blanket_external_mi": float(blanket_external_mi),
+                "blanket_nodes": blanket_nodes,
+                "external_nodes": external_nodes,
+                "has_blanket": bool(blanket_nodes),
+                "has_external": bool(external_nodes),
+                "is_valid": True  # Mark all relationships as valid, even if zero
+            }
+            
+            logger.debug(f"Node {node} MI relationships calculated:"
+                        f"\n  Blanket nodes ({len(blanket_nodes)}): {blanket_nodes}"
+                        f"\n  External nodes ({len(external_nodes)}): {external_nodes}"
+                        f"\n  Internal-Blanket MI: {internal_blanket_mi:.4f}"
+                        f"\n  Internal-External MI: {internal_external_mi:.4f}"
+                        f"\n  Blanket-External MI: {blanket_external_mi:.4f}")
+            
+        except Exception as e:
+            logger.error(f"Error calculating MI relationships for node {node}: {str(e)}")
+            relationships[node] = {
+                "internal_blanket_mi": 0.0,
+                "internal_external_mi": 0.0,
+                "blanket_external_mi": 0.0,
+                "blanket_nodes": [],
+                "external_nodes": [],
+                "has_blanket": False,
+                "has_external": False,
+                "is_valid": False,
+                "error": str(e)
+            }
     
     return relationships
+
+def calculate_mutual_information(X: np.ndarray, Y: np.ndarray) -> float:
+    """
+    Calculate mutual information between two variables.
+    
+    Args:
+        X (np.ndarray): First variable array
+        Y (np.ndarray): Second variable array
+        
+    Returns:
+        float: Mutual information value
+    """
+    try:
+        # Handle zero arrays explicitly
+        if np.all(X == 0) or np.all(Y == 0):
+            return 0.0
+            
+        # Ensure proper shapes and handle NaN values
+        X = np.nan_to_num(X.reshape(-1, 1))
+        Y = np.nan_to_num(Y.reshape(-1))
+        
+        # Add small random noise to prevent identical values
+        X = X + np.random.normal(0, 1e-10, X.shape)
+        Y = Y + np.random.normal(0, 1e-10, Y.shape)
+        
+        # Use KBinsDiscretizer for more robust MI calculation
+        n_bins = min(10, len(X) // 10)  # Adaptive bin size
+        n_bins = max(2, n_bins)  # Ensure at least 2 bins
+        
+        discretizer = KBinsDiscretizer(n_bins=n_bins, encode='ordinal', strategy='uniform')
+        X_disc = discretizer.fit_transform(X)
+        
+        # Calculate MI using mutual_info_regression
+        mi = mutual_info_regression(X_disc, Y, discrete_features=True)[0]
+        
+        # Ensure valid output
+        if np.isnan(mi) or np.isinf(mi):
+            logger.warning("Invalid MI value computed, using zero")
+            return 0.0
+            
+        return float(max(mi, 0.0))  # Ensure non-negative
+        
+    except Exception as e:
+        logger.error(f"Error calculating mutual information: {str(e)}")
+        return 0.0
 
 def plot_mi_histogram(mi_matrix: np.ndarray, connect_frac: float, n: int, output_path: Path):
     """Plot histogram of MI scores for a specific connectivity fraction and n."""
@@ -478,79 +623,57 @@ def compute_entropy(X: np.ndarray) -> float:
     value, counts = np.unique(X, return_counts=True)
     return entropy(counts, base=2)
 
-def plot_mi_relationships(relationships, output_path):
-    """
-    Create a grouped histogram of mutual information relationships per node.
-    
-    Args:
-        relationships (Dict[str, Dict[str, float]]): Dictionary of MI relationships per node
-        output_path (Path): Path to save the visualization
-    """
+def plot_mi_relationships(relationships: Dict[int, Dict[str, float]], output_path: Path):
+    """Create a grouped histogram of mutual information relationships per node."""
     try:
         plt.switch_backend('Agg')
         
-        # Convert relationships to DataFrame format for easier plotting
+        # Ensure we have valid data
+        if not relationships:
+            logger.error("No relationships data provided for plotting")
+            return
+            
+        # Convert relationships to DataFrame format
         data = []
         for node, values in relationships.items():
-            for rel_type, mi_value in values.items():
+            for rel_type in ['internal_blanket_mi', 'internal_external_mi', 'blanket_external_mi']:
+                mi_value = values.get(rel_type, 0.0)
+                if mi_value is None or np.isnan(mi_value):
+                    mi_value = 0.0
+                    
                 # Clean up relationship type names for display
-                rel_type = rel_type.replace('_mi', '').replace('_', '-').title()
+                rel_type_display = rel_type.replace('_mi', '').replace('_', '-').title()
                 data.append({
                     'Node': int(node),
-                    'Relationship': rel_type,
+                    'Relationship': rel_type_display,
                     'MI Value': float(mi_value)
                 })
         
+        if not data:
+            logger.error("No valid MI relationships to plot")
+            return
+            
         df = pd.DataFrame(data)
         
         # Create figure
         plt.figure(figsize=(15, 8))
         
         # Create grouped bars
-        bar_width = 0.25
-        nodes = sorted(df['Node'].unique())
-        relationships = df['Relationship'].unique()
+        sns.barplot(data=df, x='Node', y='MI Value', hue='Relationship', 
+                   palette=['#FF0000', '#00FF00', '#0000FF'])
         
-        # Define colors for each relationship type using Red/Blue/Green scheme
-        colors = {
-            'Internal-Blanket': '#FF0000',    # Red
-            'Internal-External': '#00FF00',    # Green
-            'Blanket-External': '#0000FF'      # Blue
-        }
-        
-        # Plot bars for each relationship type
-        for idx, relationship in enumerate(relationships):
-            positions = np.arange(len(nodes)) + idx * bar_width
-            values = [df[(df['Node'] == node) & (df['Relationship'] == relationship)]['MI Value'].iloc[0] 
-                     for node in nodes]
-            
-            plt.bar(positions, values, 
-                   width=bar_width, 
-                   label=relationship,
-                   color=colors[relationship],
-                   alpha=0.7)
-        
-        # Customize the plot
+        plt.title('Mutual Information Relationships by Node', fontsize=14, pad=20)
         plt.xlabel('Node', fontsize=12, labelpad=10)
         plt.ylabel('Mutual Information', fontsize=12, labelpad=10)
-        plt.title('Mutual Information Relationships by Node', fontsize=14, pad=20)
-        
-        # Set x-axis ticks in the middle of each group
-        plt.xticks(np.arange(len(nodes)) + bar_width, nodes)
         
         # Add legend
-        plt.legend(title='Relationship Type', 
-                  bbox_to_anchor=(1.05, 1),
-                  loc='upper left')
+        plt.legend(title='Relationship Type', bbox_to_anchor=(1.05, 1), loc='upper left')
         
         # Add grid for better readability
         plt.grid(True, axis='y', linestyle='--', alpha=0.7)
         
-        # Adjust layout to prevent label cutoff
+        # Adjust layout and save
         plt.tight_layout()
-        
-        # Save the plot
-        output_path = Path(output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         plt.savefig(output_path, dpi=300, bbox_inches='tight')
         logger.info(f"Saved MI relationships plot to {output_path}")
@@ -791,34 +914,6 @@ def plot_mi_time_series(node_states: np.ndarray, blankets: Dict[int, List[int]],
         logger.error(f"Error plotting MI time series: {str(e)}")
         plt.close('all')
 
-def calculate_mutual_information(X: np.ndarray, Y: np.ndarray) -> float:
-    """
-    Safely calculate mutual information between two variables.
-    
-    Args:
-        X (np.ndarray): First variable array
-        Y (np.ndarray): Second variable array
-        
-    Returns:
-        float: Mutual information value or 0.0 if calculation fails
-    """
-    try:
-        if X.size == 0 or Y.size == 0:
-            logger.warning("Empty array provided for MI calculation")
-            return 0.0
-            
-        # Ensure proper shapes
-        X = X.reshape(-1, 1)
-        Y = Y.reshape(-1)
-        
-        # Calculate MI using sklearn's mutual_info_regression
-        mi = mutual_info_regression(X, Y, discrete_features=False)[0]
-        return float(mi)
-        
-    except Exception as e:
-        logger.warning(f"Error calculating mutual information: {str(e)}")
-        return 0.0
-
 def get_node_states(node_states: np.ndarray, node: int, blanket: List[int]) -> Dict[str, np.ndarray]:
     """
     Extract internal, blanket, and external states for a given node.
@@ -850,6 +945,341 @@ def get_node_states(node_states: np.ndarray, node: int, blanket: List[int]) -> D
         "blanket_nodes": blanket,
         "external_nodes": external_nodes
     }
+
+def calculate_conditional_mutual_information(X: np.ndarray, 
+                                          Y: np.ndarray, 
+                                          Z: np.ndarray,
+                                          force_valid: bool = True) -> float:
+    """
+    Calculate conditional mutual information I(X;Y|Z).
+    
+    Args:
+        X: First variable array
+        Y: Second variable array
+        Z: Conditioning variable array
+        force_valid: If True, ensure a valid MI value is returned
+        
+    Returns:
+        float: Conditional mutual information value
+    """
+    try:
+        # Calculate I(X;Y|Z) = I(X;Y,Z) - I(X;Z)
+        joint_yz = np.column_stack([Y, Z])
+        
+        mi_xyz = calculate_mutual_information(X, joint_yz, force_valid=force_valid)
+        mi_xz = calculate_mutual_information(X, Z, force_valid=force_valid)
+        
+        cmi = max(0.0, mi_xyz - mi_xz)  # Ensure non-negative
+        
+        return float(cmi)
+        
+    except Exception as e:
+        logger.error(f"Error calculating conditional mutual information: {str(e)}")
+        return 0.0 if force_valid else np.nan
+
+def save_analysis_results(results: Dict, output_dir: Path, prefix: str = "") -> None:
+    """Save analysis results in JSON format with consistent structure."""
+    try:
+        # Create output directory if it doesn't exist
+        output_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Save main results
+        results_file = output_dir / f"{prefix}analysis_results.json"
+        with open(results_file, 'w') as f:
+            json.dump(results, f, indent=2)
+        logger.info(f"Saved analysis results to {results_file}")
+        
+        # Save MI matrices in JSON format (instead of .txt)
+        if 'mi_matrices' in results:
+            mi_file = output_dir / f"{prefix}mi_matrices.json"
+            mi_data = {
+                'original': results['mi_matrices'].get('original', []).tolist(),
+                'perturbed': results['mi_matrices'].get('perturbed', []).tolist()
+            }
+            with open(mi_file, 'w') as f:
+                json.dump(mi_data, f, indent=2)
+            logger.info(f"Saved MI matrices to {mi_file}")
+        
+        # Save correlation matrices in JSON format
+        if 'correlation_matrices' in results:
+            corr_file = output_dir / f"{prefix}correlation_matrices.json"
+            corr_data = {
+                'original': results['correlation_matrices'].get('original', []).tolist(),
+                'perturbed': results['correlation_matrices'].get('perturbed', []).tolist()
+            }
+            with open(corr_file, 'w') as f:
+                json.dump(corr_data, f, indent=2)
+            logger.info(f"Saved correlation matrices to {corr_file}")
+            
+        # Save detailed statistics
+        if 'statistics' in results:
+            stats_file = output_dir / f"{prefix}detailed_statistics.json"
+            with open(stats_file, 'w') as f:
+                json.dump(results['statistics'], f, indent=2)
+            logger.info(f"Saved detailed statistics to {stats_file}")
+            
+    except Exception as e:
+        logger.error(f"Error saving analysis results: {str(e)}")
+        logger.error(traceback.format_exc())
+
+def analyze_perturbation_effects(original_values: np.ndarray,
+                               perturbed_values: np.ndarray,
+                               target_nodes: List[int],
+                               output_dir: Path) -> Dict:
+    """Analyze perturbation effects with consistent output structure."""
+    try:
+        # Define MI methods to use
+        mi_methods = {
+            'kraskov': kraskov_mi,
+            'histogram': mutual_information_histogram,
+            'correlation': correlation_based_mi
+        }
+        
+        results = {
+            'metadata': {
+                'n_nodes': len(original_values[0]),
+                'n_timesteps': len(original_values),
+                'target_nodes': target_nodes,
+                'analysis_timestamp': time.strftime('%Y-%m-%d %H:%M:%S')
+            },
+            'mi_matrices': {
+                'original': calculate_mi_timeseries(original_values, mi_methods),
+                'perturbed': calculate_mi_timeseries(perturbed_values, mi_methods)
+            },
+            'correlation_matrices': {
+                'original': np.corrcoef(original_values.T),
+                'perturbed': np.corrcoef(perturbed_values.T)
+            },
+            'topology_changes': calculate_topology_changes(original_values, perturbed_values, target_nodes),
+            'information_flow': calculate_information_flow_changes(original_values, perturbed_values, target_nodes),
+            'markov_blankets': calculate_markov_blanket_changes(original_values, perturbed_values, target_nodes),
+            'statistics': calculate_summary_statistics(original_values, perturbed_values, target_nodes)
+        }
+        
+        # Save all results in JSON format
+        save_analysis_results(results, output_dir)
+        
+        # Generate visualizations
+        plot_perturbation_analysis(
+            results=results,
+            config=PerturbationConfig(
+                p=0.1,  # Default value
+                n=len(original_values[0]),
+                target_nodes=target_nodes,
+                type='analysis',
+                magnitude=1.0
+            ),
+            original_values=original_values,
+            perturbed_values=perturbed_values,
+            output_dir=output_dir
+        )
+        
+        return results
+        
+    except Exception as e:
+        logger.error(f"Error in perturbation analysis: {str(e)}")
+        logger.error(traceback.format_exc())
+        return {
+            'error': str(e),
+            'metadata': {
+                'analysis_timestamp': time.strftime('%Y-%m-%d %H:%M:%S'),
+                'error_occurred': True
+            }
+        }
+
+def calculate_mi_timeseries(node_values: np.ndarray, mi_methods: dict = None) -> np.ndarray:
+    """
+    Calculate MI between all node pairs over time using multiple methods.
+    
+    Args:
+        node_values: Node state values array (time_steps, n_nodes)
+        mi_methods: Dictionary of MI calculation methods to use
+                   If None, uses default kraskov_mi method
+        
+    Returns:
+        np.ndarray: MI values array (time_steps, n_nodes, n_nodes)
+    """
+    time_steps, n_nodes = node_values.shape
+    mi_values = np.zeros((time_steps, n_nodes, n_nodes))
+    
+    # Use default method if none specified
+    if mi_methods is None:
+        mi_methods = {'kraskov': kraskov_mi}
+    
+    # Use sliding window for temporal MI calculation
+    window_size = min(20, time_steps)  # Adaptive window size
+    
+    try:
+        for t in range(time_steps):
+            # Define window boundaries
+            start_idx = max(0, t - window_size + 1)
+            window_data = node_values[start_idx:t + 1]
+            
+            for i in range(n_nodes):
+                for j in range(i + 1, n_nodes):  # Calculate only upper triangle
+                    # Calculate MI using each method and take average
+                    mi_estimates = []
+                    
+                    for method in mi_methods.values():
+                        try:
+                            mi = method(window_data[:, i], window_data[:, j])
+                            if not np.isnan(mi) and not np.isinf(mi):
+                                mi_estimates.append(mi)
+                        except Exception as e:
+                            logger.debug(f"MI calculation failed for method {method.__name__}: {str(e)}")
+                    
+                    # Use average of successful calculations
+                    if mi_estimates:
+                        avg_mi = np.mean(mi_estimates)
+                        mi_values[t, i, j] = avg_mi
+                        mi_values[t, j, i] = avg_mi  # Symmetric matrix
+    
+    except Exception as e:
+        logger.error(f"Error in MI timeseries calculation: {str(e)}")
+        logger.error(traceback.format_exc())
+    
+    return mi_values
+
+# Add this function to mi_methods.py
+
+def plot_perturbation_analysis(results: Dict,
+                             config: PerturbationConfig,
+                             original_values: np.ndarray,
+                             perturbed_values: np.ndarray,
+                             output_dir: Path) -> None:
+    """
+    Create comprehensive visualization of perturbation analysis results.
+    
+    Args:
+        results: Dictionary containing analysis results
+        config: Configuration object with perturbation parameters
+        original_values: Original node state values
+        perturbed_values: Perturbed node state values
+        output_dir: Directory to save outputs
+    """
+    try:
+        # Calculate all pairwise correlations and MI
+        n_nodes = len(original_values[0])
+        orig_corr = np.corrcoef(original_values.T)
+        pert_corr = np.corrcoef(perturbed_values.T)
+        
+        # Calculate MI matrices
+        orig_mi = np.zeros((n_nodes, n_nodes))
+        pert_mi = np.zeros((n_nodes, n_nodes))
+        
+        for i in range(n_nodes):
+            for j in range(n_nodes):
+                if i != j:
+                    orig_mi[i,j] = calculate_mutual_information(
+                        original_values[:,i].reshape(-1,1),
+                        original_values[:,j]
+                    )
+                    pert_mi[i,j] = calculate_mutual_information(
+                        perturbed_values[:,i].reshape(-1,1),
+                        perturbed_values[:,j]
+                    )
+        
+        # Create visualization
+        plt.style.use('default')
+        colors = ['#0077BB', '#EE7733', '#009988', '#CC3311']
+        
+        fig = plt.figure(figsize=(20, 16))
+        gs = plt.GridSpec(3, 2, height_ratios=[1, 1.2, 1])
+        
+        # 1. Network Topology Changes
+        ax1 = fig.add_subplot(gs[0, 0])
+        topology_data = pd.DataFrame({
+            'Node': config.target_nodes,
+            'Original Connections': [np.sum(orig_corr[node] > 0.1) for node in config.target_nodes],
+            'Perturbed Connections': [np.sum(pert_corr[node] > 0.1) for node in config.target_nodes]
+        })
+        
+        topology_data.plot(x='Node', y=['Original Connections', 'Perturbed Connections'], 
+                         kind='bar', ax=ax1, color=colors[:2])
+        ax1.set_title('Network Topology Changes', fontsize=12, pad=20)
+        ax1.set_ylabel('Number of Connections', fontsize=10)
+        ax1.tick_params(labelsize=9)
+        ax1.legend(fontsize=9)
+        
+        # 2. Information Flow Analysis
+        ax2 = fig.add_subplot(gs[0, 1])
+        info_flow_data = pd.DataFrame({
+            'Node': config.target_nodes,
+            'Original MI': [np.mean(orig_mi[node]) for node in config.target_nodes],
+            'Perturbed MI': [np.mean(pert_mi[node]) for node in config.target_nodes]
+        })
+        
+        info_flow_data.plot(x='Node', y=['Original MI', 'Perturbed MI'],
+                          kind='bar', ax=ax2, color=colors[2:])
+        ax2.set_title('Information Flow Changes', fontsize=12, pad=20)
+        ax2.set_ylabel('Mean Mutual Information', fontsize=10)
+        ax2.tick_params(labelsize=9)
+        ax2.legend(fontsize=9)
+        
+        # 3. Time Series Analysis
+        ax3 = fig.add_subplot(gs[1, :])
+        for node in config.target_nodes:
+            ax3.plot(original_values[:, node], 
+                    label=f'Original Node {node}', alpha=0.7)
+            ax3.plot(perturbed_values[:, node], 
+                    label=f'Perturbed Node {node}', 
+                    linestyle='--', alpha=0.7)
+        
+        ax3.set_title('Node State Evolution', fontsize=12, pad=20)
+        ax3.set_xlabel('Time Step', fontsize=10)
+        ax3.set_ylabel('Node State', fontsize=10)
+        ax3.tick_params(labelsize=9)
+        ax3.legend(fontsize=9, bbox_to_anchor=(1.05, 1), loc='upper left')
+        
+        # 4. MI Difference Heatmaps
+        ax4 = fig.add_subplot(gs[2, 0])
+        sns.heatmap(orig_mi, ax=ax4, cmap='RdBu_r', center=0)
+        ax4.set_title('Original MI Matrix', fontsize=12, pad=20)
+        
+        ax5 = fig.add_subplot(gs[2, 1])
+        sns.heatmap(pert_mi - orig_mi, ax=ax5, cmap='RdBu_r', center=0)
+        ax5.set_title('MI Changes', fontsize=12, pad=20)
+        
+        # Add summary statistics
+        stats_text = (
+            f"Summary Statistics:\n"
+            f"Mean Topology Change: {np.mean(abs(topology_data['Perturbed Connections'] - topology_data['Original Connections'])):.2f}\n"
+            f"Mean MI Change: {np.mean(abs(pert_mi - orig_mi)):.2f}\n"
+            f"Max MI Change: {np.max(abs(pert_mi - orig_mi)):.2f}"
+        )
+        
+        plt.figtext(0.02, 0.02, stats_text, fontsize=10,
+                   bbox=dict(facecolor='white', alpha=0.8, edgecolor='gray'))
+        
+        # Save plots and data
+        plt.tight_layout()
+        plt.savefig(output_dir / 'perturbation_metrics.png', bbox_inches='tight', dpi=300)
+        plt.close()
+        
+        # Save numerical data
+        results_data = {
+            'topology_changes': topology_data.to_dict(),
+            'information_flow': info_flow_data.to_dict(),
+            'mi_matrices': {
+                'original': orig_mi.tolist(),
+                'perturbed': pert_mi.tolist(),
+                'difference': (pert_mi - orig_mi).tolist()
+            },
+            'correlation_matrices': {
+                'original': orig_corr.tolist(),
+                'perturbed': pert_corr.tolist(),
+                'difference': (pert_corr - orig_corr).tolist()
+            }
+        }
+        
+        with open(output_dir / 'perturbation_analysis.json', 'w') as f:
+            json.dump(results_data, f, indent=2)
+        
+        logger.info(f"Successfully saved perturbation analysis to {output_dir}")
+        
+    except Exception as e:
+        logger.error(f"Error in plot_perturbation_analysis: {str(e)}")
+        logger.error(traceback.format_exc())
 
 __all__ = [
     'apply_all_MI_measures', 'calculate_mi_matrix', 'kraskov_mi', 'correlation_based_mi',

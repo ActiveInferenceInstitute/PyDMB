@@ -1,0 +1,91 @@
+{
+  "topology_changes": {
+    "edge_difference": 98.0,
+    "target_node_degree_changes": {
+      "2": {
+        "original": 4.0,
+        "perturbed": 18.0,
+        "difference": 14.0
+      },
+      "14": {
+        "original": 6.0,
+        "perturbed": 17.0,
+        "difference": 11.0
+      },
+      "29": {
+        "original": 5.0,
+        "perturbed": 23.0,
+        "difference": 18.0
+      }
+    }
+  },
+  "dynamics_changes": {
+    "mean_difference": 0.4442469001174795,
+    "target_node_changes": {
+      "2": {
+        "correlation": -0.34101286435799677,
+        "mean_difference": 0.4458527504447779
+      },
+      "14": {
+        "correlation": 0.18641187826178351,
+        "mean_difference": 0.40152697182863534
+      },
+      "29": {
+        "correlation": -0.32543264309141084,
+        "mean_difference": 0.49691173905350583
+      }
+    },
+    "temporal_statistics": {
+      "original_variance": 0.017255639411912597,
+      "perturbed_variance": 0.032906035560537575,
+      "variance_ratio": 1.906972821135987
+    }
+  },
+  "information_flow": {
+    "global_changes": {
+      "mean_mi_change": 0.1819043891309371,
+      "max_mi_change": 3.3494657529384924,
+      "mi_variance_change": 0.08987079856262642
+    },
+    "target_node_mi": {}
+  },
+  "markov_blankets": {
+    "target_node_changes": {
+      "2": {
+        "original_blanket_size": 4,
+        "perturbed_blanket_size": 18,
+        "size_change": 14,
+        "original_dysfunction": 0.9375461909771773,
+        "perturbed_dysfunction": 0.7958402302241676,
+        "dysfunction_change": -0.14170596075300967
+      },
+      "14": {
+        "original_blanket_size": 6,
+        "perturbed_blanket_size": 17,
+        "size_change": 11,
+        "original_dysfunction": 0.9936851900808239,
+        "perturbed_dysfunction": 0.7189300417538029,
+        "dysfunction_change": -0.27475514832702097
+      },
+      "29": {
+        "original_blanket_size": 5,
+        "perturbed_blanket_size": 23,
+        "size_change": 18,
+        "original_dysfunction": 0.9529301586020607,
+        "perturbed_dysfunction": 0.8509909432048224,
+        "dysfunction_change": -0.10193921539723827
+      }
+    },
+    "global_changes": {
+      "mean_blanket_size_change": 1.64,
+      "mean_dysfunction_change": -0.152746049683216
+    }
+  },
+  "summary": {
+    "topology_change_magnitude": 98.0,
+    "dynamics_change_magnitude": 0.4442469001174795,
+    "information_flow_change": 0.1819043891309371,
+    "markov_blanket_changes": 1.64,
+    "overall_impact_score": 0.6547378223121041
+  }
+}

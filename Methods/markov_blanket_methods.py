@@ -2,7 +2,7 @@ import numpy as np
 import logging
 from typing import Dict, List, Tuple
 import networkx as nx
-from .mi_methods import calculate_mi_relationships
+from .mi_methods import calculate_mi_relationships, calculate_conditional_mutual_information
 from sklearn.preprocessing import KBinsDiscretizer
 
 logger = logging.getLogger(__name__)
@@ -89,6 +89,68 @@ class MarkovBlanket:
         """
         dmbs = {var: di for var, di in dysfunction_indices.items() if di > threshold}
         return dmbs
+
+def validate_markov_blanket(blanket: Dict[int, List[int]], 
+                          interaction_matrix: np.ndarray,
+                          state_data: np.ndarray) -> bool:
+    """
+    Validate that a Markov blanket satisfies the theoretical requirements.
+    
+    According to the DMB paper, a valid Markov blanket should:
+    1. Include all direct causal parents
+    2. Include all direct effects (children)
+    3. Include all co-parents of children
+    4. Satisfy conditional independence with external nodes
+    
+    Args:
+        blanket: Dictionary mapping nodes to their blanket nodes
+        interaction_matrix: Network interaction matrix
+        state_data: Time series data for all nodes
+        
+    Returns:
+        bool: True if blanket is valid, False otherwise
+    """
+    try:
+        n_nodes = interaction_matrix.shape[0]
+        
+        for node, blanket_nodes in blanket.items():
+            # Check parents (incoming connections)
+            parents = set(np.where(interaction_matrix[:, node] > 0)[0])
+            if not parents.issubset(set(blanket_nodes)):
+                logger.error(f"Node {node} missing parent nodes in blanket")
+                return False
+            
+            # Check children (outgoing connections)
+            children = set(np.where(interaction_matrix[node, :] > 0)[0])
+            if not children.issubset(set(blanket_nodes)):
+                logger.error(f"Node {node} missing child nodes in blanket")
+                return False
+            
+            # Check co-parents
+            for child in children:
+                co_parents = set(np.where(interaction_matrix[:, child] > 0)[0])
+                co_parents.discard(node)
+                if not co_parents.issubset(set(blanket_nodes)):
+                    logger.error(f"Node {node} missing co-parent nodes in blanket")
+                    return False
+            
+            # Check conditional independence
+            external_nodes = set(range(n_nodes)) - set(blanket_nodes) - {node}
+            if external_nodes:
+                mi = calculate_conditional_mutual_information(
+                    state_data[:, node],
+                    state_data[:, list(external_nodes)],
+                    state_data[:, blanket_nodes]
+                )
+                if mi > 0.01:  # Small threshold for numerical stability
+                    logger.error(f"Node {node} fails conditional independence test")
+                    return False
+        
+        return True
+        
+    except Exception as e:
+        logger.error(f"Error validating Markov blanket: {str(e)}")
+        return False
 
 def analyze_markov_blanket(interaction_matrix: np.ndarray, state_data: np.ndarray) -> Tuple[Dict[int, List[int]], Dict[int, float], Dict[int, float], Dict[str, Dict]]:
     """

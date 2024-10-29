@@ -4,17 +4,55 @@ from pathlib import Path
 import subprocess
 import logging
 import time
+from typing import List, Tuple
+import traceback
 
-# Set up logging for Run_All.py
+# Set up logging first, at module level
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.StreamHandler(),
-        logging.FileHandler('run_all.log')
-    ]
+    format='%(asctime)s - %(levelname)s - %(name)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
+
+def check_requirements() -> bool:
+    """Check if all required packages are installed."""
+    required_packages = {
+        'numpy': 'numpy',
+        'networkx': 'networkx',
+        'sklearn': 'scikit-learn',
+        'matplotlib': 'matplotlib',
+        'seaborn': 'seaborn',
+        'tqdm': 'tqdm'
+    }
+    
+    missing_packages = []
+    
+    for import_name, package_name in required_packages.items():
+        try:
+            __import__(import_name)
+        except ImportError:
+            missing_packages.append(package_name)
+    
+    if missing_packages:
+        logger.error("Missing required packages: " + ", ".join(missing_packages))
+        logger.error("Please install missing packages using:")
+        logger.error(f"pip install {' '.join(missing_packages)}")
+        return False
+    return True
+
+def setup_logging(logs_dir: Path) -> None:
+    """
+    Set up logging configuration to use the logs directory.
+    
+    Args:
+        logs_dir (Path): Directory for log files
+    """
+    logs_dir.mkdir(exist_ok=True)
+    
+    # Add file handler to the root logger
+    file_handler = logging.FileHandler(logs_dir / 'run_all.log')
+    file_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(name)s - %(message)s'))
+    logging.getLogger().addHandler(file_handler)
 
 def run_script(script_path: Path, log_file: Path) -> bool:
     """
@@ -31,8 +69,12 @@ def run_script(script_path: Path, log_file: Path) -> bool:
         logger.info(f"Starting {script_path.name}")
         start_time = time.time()
         
+        # Validate script exists
+        if not script_path.exists():
+            logger.error(f"Script not found: {script_path}")
+            return False
+        
         # Run the script using the same Python interpreter
-        # Redirect stderr to stdout to capture all output
         with open(log_file, 'w') as f:
             process = subprocess.Popen(
                 [sys.executable, str(script_path)],
@@ -42,12 +84,16 @@ def run_script(script_path: Path, log_file: Path) -> bool:
                 bufsize=1  # Line buffered
             )
             
-            # Real-time output processing
+            # Real-time output processing with error checking
             while True:
                 line = process.stdout.readline()
                 if not line and process.poll() is not None:
                     break
                 if line:
+                    # Check for error indicators in output
+                    if 'error' in line.lower() or 'exception' in line.lower():
+                        logger.error(f"Error detected in {script_path.name}: {line.strip()}")
+                    
                     # Write to log file
                     f.write(line)
                     f.flush()
@@ -57,48 +103,79 @@ def run_script(script_path: Path, log_file: Path) -> bool:
             
             return_code = process.wait()
             
+            if return_code != 0:
+                logger.error(f"{script_path.name} failed with return code {return_code}")
+                return False
+            
         execution_time = time.time() - start_time
         logger.info(f"Completed {script_path.name} in {execution_time:.2f} seconds")
         
-        return return_code == 0
+        return True
         
     except Exception as e:
         logger.error(f"Unexpected error running {script_path.name}: {str(e)}")
+        logger.error(traceback.format_exc())
+        return False
+
+def validate_outputs(output_dir: Path) -> bool:
+    """
+    Validate that expected output files exist and are not empty.
+    
+    Args:
+        output_dir (Path): Directory containing output files
+        
+    Returns:
+        bool: True if validation passes, False otherwise
+    """
+    try:
+        if not output_dir.exists():
+            logger.error(f"Output directory not found: {output_dir}")
+            return False
+            
+        # Check for expected output files
+        expected_dirs = ['simulation_outputs', 'analysis_outputs']
+        for dir_name in expected_dirs:
+            dir_path = output_dir / dir_name
+            if not dir_path.exists():
+                logger.error(f"Expected directory not found: {dir_path}")
+                return False
+                
+            # Check if directory contains files
+            if not any(dir_path.iterdir()):
+                logger.error(f"No files found in {dir_path}")
+                return False
+                
+        return True
+        
+    except Exception as e:
+        logger.error(f"Error validating outputs: {str(e)}")
         return False
 
 def main():
     # Get the directory containing this script
     current_dir = Path(__file__).parent
-    
-    # Create logs directory if it doesn't exist
     logs_dir = current_dir / "logs"
-    logs_dir.mkdir(exist_ok=True)
     
+    # Setup logging first
+    setup_logging(logs_dir)
+    
+    # Check requirements first
+    if not check_requirements():
+        sys.exit(1)
+        
     # Define the scripts to run in order with their corresponding log files
-    scripts_and_logs = [
-        # Network simulation and basic analysis
+    scripts_and_logs: List[Tuple[Path, Path]] = [
         (current_dir / "1_Network_Dynamics_Run.py", logs_dir / "script_1.log"),
-        
-        # Information theoretic analysis
         (current_dir / "2_Network_Information_Analysis.py", logs_dir / "script_2.log"),
-        
-        # Markov blanket analysis
         (current_dir / "3_Markov_Blanket_Analysis.py", logs_dir / "script_3.log"),
-        
-        # Dysfunction analysis
         (current_dir / "4_Dysfunction_Analysis.py", logs_dir / "script_4.log"),
-        
-        # Perturbation and recovery analysis
         (current_dir / "5_Perturbation_Recovery.py", logs_dir / "script_5.log")
     ]
     
     logger.info("Starting sequential execution of all scripts")
     logger.info("Analysis pipeline:")
-    logger.info("1. Network Dynamics Simulation")
-    logger.info("2. Network Information Analysis")
-    logger.info("3. Markov Blanket Analysis")
-    logger.info("4. Dysfunction Analysis")
-    logger.info("5. Perturbation Recovery Analysis")
+    for i, (script, _) in enumerate(scripts_and_logs, 1):
+        logger.info(f"{i}. {script.stem.replace('_', ' ').title()}")
     
     start_time = time.time()
     
@@ -116,6 +193,12 @@ def main():
             sys.exit(1)
         
         logger.info(f"Successfully completed: {script_path.name}")
+    
+    # Validate outputs
+    output_dir = current_dir / "Outputs"
+    if not validate_outputs(output_dir):
+        logger.error("Output validation failed")
+        sys.exit(1)
     
     total_time = time.time() - start_time
     logger.info(f"\nAll scripts completed successfully in {total_time:.2f} seconds")

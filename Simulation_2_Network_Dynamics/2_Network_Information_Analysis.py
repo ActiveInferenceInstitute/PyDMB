@@ -13,6 +13,7 @@ import seaborn as sns
 import warnings
 import concurrent.futures
 import networkx as nx
+from typing import Tuple, Dict
 
 # Add the project root directory to the Python path
 project_root = Path(__file__).resolve().parent.parent
@@ -44,29 +45,67 @@ def load_simulation_results(file_path: Path) -> dict:
         logger.error(f"Failed to load simulation results from {file_path}: {e}")
         return {}
 
-def analyze_simulation(file_path):
+def analyze_simulation(file_path: Path) -> Tuple[np.ndarray, float, int, np.ndarray, Dict]:
+    """
+    Analyze a single simulation result file.
+    
+    Args:
+        file_path (Path): Path to simulation results JSON file
+        
+    Returns:
+        Tuple containing:
+        - MI scores array
+        - Connectivity fraction (p)
+        - Node count (n)
+        - Node values array
+        - Full results dictionary
+    """
     logger.info(f"Loading simulation results from {file_path}")
-    results = load_simulation_results(file_path)
-    
-    # Check if 'node_values' key exists
-    if 'node_values' not in results:
-        logger.error(f"Missing 'node_values' in {file_path.name}")
-        return None, None, None, None, None  # Return consistent values
-    
-    node_values = np.array(results['node_values'])
-    
-    mi_methods = {
-        'kraskov': kraskov_mi,
-        'histogram': mutual_information_histogram,
-        'correlation': correlation_based_mi
-    }
-    
-    logger.info(f"Calculating mutual information scores for {file_path.name}")
-    with warnings.catch_warnings():
-        warnings.filterwarnings('ignore', category=RuntimeWarning)
-        mi_scores = calculate_mi_timeseries(node_values, mi_methods, results['connectivity_fraction'], results['node_count'])
-    
-    return mi_scores, results['connectivity_fraction'], results['node_count'], node_values, results  # Return results as well
+    try:
+        with open(file_path, 'r') as f:
+            results = json.load(f)
+        
+        # Try different possible keys for node states
+        if 'node_states' in results:
+            node_values = np.array(results['node_states'])
+        elif 'node_values' in results:
+            node_values = np.array(results['node_values'])
+        elif 'states' in results:
+            node_values = np.array(results['states'])
+        else:
+            # Log available keys to help debug
+            logger.error(f"Available keys in results: {list(results.keys())}")
+            raise KeyError("Could not find node states in results under any expected key name")
+        
+        logger.info(f"Calculating mutual information scores for {file_path.name}")
+        # Create dictionary of MI methods to use
+        mi_methods = {
+            'kraskov': kraskov_mi,
+            'histogram': mutual_information_histogram,
+            'correlation': correlation_based_mi
+        }
+        
+        # Ensure node_values is properly shaped
+        if len(node_values.shape) == 1:
+            node_values = node_values.reshape(-1, 1)
+        elif len(node_values.shape) > 2:
+            node_values = node_values.reshape(node_values.shape[0], -1)
+            
+        logger.debug(f"Node values shape: {node_values.shape}")
+        
+        # Pass only node_values and mi_methods to calculate_mi_timeseries
+        mi_scores = calculate_mi_timeseries(node_values, mi_methods)
+        
+        return (mi_scores, 
+                results.get('connectivity_fraction', 0.0), 
+                results.get('node_count', node_values.shape[1]),
+                node_values,
+                results)
+                
+    except Exception as e:
+        logger.error(f"Error analyzing simulation file {file_path.name}: {str(e)}")
+        logger.error("Traceback: ", exc_info=True)
+        raise
 
 def analyze_simulation_wrapper(file_path):
     logger.info(f"Analyzing simulation file: {file_path.name}")
@@ -77,38 +116,75 @@ def analyze_simulation_wrapper(file_path):
         if mi_scores is None or p is None or n is None or node_values is None:
             logger.error(f"Skipping analysis for {file_path.name} due to missing data")
             return None
-        
+            
+        # Validate the data
+        if not isinstance(node_values, np.ndarray):
+            logger.error(f"Invalid node values type: {type(node_values)}")
+            return None
+            
+        if len(node_values.shape) != 2:
+            logger.error(f"Invalid node values shape: {node_values.shape}")
+            return None
+            
         # Create parameter-specific output sub-folder
         output_subdir = OUTPUT_DIR / f"p{p:.2f}_n{n}"
         output_subdir.mkdir(parents=True, exist_ok=True)
         
         # Save MI scores to a file in the specific output sub-folder
         mi_scores_file = output_subdir / f'simulation_results_p{p:.2f}_n{n}.mi_scores.json'
+        
+        # Handle both dictionary and numpy array formats for mi_scores
+        if isinstance(mi_scores, dict):
+            mi_scores_json = {
+                method: scores.tolist() if isinstance(scores, np.ndarray) else scores 
+                for method, scores in mi_scores.items()
+            }
+        else:
+            # If mi_scores is a numpy array, create a default method entry
+            mi_scores_json = {'default': mi_scores.tolist() if isinstance(mi_scores, np.ndarray) else mi_scores}
+                
         with open(mi_scores_file, 'w') as f:
-            json.dump({method: scores.tolist() for method, scores in mi_scores.items()}, f, indent=2)
+            json.dump(mi_scores_json, f, indent=2)
         logger.info(f"Mutual information scores saved to {mi_scores_file}")
         
-        for method, scores in mi_scores.items():
-            if isinstance(scores, np.ndarray):
-                plot_mi_timeseries({method: scores}, p, n, output_subdir / f'mi_timeseries_{method}.png')
-                plot_mi_heatmap(scores[-1], p, n, output_subdir / f'mi_heatmap_{method}.png')
-                plot_dyad_traces(scores, p, n, output_subdir / f'dyad_traces_{method}.png')
-            else:
-                logger.error(f"Unexpected data format for {method} scores in {file_path.name}")
-        
-        # Visualize network topology
-        if 'graph_matrix' in results:
-            G = nx.from_numpy_array(np.array(results['graph_matrix']))
-            create_static_network_visualization(G, output_subdir / f'static_network.png')
-            create_network_animation_gif(G, node_values, output_subdir / f'network_evolution.gif')
+        # Generate visualizations only for valid scores
+        if isinstance(mi_scores, dict):
+            for method, scores in mi_scores.items():
+                if isinstance(scores, np.ndarray) and scores.size > 0:
+                    try:
+                        plot_mi_timeseries({method: scores}, p, n, output_subdir / f'mi_timeseries_{method}.png')
+                        plot_mi_heatmap(scores[-1], p, n, output_subdir / f'mi_heatmap_{method}.png')
+                        plot_dyad_traces(scores, p, n, output_subdir / f'dyad_traces_{method}.png')
+                    except Exception as viz_error:
+                        logger.error(f"Error generating visualization for {method}: {str(viz_error)}")
+                else:
+                    logger.warning(f"Skipping visualization for {method} due to invalid data format")
         else:
-            logger.error(f"'graph_matrix' not found in {file_path.name}. Skipping network visualization.")
+            # Handle numpy array format
+            try:
+                plot_mi_timeseries({'default': mi_scores}, p, n, output_subdir / f'mi_timeseries.png')
+                plot_mi_heatmap(mi_scores[-1], p, n, output_subdir / f'mi_heatmap.png')
+                plot_dyad_traces(mi_scores, p, n, output_subdir / f'dyad_traces.png')
+            except Exception as viz_error:
+                logger.error(f"Error generating visualization: {str(viz_error)}")
+        
+        # Visualize network topology if available
+        if 'graph_matrix' in results:
+            try:
+                G = nx.from_numpy_array(np.array(results['graph_matrix']))
+                create_static_network_visualization(G, output_subdir / f'static_network.png')
+                create_network_animation_gif(G, node_values, output_subdir / f'network_evolution.gif')
+            except Exception as net_error:
+                logger.error(f"Error generating network visualization: {str(net_error)}")
+        else:
+            logger.warning(f"'graph_matrix' not found in {file_path.name}. Skipping network visualization.")
         
         logger.info(f"Analysis completed for {file_path.name}")
         return p, n, mi_scores
+        
     except Exception as e:
         logger.error(f"Error in analysis for {file_path.name}: {str(e)}")
-        logger.error(f"Traceback: ", exc_info=True)
+        logger.error("Traceback: ", exc_info=True)
         return None
 
 def visualize_graph(G: nx.Graph, output_dir: Path):

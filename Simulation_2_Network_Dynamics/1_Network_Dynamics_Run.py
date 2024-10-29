@@ -24,10 +24,10 @@ logger = logging.getLogger(__name__)
 
 # Variables
 OUTPUT_DIR = Path(__file__).parent / "Outputs"
-NODE_COUNTS = [10, 50]
-CONNECT_FRAC = [.02, .05, .1, .2]
+NODE_COUNTS = [100]
+CONNECT_FRAC = [.05, .1, .2]
 SEED = 2024
-TIME_STEPS = 100
+TIME_STEPS = 200
 NUM_THREADS = 8  # Specify the number of CPU threads
 
 def run_simulation(p, n, time_steps, seed):

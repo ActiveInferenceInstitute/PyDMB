@@ -14,6 +14,8 @@ import pandas as pd
 from scipy.stats import entropy, pearsonr
 from typing import Dict, List, Tuple, Any
 from dataclasses import dataclass
+import time
+import traceback
 
 # Add project root to path
 project_root = Path(__file__).resolve().parent.parent
@@ -264,28 +266,24 @@ def analyze_perturbation_effects(original_graph: np.ndarray,
         logger.info("Calculating MI for original network...")
         original_mi = calculate_mi_timeseries(
             original_values, 
-            mi_methods=mi_methods,
-            connect_frac=config.p,
-            n=config.n
+            mi_methods=mi_methods
         )
         logger.info(f"Original MI calculation complete. Found {len(original_mi)} relationships")
         
         logger.info("Calculating MI for perturbed network...")
         perturbed_mi = calculate_mi_timeseries(
             perturbed_values,
-            mi_methods=mi_methods,
-            connect_frac=config.p,
-            n=config.n
+            mi_methods=mi_methods
         )
         logger.info(f"Perturbed MI calculation complete. Found {len(perturbed_mi)} relationships")
         
         # Verify MI calculations
-        if not original_mi or not perturbed_mi:
+        if original_mi.size == 0 or perturbed_mi.size == 0:
             raise ValueError("Empty MI results detected")
-            
+        
         # Process MI results with verification
-        original_mi_array = np.array([v for v in original_mi.values()])
-        perturbed_mi_array = np.array([v for v in perturbed_mi.values()])
+        original_mi_array = original_mi  # Already a numpy array
+        perturbed_mi_array = perturbed_mi  # Already a numpy array
         
         logger.info(f"MI arrays created. Shapes - Original: {original_mi_array.shape}, Perturbed: {perturbed_mi_array.shape}")
         
@@ -387,19 +385,108 @@ def analyze_perturbation_effects(original_graph: np.ndarray,
     logger.info("Perturbation analysis complete")
     return results
 
+# Add this new function before plot_perturbation_analysis
+def plot_dyadic_measures(original_values: np.ndarray,
+                        perturbed_values: np.ndarray,
+                        target_nodes: List[int],
+                        output_dir: Path):
+    """Plot dyadic MI and correlation measures over time for target nodes."""
+    plt.style.use('default')
+    colors = ['#0077BB', '#EE7733', '#009988', '#CC3311']
+    
+    # Calculate rolling window size (20% of total time steps)
+    window_size = max(20, len(original_values) // 5)
+    time_points = np.arange(window_size, len(original_values))
+    
+    # Create figure for dyadic measures
+    n_target_nodes = len(target_nodes)
+    n_pairs = (n_target_nodes * (n_target_nodes - 1)) // 2
+    
+    fig, axes = plt.subplots(n_pairs, 2, figsize=(15, 5*n_pairs))
+    if n_pairs == 1:
+        axes = axes.reshape(1, 2)
+    
+    pair_idx = 0
+    for i in range(n_target_nodes):
+        for j in range(i+1, n_target_nodes):
+            # Initialize arrays to store measures
+            mi_orig = np.zeros(len(time_points))
+            mi_pert = np.zeros(len(time_points))
+            corr_orig = np.zeros(len(time_points))
+            corr_pert = np.zeros(len(time_points))
+            
+            # Calculate rolling measures
+            for t_idx, t in enumerate(time_points):
+                # Get window of values
+                window_orig_i = original_values[t-window_size:t, target_nodes[i]]
+                window_orig_j = original_values[t-window_size:t, target_nodes[j]]
+                window_pert_i = perturbed_values[t-window_size:t, target_nodes[i]]
+                window_pert_j = perturbed_values[t-window_size:t, target_nodes[j]]
+                
+                # Calculate MI
+                try:
+                    from Methods.mi_methods import mutual_information_histogram
+                    mi_orig[t_idx] = mutual_information_histogram(window_orig_i, window_orig_j)
+                    mi_pert[t_idx] = mutual_information_histogram(window_pert_i, window_pert_j)
+                except Exception as e:
+                    logger.error(f"Error calculating MI for pair {i}-{j}: {e}")
+                    mi_orig[t_idx] = np.nan
+                    mi_pert[t_idx] = np.nan
+                
+                # Calculate correlation
+                try:
+                    corr_orig[t_idx] = np.corrcoef(window_orig_i, window_orig_j)[0,1]
+                    corr_pert[t_idx] = np.corrcoef(window_pert_i, window_pert_j)[0,1]
+                except Exception as e:
+                    logger.error(f"Error calculating correlation for pair {i}-{j}: {e}")
+                    corr_orig[t_idx] = np.nan
+                    corr_pert[t_idx] = np.nan
+            
+            # Plot MI
+            axes[pair_idx, 0].plot(time_points, mi_orig, 
+                                 label='Original', color=colors[0], alpha=0.7)
+            axes[pair_idx, 0].plot(time_points, mi_pert, 
+                                 label='Perturbed', color=colors[1], alpha=0.7)
+            axes[pair_idx, 0].set_title(f'MI: Nodes {target_nodes[i]}-{target_nodes[j]}')
+            axes[pair_idx, 0].set_xlabel('Time')
+            axes[pair_idx, 0].set_ylabel('Mutual Information')
+            axes[pair_idx, 0].legend()
+            axes[pair_idx, 0].grid(True, alpha=0.3)
+            
+            # Plot Correlation
+            axes[pair_idx, 1].plot(time_points, corr_orig, 
+                                 label='Original', color=colors[2], alpha=0.7)
+            axes[pair_idx, 1].plot(time_points, corr_pert, 
+                                 label='Perturbed', color=colors[3], alpha=0.7)
+            axes[pair_idx, 1].set_title(f'Correlation: Nodes {target_nodes[i]}-{target_nodes[j]}')
+            axes[pair_idx, 1].set_xlabel('Time')
+            axes[pair_idx, 1].set_ylabel('Correlation')
+            axes[pair_idx, 1].legend()
+            axes[pair_idx, 1].grid(True, alpha=0.3)
+            
+            pair_idx += 1
+    
+    plt.tight_layout()
+    plt.savefig(output_dir / 'dyadic_measures.png', 
+                bbox_inches='tight', 
+                dpi=300,
+                facecolor='white',
+                edgecolor='none')
+    plt.close()
+
+# Modify plot_perturbation_analysis to include the new plot
 def plot_perturbation_analysis(results: Dict, 
                              config: PerturbationConfig,
                              original_values: np.ndarray,
                              perturbed_values: np.ndarray,
                              output_dir: Path):
     """Generate comprehensive visualization of perturbation analysis"""
-    # Use a style that's built into matplotlib instead of seaborn
-    plt.style.use('default')  # Replace seaborn with default style
+    plt.style.use('default')
     colors = ['#0077BB', '#EE7733', '#009988', '#CC3311']
     
     # Figure 1: Core Metrics
     fig1 = plt.figure(figsize=(20, 16))
-    gs1 = plt.GridSpec(3, 2, height_ratios=[1, 1.2, 1])
+    gs1 = plt.GridSpec(2, 2, height_ratios=[1, 1])  # Changed to 2x2 grid
     
     # Plot topology changes
     ax1 = fig1.add_subplot(gs1[0, 0])
@@ -410,10 +497,11 @@ def plot_perturbation_analysis(results: Dict,
     })
     topology_data.plot(x='Node', y=['Original', 'Perturbed'], 
                       kind='bar', ax=ax1, color=colors[:2])
-    ax1.set_title('Network Topology Changes', fontsize=12, pad=20)
-    ax1.set_ylabel('Node Degree', fontsize=10)
-    ax1.tick_params(labelsize=9)
-    ax1.legend(fontsize=9)
+    ax1.set_title('Network Topology Changes', fontsize=16, pad=20)
+    ax1.set_ylabel('Node Degree', fontsize=14)
+    ax1.tick_params(labelsize=12)
+    ax1.legend(fontsize=12)
+    ax1.grid(True, alpha=0.3)
     
     # Plot dynamics changes
     ax2 = fig1.add_subplot(gs1[0, 1])
@@ -424,77 +512,35 @@ def plot_perturbation_analysis(results: Dict,
     })
     dynamics_data.plot(x='Node', y=['Correlation', 'Mean_Diff'], 
                       kind='bar', ax=ax2, color=colors[2:])
-    ax2.set_title('Dynamic State Changes', fontsize=12, pad=20)
-    ax2.tick_params(labelsize=9)
-    ax2.legend(fontsize=9)
-    
-    # Enhanced Information Flow Plot
-    ax3 = fig1.add_subplot(gs1[1, :])
-    
-    # Prepare information flow data with verification
-    logger.info("Preparing information flow visualization...")
-    
-    mi_data = []
-    for node, values in results['information_flow']['target_node_mi'].items():
-        mi_data.append({
-            'Node': node,
-            'Metric': 'Original MI',
-            'Value': values['original_mean_mi']
-        })
-        mi_data.append({
-            'Node': node,
-            'Metric': 'Perturbed MI',
-            'Value': values['perturbed_mean_mi']
-        })
-        mi_data.append({
-            'Node': node,
-            'Metric': 'MI Change',
-            'Value': values['mi_change']
-        })
-    
-    mi_df = pd.DataFrame(mi_data)
-    logger.info(f"Created MI DataFrame with {len(mi_df)} entries")
-    
-    if not mi_df.empty:
-        # Create grouped bar plot for information flow
-        sns.barplot(data=mi_df, x='Node', y='Value', hue='Metric', 
-                   ax=ax3, palette=colors[:3])
-        
-        ax3.set_title('Information Flow Analysis', fontsize=12, pad=20)
-        ax3.set_ylabel('Mutual Information', fontsize=10)
-        ax3.tick_params(labelsize=9)
-        
-        # Add global MI statistics as text
-        global_mi = results['information_flow']['global_changes']
-        stats_text = (f"Global MI Changes:\n"
-                     f"Mean: {global_mi['mean_mi_change']:.3f}\n"
-                     f"Max: {global_mi['max_mi_change']:.3f}\n"
-                     f"Variance: {global_mi['mi_variance_change']:.3f}")
-        
-        ax3.text(1.02, 0.5, stats_text,
-                transform=ax3.transAxes,
-                bbox=dict(facecolor='white', alpha=0.8, edgecolor='gray'),
-                fontsize=9,
-                verticalalignment='center')
-        
-        logger.info("Information flow plot created successfully")
-    else:
-        logger.warning("No information flow data available for plotting")
-        ax3.text(0.5, 0.5, 'No Information Flow Data Available',
-                ha='center', va='center', transform=ax3.transAxes)
+    ax2.set_title('Dynamic State Changes', fontsize=16, pad=20)
+    ax2.tick_params(labelsize=12)
+    ax2.legend(fontsize=12)
+    ax2.grid(True, alpha=0.3)
     
     # Plot Markov blanket changes
-    ax4 = fig1.add_subplot(gs1[2, :])
+    ax3 = fig1.add_subplot(gs1[1, :])
     mb_data = pd.DataFrame({
         'Node': list(results['markov_blankets']['target_node_changes'].keys()),
         'Original Size': [d['original_blanket_size'] for d in results['markov_blankets']['target_node_changes'].values()],
         'Perturbed Size': [d['perturbed_blanket_size'] for d in results['markov_blankets']['target_node_changes'].values()],
         'Dysfunction Change': [d['dysfunction_change'] for d in results['markov_blankets']['target_node_changes'].values()]
     })
-    mb_data.plot(x='Node', kind='bar', ax=ax4, color=colors[1:])
-    ax4.set_title('Markov Blanket Analysis', fontsize=12, pad=20)
-    ax4.tick_params(labelsize=9)
-    ax4.legend(fontsize=9)
+    mb_data.plot(x='Node', kind='bar', ax=ax3, color=colors[1:])
+    ax3.set_title('Markov Blanket Analysis', fontsize=16, pad=20)
+    ax3.tick_params(labelsize=12)
+    ax3.legend(fontsize=12, bbox_to_anchor=(1.05, 1))
+    ax3.grid(True, alpha=0.3)
+    
+    # Add summary statistics text box
+    stats_text = (
+        f"Summary Statistics:\n"
+        f"Topology Change: {results['summary']['topology_change_magnitude']:.3f}\n"
+        f"Dynamics Change: {results['summary']['dynamics_change_magnitude']:.3f}\n"
+        f"MB Size Change: {results['summary']['markov_blanket_changes']:.3f}\n"
+        f"Overall Impact: {results['summary']['overall_impact_score']:.3f}"
+    )
+    plt.figtext(0.02, 0.02, stats_text, fontsize=12,
+                bbox=dict(facecolor='white', alpha=0.8, edgecolor='gray'))
     
     # Adjust layout and save
     plt.tight_layout()
@@ -505,9 +551,9 @@ def plot_perturbation_analysis(results: Dict,
                 edgecolor='none')
     plt.close()
 
-    # Time series visualization improvements
+    # Enhanced time series visualization
     fig2, axes = plt.subplots(len(config.target_nodes), 1, 
-                             figsize=(15, 5*len(config.target_nodes)))
+                             figsize=(15, 6*len(config.target_nodes)))
     if len(config.target_nodes) == 1:
         axes = [axes]
     
@@ -515,30 +561,43 @@ def plot_perturbation_analysis(results: Dict,
     time_slice = slice(-time_window, None)
     
     for ax, node in zip(axes, config.target_nodes):
+        # Plot time series
         ax.plot(original_values[time_slice, node], 
-                label='Original', color=colors[0], alpha=0.7)
+                label='Original', color=colors[0], alpha=0.7, linewidth=2)
         ax.plot(perturbed_values[time_slice, node], 
-                label='Perturbed', color=colors[1], alpha=0.7)
-        ax.set_title(f'Node {node} Time Series', fontsize=12, pad=20)
-        ax.set_xlabel('Time', fontsize=10)
-        ax.set_ylabel('State', fontsize=10)
-        ax.tick_params(labelsize=9)
-        ax.legend(fontsize=9)
+                label='Perturbed', color=colors[1], alpha=0.7, linewidth=2)
         
-        # Add recovery metrics with improved formatting
+        # Calculate and plot rolling mean
+        window = 20
+        orig_rolling = pd.Series(original_values[time_slice, node]).rolling(window=window).mean()
+        pert_rolling = pd.Series(perturbed_values[time_slice, node]).rolling(window=window).mean()
+        ax.plot(orig_rolling, color=colors[0], linestyle='--', alpha=0.5, linewidth=1.5)
+        ax.plot(pert_rolling, color=colors[1], linestyle='--', alpha=0.5, linewidth=1.5)
+        
+        ax.set_title(f'Node {node} Time Series', fontsize=16, pad=20)
+        ax.set_xlabel('Time', fontsize=14)
+        ax.set_ylabel('State', fontsize=14)
+        ax.tick_params(labelsize=12)
+        ax.legend(fontsize=12)
+        ax.grid(True, alpha=0.3)
+        
+        # Add recovery metrics
         recovery_correlation = np.corrcoef(original_values[time_slice, node], 
                                          perturbed_values[time_slice, node])[0,1]
         mean_diff = np.mean(np.abs(original_values[time_slice, node] - 
                                  perturbed_values[time_slice, node]))
         
-        stats_text = (f'Recovery Metrics:\n'
-                     f'Correlation: {recovery_correlation:.3f}\n'
-                     f'Mean Difference: {mean_diff:.3f}')
+        stats_text = (
+            f'Recovery Metrics:\n'
+            f'Correlation: {recovery_correlation:.3f}\n'
+            f'Mean Difference: {mean_diff:.3f}\n'
+            f'Max Difference: {np.max(np.abs(original_values[time_slice, node] - perturbed_values[time_slice, node])):.3f}'
+        )
         
         ax.text(0.02, 0.95, stats_text,
                 transform=ax.transAxes,
                 bbox=dict(facecolor='white', alpha=0.8, edgecolor='gray'),
-                fontsize=9,
+                fontsize=12,
                 verticalalignment='top')
     
     plt.tight_layout()
@@ -549,35 +608,11 @@ def plot_perturbation_analysis(results: Dict,
                 edgecolor='none')
     plt.close()
 
-    # State distribution visualization improvements
-    fig3, axes = plt.subplots(1, 2, figsize=(15, 6))
-    
-    for idx, node in enumerate(config.target_nodes):
-        sns.kdeplot(data=original_values[:, node], 
-                   ax=axes[0], 
-                   label=f'Node {node}',
-                   color=colors[idx % len(colors)])
-        sns.kdeplot(data=perturbed_values[:, node], 
-                   ax=axes[1], 
-                   label=f'Node {node}',
-                   color=colors[idx % len(colors)])
-    
-    axes[0].set_title('Original State Distributions', fontsize=12, pad=20)
-    axes[1].set_title('Perturbed State Distributions', fontsize=12, pad=20)
-    
-    for ax in axes:
-        ax.set_xlabel('State Value', fontsize=10)
-        ax.set_ylabel('Density', fontsize=10)
-        ax.tick_params(labelsize=9)
-        ax.legend(fontsize=9)
-    
-    plt.tight_layout()
-    plt.savefig(output_dir / 'state_distributions.png', 
-                bbox_inches='tight', 
-                dpi=300,
-                facecolor='white',
-                edgecolor='none')
-    plt.close()
+    # Add dyadic measures plot with enhanced visualization
+    plot_dyadic_measures(original_values, 
+                        perturbed_values,
+                        config.target_nodes,
+                        output_dir)
 
 def main():
     """Main function to run perturbation analysis"""
@@ -604,7 +639,6 @@ def main():
                     if 'dysfunction_results' in data and 'node_indices' in data['dysfunction_results']:
                         key = p_dir.name
                         dysfunction_indices[key] = data['dysfunction_results']['node_indices']
-                        logger.info(f"Loaded dysfunction indices for {key}")
         except Exception as e:
             logger.error(f"Error loading dysfunction data from {p_dir}: {e}")
     
@@ -618,23 +652,23 @@ def main():
         # Get dysfunction indices for this network
         network_dysfunction = dysfunction_indices.get(network_key, {})
         if not network_dysfunction:
-            logger.warning(f"No dysfunction indices found for {network_key}")
-            continue
+            # If no dysfunction data, use random nodes
+            n_nodes = network_info['n']
+            all_nodes = list(range(n_nodes))
+            high_dysfunction_nodes = np.random.choice(all_nodes, 3, replace=False)
+            low_dysfunction_nodes = np.random.choice([n for n in all_nodes if n not in high_dysfunction_nodes], 3, replace=False)
+        else:
+            # Sort nodes by dysfunction and take top/bottom 3
+            sorted_nodes = sorted(network_dysfunction.items(), 
+                                key=lambda x: float(x[1]), 
+                                reverse=True)
+            high_dysfunction_nodes = [int(node) for node, _ in sorted_nodes[:3]]
+            low_dysfunction_nodes = [int(node) for node, _ in sorted_nodes[-3:]]
         
         # Create network-specific output directory
         network_dir = analysis_dir / network_key
         perturbation_dir = network_dir / "perturbation"
         perturbation_dir.mkdir(parents=True, exist_ok=True)
-        
-        # Sort nodes by dysfunction
-        sorted_nodes = sorted(network_dysfunction.items(), 
-                            key=lambda x: float(x[1]), 
-                            reverse=True)
-        high_dysfunction_nodes = [int(node) for node, _ in sorted_nodes[:2]]
-        low_dysfunction_nodes = [int(node) for node, _ in sorted_nodes[-2:]]
-        
-        logger.info(f"High dysfunction nodes: {high_dysfunction_nodes}")
-        logger.info(f"Low dysfunction nodes: {low_dysfunction_nodes}")
         
         # Run perturbation analysis
         for p_type in perturbation_types:
@@ -650,9 +684,7 @@ def main():
                         magnitude=magnitude
                     )
                     
-                    logger.info(f"\nRunning {p_type} perturbation:")
-                    logger.info(f"- Magnitude: {magnitude}")
-                    logger.info(f"- Target nodes ({node_type} dysfunction): {target_nodes}")
+                    logger.info(f"\nRunning {p_type} perturbation (magnitude: {magnitude}, {node_type} dysfunction nodes)")
                     
                     # Create perturbation-specific output directory
                     output_dir = perturbation_dir / f"{p_type}_m{magnitude}_{node_type}"
@@ -703,4 +735,3 @@ if __name__ == "__main__":
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         main()
-

@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 # Variables
 OUTPUT_DIR = Path(__file__).parent / "Outputs"
-NODE_COUNTS = [100]
+NODE_COUNTS = [10, 20]
 CONNECT_FRAC = [.05, .1, .2]
 SEED = 2024
 TIME_STEPS = 200

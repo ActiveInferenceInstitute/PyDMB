@@ -30,6 +30,10 @@ from Methods.mi_methods import (
 from Methods.markov_blanket_methods import (
     MarkovBlanket, analyze_markov_blanket, analyze_blanket_information
 )
+from Methods.selectability_methods import (
+    calculate_selectability,
+    calculate_selectability_dynamics
+)
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -211,14 +215,22 @@ class DysfunctionAnalyzer:
         """Analyze a single simulation file."""
         logger.info(f"Starting analysis of file: {file_path}")
         try:
-            # Load simulation data
-            logger.debug("Loading simulation data")
             with open(file_path, 'r') as f:
                 data = json.load(f)
+                
+            # Get burn-in information
+            burn_in = data.get('simulation_params', {}).get('burn_in_steps', 0)
+            logger.info(f"Using burn-in period of {burn_in} steps")
             
-            p = data['connectivity_fraction']
-            n = data['node_count']
-            node_values = np.array(data['node_values'])
+            # Extract parameters from filename
+            match = re.search(r'p([\d.]+)_n(\d+)', file_path.stem)
+            if not match:
+                raise ValueError(f"Could not extract parameters from filename: {file_path.name}")
+            
+            p, n = float(match.group(1)), int(match.group(2))
+            
+            # Load data with burn-in handling
+            node_values = np.array(data['node_values'])[burn_in:]  # Remove burn-in period
             graph_matrix = np.array(data['graph_matrix'])
             
             # Create output subfolder within the graph-specific folder
@@ -302,6 +314,20 @@ class DysfunctionAnalyzer:
                 blankets,
                 output_subdir / 'dysfunction_summary.png'
             )
+            
+            # Add selectability analysis
+            selectability_analysis = self.analyze_selectability_dysfunction(
+                node_values, dysfunction_indices
+            )
+            results['selectability_analysis'] = selectability_analysis
+            
+            # Add visualization
+            if selectability_analysis:
+                self.plot_selectability_dysfunction(
+                    selectability_analysis,
+                    dysfunction_indices,
+                    output_subdir / 'selectability_dysfunction.png'
+                )
             
             logger.info(f"Completed analysis for p={p:.2f}, n={n}")
             return results
@@ -526,6 +552,87 @@ class DysfunctionAnalyzer:
         
         plt.tight_layout()
         plt.savefig(output_path)
+        plt.close()
+
+    def analyze_selectability_dysfunction(self, 
+                                   node_values: np.ndarray,
+                                   dysfunction_indices: Dict[int, float]) -> Dict:
+        """Analyze relationship between selectability and dysfunction."""
+        try:
+            # Calculate free energy proxy
+            free_energy = np.sum(np.abs(np.diff(node_values, axis=0)), axis=1)
+            
+            # Calculate selectability for each node
+            node_selectability = {}
+            for node in range(node_values.shape[1]):
+                selectability = calculate_selectability_dynamics(
+                    node_values[:, node].reshape(-1, 1),
+                    free_energy
+                )
+                node_selectability[node] = float(np.mean(selectability))
+            
+            # Analyze correlation between dysfunction and selectability
+            dysfunction_values = list(dysfunction_indices.values())
+            selectability_values = list(node_selectability.values())
+            correlation = pearsonr(dysfunction_values, selectability_values)[0]
+            
+            return {
+                'node_selectability': node_selectability,
+                'dysfunction_selectability_correlation': float(correlation),
+                'mean_selectability': float(np.mean(selectability_values)),
+                'selectability_variance': float(np.var(selectability_values))
+            }
+        except Exception as e:
+            logger.error(f"Error in selectability dysfunction analysis: {str(e)}")
+            return {}
+
+    def plot_selectability_dysfunction(self,
+                                 selectability_analysis: Dict,
+                                 dysfunction_indices: Dict[int, float],
+                                 output_path: Path):
+        """Plot relationship between selectability and dysfunction."""
+        plt.figure(figsize=(15, 10))
+        gs = gridspec.GridSpec(2, 2)
+        
+        # Plot 1: Scatter plot of selectability vs dysfunction
+        ax1 = plt.subplot(gs[0, :])
+        x = list(dysfunction_indices.values())
+        y = list(selectability_analysis['node_selectability'].values())
+        
+        ax1.scatter(x, y, alpha=0.6)
+        
+        # Add trend line
+        z = np.polyfit(x, y, 1)
+        p = np.poly1d(z)
+        ax1.plot(x, p(x), "r--", alpha=0.8)
+        
+        ax1.set_title(f'Selectability vs Dysfunction (correlation: {selectability_analysis["dysfunction_selectability_correlation"]:.3f})')
+        ax1.set_xlabel('Dysfunction Index')
+        ax1.set_ylabel('Selectability')
+        ax1.grid(True, alpha=0.3)
+        
+        # Plot 2: Selectability Distribution
+        ax2 = plt.subplot(gs[1, 0])
+        sns.histplot(y, bins=20, ax=ax2)
+        ax2.axvline(selectability_analysis['mean_selectability'], 
+                    color='r', linestyle='--', label='Mean')
+        ax2.set_title('Selectability Distribution')
+        ax2.set_xlabel('Selectability')
+        ax2.legend()
+        
+        # Plot 3: Relationship with Variance
+        ax3 = plt.subplot(gs[1, 1])
+        variance = selectability_analysis['selectability_variance']
+        ax3.bar(['Low Dysfunction', 'High Dysfunction'], 
+                [np.mean([s for d, s in zip(x, y) if d < np.median(x)]),
+                 np.mean([s for d, s in zip(x, y) if d >= np.median(x)])],
+                yerr=[variance, variance],
+                alpha=0.7)
+        ax3.set_title('Mean Selectability by Dysfunction Level')
+        ax3.set_ylabel('Mean Selectability')
+        
+        plt.tight_layout()
+        plt.savefig(output_path, dpi=300, bbox_inches='tight')
         plt.close()
 
 def setup_dysfunction_logging(logs_dir: Path) -> logging.Logger:

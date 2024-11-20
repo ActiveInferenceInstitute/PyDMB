@@ -16,6 +16,7 @@ from typing import Dict, List, Tuple, Any
 from dataclasses import dataclass
 import time
 import traceback
+import matplotlib.gridspec as gridspec
 
 # Add project root to path
 project_root = Path(__file__).resolve().parent.parent
@@ -24,6 +25,11 @@ sys.path.append(str(project_root))
 from Methods.network_methods import process_p_value, save_simulation_results
 from Methods.mi_methods import calculate_mi_timeseries, calculate_mi_relationships
 from Methods.markov_blanket_methods import analyze_markov_blanket
+from Methods.selectability_methods import (
+    calculate_selectability,
+    calculate_selectability_dynamics,
+    analyze_selectability_recovery
+)
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -47,7 +53,7 @@ SIMULATION_PARAMETERS = {
     'default_seed': 773,
     'perturbation_types': ['topology', 'dynamics', 'combined'],
     'perturbation_magnitudes': [0.1, 0.6],
-    'time_window': 1000,  # Number of timesteps to analyze
+    'time_window': 300,  # Number of timesteps to analyze
     'min_correlation_threshold': 0.2  # Minimum correlation for considering recovery
 }
 
@@ -82,10 +88,10 @@ def load_network_data(sim_outputs_dir: Path) -> Dict:
             logger.error(f"Error loading {file_path}: {e}")
     return network_data
 
-def apply_topology_perturbation(graph_matrix: np.ndarray, 
-                              target_nodes: List[int],
-                              magnitude: float) -> np.ndarray:
-    """Modify network topology around target nodes"""
+def perturb_topology(graph_matrix: np.ndarray, 
+                    target_nodes: List[int],
+                    magnitude: float) -> np.ndarray:
+    """Modify network topology around target nodes."""
     perturbed_matrix = graph_matrix.copy()
     n_nodes = len(graph_matrix)
     
@@ -100,290 +106,364 @@ def apply_topology_perturbation(graph_matrix: np.ndarray,
     
     return perturbed_matrix
 
-def apply_dynamics_perturbation(node_values: np.ndarray,
-                              target_nodes: List[int],
-                              magnitude: float) -> np.ndarray:
-    """Modify node dynamics for target nodes"""
-    perturbed_values = node_values.copy()
+def perturb_dynamics(graph_matrix: np.ndarray,
+                    timesteps: int,
+                    target_nodes: List[int],
+                    magnitude: float,
+                    burn_in: int = 10) -> np.ndarray:
+    """Simulate perturbed dynamics."""
+    n_nodes = len(graph_matrix)
+    total_steps = timesteps + burn_in
+    node_values = np.zeros((total_steps, n_nodes))
     
-    # Add perturbation to target nodes
-    for node in target_nodes:
-        noise = np.random.normal(0, magnitude, size=len(node_values))
-        perturbed_values[:, node] += noise
-    
-    return perturbed_values
-
-def run_counterfactual_simulation(config: PerturbationConfig,
-                                original_graph: np.ndarray,
-                                original_values: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-    """Run simulation with perturbation"""
-    if config.type == 'topology':
-        new_graph = apply_topology_perturbation(
-            original_graph, config.target_nodes, config.magnitude
-        )
-        # Run new simulation with perturbed topology
-        _, node_values = simulate_network_dynamics(
-            new_graph, len(original_values), config.seed
-        )
-        return new_graph, node_values
-        
-    elif config.type == 'dynamics':
-        new_graph = original_graph
-        node_values = apply_dynamics_perturbation(
-            original_values, config.target_nodes, config.magnitude
-        )
-        return new_graph, node_values
-        
-    elif config.type == 'combined':
-        new_graph = apply_topology_perturbation(
-            original_graph, config.target_nodes, config.magnitude
-        )
-        node_values = apply_dynamics_perturbation(
-            original_values, config.target_nodes, config.magnitude
-        )
-        return new_graph, node_values
-    
-    raise ValueError(f"Unknown perturbation type: {config.type}")
-
-def simulate_network_dynamics(graph: np.ndarray, 
-                            timesteps: int,
-                            seed: int) -> Tuple[np.ndarray, np.ndarray]:
-    """Simulate network dynamics using the same approach as in script 1"""
-    np.random.seed(seed)
-    n_nodes = len(graph)
-    
-    # Initialize node values
-    node_values = np.zeros((timesteps, n_nodes))
+    # Initialize with random values
     node_values[0] = np.random.randn(n_nodes)
     
-    # Simulate dynamics
-    for t in range(1, timesteps):
+    # Simulate dynamics with perturbation
+    for t in range(1, total_steps):
         # Update each node based on its neighbors
         for i in range(n_nodes):
-            neighbors = np.where(graph[i] > 0)[0]
+            neighbors = np.where(graph_matrix[i] > 0)[0]
             if len(neighbors) > 0:
                 influence = np.mean(node_values[t-1, neighbors])
                 node_values[t, i] = 0.8 * node_values[t-1, i] + 0.2 * influence
             else:
                 node_values[t, i] = node_values[t-1, i]
+                
+            # Add perturbation to target nodes
+            if i in target_nodes:
+                node_values[t, i] += np.random.normal(0, magnitude)
         
-        # Add small noise
+        # Add small noise to all nodes
         node_values[t] += np.random.normal(0, 0.01, n_nodes)
     
-    return graph, node_values
+    # Remove burn-in period
+    return node_values[burn_in:]
+
+def run_counterfactual_simulation(config: PerturbationConfig,
+                                original_graph: np.ndarray,
+                                original_values: np.ndarray,
+                                burn_in: int = 10) -> Tuple[np.ndarray, np.ndarray]:
+    """Run counterfactual simulation with perturbation."""
+    try:
+        # Run simulation with extra steps for burn-in
+        total_steps = len(original_values) + burn_in
+        
+        # Create perturbed network and run simulation
+        if config.type == 'topology':
+            # Perturb network topology
+            perturbed_graph = perturb_topology(
+                original_graph, 
+                config.target_nodes,
+                config.magnitude
+            )
+            perturbed_values = perturb_dynamics(
+                perturbed_graph, 
+                total_steps,
+                config.target_nodes,
+                0.0,  # No dynamic perturbation
+                burn_in
+            )
+            
+        elif config.type == 'dynamics':
+            # Perturb node dynamics
+            perturbed_graph = original_graph.copy()
+            perturbed_values = perturb_dynamics(
+                perturbed_graph,
+                total_steps,
+                config.target_nodes,
+                config.magnitude,
+                burn_in
+            )
+            
+        else:  # combined
+            # Perturb both topology and dynamics
+            perturbed_graph = perturb_topology(
+                original_graph,
+                config.target_nodes,
+                config.magnitude
+            )
+            perturbed_values = perturb_dynamics(
+                perturbed_graph,
+                total_steps,
+                config.target_nodes,
+                config.magnitude,
+                burn_in
+            )
+        
+        return perturbed_graph, perturbed_values
+        
+    except Exception as e:
+        logger.error(f"Error in counterfactual simulation: {str(e)}")
+        return None, None
 
 def analyze_perturbation_effects(original_graph: np.ndarray,
                                original_values: np.ndarray,
                                perturbed_graph: np.ndarray,
                                perturbed_values: np.ndarray,
                                config: PerturbationConfig) -> Dict:
-    """
-    Analyze the effects of perturbation by comparing original and perturbed networks.
-    
-    This function performs a comprehensive counterfactual analysis by examining:
-    1. Topological changes: How network connectivity is altered
-    2. Dynamic changes: How node behavior patterns change
-    3. Information flow changes: How mutual information between nodes is affected
-    4. Markov blanket changes: How node neighborhoods and dysfunction patterns shift
-    
-    Args:
-        original_graph: Adjacency matrix of original network
-        original_values: Time series of original node states
-        perturbed_graph: Adjacency matrix after perturbation
-        perturbed_values: Time series of perturbed node states
-        config: Configuration parameters for the perturbation
-        
-    Returns:
-        Dict containing detailed comparison metrics between original and perturbed states
-    """
-    results = {
-        'topology_changes': {},
-        'dynamics_changes': {},
-        'information_flow': {},
-        'markov_blankets': {}
-    }
-    
-    # Get Markov blankets for both original and perturbed networks
-    logger.info("Analyzing Markov blanket structures...")
-    original_mb = analyze_markov_blanket(original_graph, original_values)
-    perturbed_mb = analyze_markov_blanket(perturbed_graph, perturbed_values)
-    
-    # Analyze topology changes
-    logger.info("Quantifying topological changes...")
-    edge_diff = np.sum(np.abs(perturbed_graph - original_graph))
-    logger.info(f"Total edge changes: {edge_diff}")
-    
-    results['topology_changes'] = {
-        'edge_difference': float(edge_diff),
-        'target_node_degree_changes': {
-            str(node): {
-                'original': float(np.sum(original_graph[node])),
-                'perturbed': float(np.sum(perturbed_graph[node])),
-                'difference': float(np.sum(perturbed_graph[node] - original_graph[node]))
-            }
-            for node in config.target_nodes
-        }
-    }
-    
-    # Analyze dynamics changes
-    logger.info("Analyzing dynamical changes...")
-    dynamics_diff = np.mean(np.abs(perturbed_values - original_values))
-    logger.info(f"Mean state difference: {dynamics_diff:.4f}")
-    
-    results['dynamics_changes'] = {
-        'mean_difference': float(dynamics_diff),
-        'target_node_changes': {
-            str(node): {
-                'correlation': float(pearsonr(original_values[:, node], 
-                                           perturbed_values[:, node])[0]),
-                'mean_difference': float(np.mean(np.abs(
-                    perturbed_values[:, node] - original_values[:, node]
-                )))
-            }
-            for node in config.target_nodes
-        },
-        'temporal_statistics': {
-            'original_variance': float(np.var(original_values)),
-            'perturbed_variance': float(np.var(perturbed_values)),
-            'variance_ratio': float(np.var(perturbed_values) / (np.var(original_values) + 1e-10))
-        }
-    }
-    
-    # Analyze information flow changes
-    logger.info("Computing information flow changes...")
+    """Analyze perturbation effects with improved validation."""
     try:
-        from Methods.mi_methods import (
-            kraskov_mi, mutual_information_histogram, correlation_based_mi
-        )
-        
-        mi_methods = {
-            'kraskov': kraskov_mi,
-            'histogram': mutual_information_histogram,
-            'correlation': correlation_based_mi
+        # Validate inputs
+        if not all(isinstance(x, np.ndarray) for x in [original_graph, original_values, 
+                                                      perturbed_graph, perturbed_values]):
+            raise ValueError("All inputs must be numpy arrays")
+            
+        # Ensure consistent shapes
+        if original_values.shape != perturbed_values.shape:
+            logger.warning(f"Shape mismatch: original {original_values.shape} vs perturbed {perturbed_values.shape}")
+            # Truncate to shorter length if needed
+            min_length = min(len(original_values), len(perturbed_values))
+            original_values = original_values[:min_length]
+            perturbed_values = perturbed_values[:min_length]
+            
+        if original_graph.shape != perturbed_graph.shape:
+            raise ValueError(f"Graph shape mismatch: original {original_graph.shape} vs perturbed {perturbed_graph.shape}")
+            
+        # Initialize results with default values
+        results = {
+            'topology_changes': {
+                'edge_difference': 0.0,
+                'target_node_degree_changes': {str(node): {
+                    'original': float(np.sum(original_graph[node])),
+                    'perturbed': float(np.sum(perturbed_graph[node])),
+                    'difference': float(np.sum(perturbed_graph[node] - original_graph[node]))
+                } for node in config.target_nodes}
+            },
+            'dynamics_changes': {
+                'mean_difference': 0.0,
+                'target_node_changes': {}
+            }
         }
         
-        # Calculate MI for both networks with confirmation
-        logger.info("Calculating MI for original network...")
-        original_mi = calculate_mi_timeseries(
-            original_values, 
-            mi_methods=mi_methods
-        )
-        logger.info(f"Original MI calculation complete. Found {len(original_mi)} relationships")
+        # Get Markov blankets for both original and perturbed networks
+        logger.info("Analyzing Markov blanket structures...")
+        original_mb = analyze_markov_blanket(original_graph, original_values)
+        perturbed_mb = analyze_markov_blanket(perturbed_graph, perturbed_values)
         
-        logger.info("Calculating MI for perturbed network...")
-        perturbed_mi = calculate_mi_timeseries(
-            perturbed_values,
-            mi_methods=mi_methods
-        )
-        logger.info(f"Perturbed MI calculation complete. Found {len(perturbed_mi)} relationships")
+        # Analyze topology changes
+        logger.info("Quantifying topological changes...")
+        edge_diff = np.sum(np.abs(perturbed_graph - original_graph))
+        logger.info(f"Total edge changes: {edge_diff}")
         
-        # Verify MI calculations
-        if original_mi.size == 0 or perturbed_mi.size == 0:
-            raise ValueError("Empty MI results detected")
-        
-        # Process MI results with verification
-        original_mi_array = original_mi  # Already a numpy array
-        perturbed_mi_array = perturbed_mi  # Already a numpy array
-        
-        logger.info(f"MI arrays created. Shapes - Original: {original_mi_array.shape}, Perturbed: {perturbed_mi_array.shape}")
-        
-        # Calculate detailed MI metrics
-        results['information_flow'] = {
-            'global_changes': {
-                'mean_mi_change': float(np.mean(perturbed_mi_array - original_mi_array)),
-                'max_mi_change': float(np.max(np.abs(perturbed_mi_array - original_mi_array))),
-                'mi_variance_change': float(np.var(perturbed_mi_array) - np.var(original_mi_array))
-            },
-            'target_node_mi': {}
-        }
-        
-        # Process target node MI with verification
-        for node in config.target_nodes:
-            node_str = str(node)
-            original_node_mis = []
-            perturbed_node_mis = []
-            
-            for j in range(config.n):
-                if j != node:
-                    pair_key = f"{node}-{j}"
-                    if pair_key in original_mi and pair_key in perturbed_mi:
-                        original_node_mis.append(original_mi[pair_key])
-                        perturbed_node_mis.append(perturbed_mi[pair_key])
-            
-            if original_node_mis and perturbed_node_mis:
-                results['information_flow']['target_node_mi'][node_str] = {
-                    'original_mean_mi': float(np.mean(original_node_mis)),
-                    'perturbed_mean_mi': float(np.mean(perturbed_node_mis)),
-                    'mi_change': float(np.mean(np.array(perturbed_node_mis) - np.array(original_node_mis)))
-                }
-                logger.info(f"Processed MI metrics for node {node}")
-            else:
-                logger.warning(f"No valid MI relationships found for node {node}")
-        
-        logger.info("Information flow analysis complete")
-        
-    except Exception as e:
-        logger.error(f"Error in MI calculation: {str(e)}")
-        logger.exception("Full traceback:")
-        results['information_flow'] = {
-            'global_changes': {
-                'mean_mi_change': 0.0,
-                'max_mi_change': 0.0,
-                'mi_variance_change': 0.0
-            },
-            'target_node_mi': {
+        results['topology_changes'] = {
+            'edge_difference': float(edge_diff),
+            'target_node_degree_changes': {
                 str(node): {
-                    'original_mean_mi': 0.0,
-                    'perturbed_mean_mi': 0.0,
-                    'mi_change': 0.0
+                    'original': float(np.sum(original_graph[node])),
+                    'perturbed': float(np.sum(perturbed_graph[node])),
+                    'difference': float(np.sum(perturbed_graph[node] - original_graph[node]))
                 }
                 for node in config.target_nodes
             }
         }
-    
-    # Analyze Markov blanket changes
-    logger.info("Analyzing Markov blanket changes...")
-    results['markov_blankets'] = {
-        'target_node_changes': {
-            str(node): {
-                'original_blanket_size': len(original_mb[0].get(node, [])),
-                'perturbed_blanket_size': len(perturbed_mb[0].get(node, [])),
-                'size_change': len(perturbed_mb[0].get(node, [])) - len(original_mb[0].get(node, [])),
-                'original_dysfunction': float(original_mb[1].get(node, 0.0)),
-                'perturbed_dysfunction': float(perturbed_mb[1].get(node, 0.0)),
-                'dysfunction_change': float(perturbed_mb[1].get(node, 0.0) - original_mb[1].get(node, 0.0))
+        
+        # Analyze dynamics changes
+        logger.info("Analyzing dynamical changes...")
+        dynamics_diff = np.mean(np.abs(perturbed_values - original_values))
+        logger.info(f"Mean state difference: {dynamics_diff:.4f}")
+        
+        results['dynamics_changes'] = {
+            'mean_difference': float(dynamics_diff),
+            'target_node_changes': {
+                str(node): {
+                    'correlation': float(pearsonr(original_values[:, node], 
+                                               perturbed_values[:, node])[0]),
+                    'mean_difference': float(np.mean(np.abs(
+                        perturbed_values[:, node] - original_values[:, node]
+                    )))
+                }
+                for node in config.target_nodes
+            },
+            'temporal_statistics': {
+                'original_variance': float(np.var(original_values)),
+                'perturbed_variance': float(np.var(perturbed_values)),
+                'variance_ratio': float(np.var(perturbed_values) / (np.var(original_values) + 1e-10))
             }
-            for node in config.target_nodes
-        },
-        'global_changes': {
-            'mean_blanket_size_change': float(np.mean([
-                len(perturbed_mb[0].get(node, [])) - len(original_mb[0].get(node, []))
-                for node in range(config.n)
-            ])),
-            'mean_dysfunction_change': float(np.mean([
-                perturbed_mb[1].get(node, 0.0) - original_mb[1].get(node, 0.0)
-                for node in range(config.n)
+        }
+        
+        # Analyze information flow changes
+        logger.info("Computing information flow changes...")
+        try:
+            from Methods.mi_methods import (
+                kraskov_mi, mutual_information_histogram, correlation_based_mi
+            )
+            
+            mi_methods = {
+                'kraskov': kraskov_mi,
+                'histogram': mutual_information_histogram,
+                'correlation': correlation_based_mi
+            }
+            
+            # Calculate MI for both networks with confirmation
+            logger.info("Calculating MI for original network...")
+            original_mi = calculate_mi_timeseries(
+                original_values, 
+                mi_methods=mi_methods
+            )
+            logger.info(f"Original MI calculation complete. Found {len(original_mi)} relationships")
+            
+            logger.info("Calculating MI for perturbed network...")
+            perturbed_mi = calculate_mi_timeseries(
+                perturbed_values,
+                mi_methods=mi_methods
+            )
+            logger.info(f"Perturbed MI calculation complete. Found {len(perturbed_mi)} relationships")
+            
+            # Verify MI calculations
+            if original_mi.size == 0 or perturbed_mi.size == 0:
+                raise ValueError("Empty MI results detected")
+            
+            # Process MI results with verification
+            original_mi_array = original_mi  # Already a numpy array
+            perturbed_mi_array = perturbed_mi  # Already a numpy array
+            
+            logger.info(f"MI arrays created. Shapes - Original: {original_mi_array.shape}, Perturbed: {perturbed_mi_array.shape}")
+            
+            # Calculate detailed MI metrics
+            results['information_flow'] = {
+                'global_changes': {
+                    'mean_mi_change': float(np.mean(perturbed_mi_array - original_mi_array)),
+                    'max_mi_change': float(np.max(np.abs(perturbed_mi_array - original_mi_array))),
+                    'mi_variance_change': float(np.var(perturbed_mi_array) - np.var(original_mi_array))
+                },
+                'target_node_mi': {}
+            }
+            
+            # Process target node MI with verification
+            for node in config.target_nodes:
+                node_str = str(node)
+                original_node_mis = []
+                perturbed_node_mis = []
+                
+                for j in range(config.n):
+                    if j != node:
+                        pair_key = f"{node}-{j}"
+                        if pair_key in original_mi and pair_key in perturbed_mi:
+                            original_node_mis.append(original_mi[pair_key])
+                            perturbed_node_mis.append(perturbed_mi[pair_key])
+                
+                if original_node_mis and perturbed_node_mis:
+                    results['information_flow']['target_node_mi'][node_str] = {
+                        'original_mean_mi': float(np.mean(original_node_mis)),
+                        'perturbed_mean_mi': float(np.mean(perturbed_node_mis)),
+                        'mi_change': float(np.mean(np.array(perturbed_node_mis) - np.array(original_node_mis)))
+                    }
+                    logger.info(f"Processed MI metrics for node {node}")
+                else:
+                    logger.warning(f"No valid MI relationships found for node {node}")
+            
+            logger.info("Information flow analysis complete")
+            
+        except Exception as e:
+            logger.error(f"Error in MI calculation: {str(e)}")
+            logger.exception("Full traceback:")
+            results['information_flow'] = {
+                'global_changes': {
+                    'mean_mi_change': 0.0,
+                    'max_mi_change': 0.0,
+                    'mi_variance_change': 0.0
+                },
+                'target_node_mi': {
+                    str(node): {
+                        'original_mean_mi': 0.0,
+                        'perturbed_mean_mi': 0.0,
+                        'mi_change': 0.0
+                    }
+                    for node in config.target_nodes
+                }
+            }
+        
+        # Analyze Markov blanket changes
+        logger.info("Analyzing Markov blanket changes...")
+        results['markov_blankets'] = {
+            'target_node_changes': {
+                str(node): {
+                    'original_blanket_size': len(original_mb[0].get(node, [])),
+                    'perturbed_blanket_size': len(perturbed_mb[0].get(node, [])),
+                    'size_change': len(perturbed_mb[0].get(node, [])) - len(original_mb[0].get(node, [])),
+                    'original_dysfunction': float(original_mb[1].get(node, 0.0)),
+                    'perturbed_dysfunction': float(perturbed_mb[1].get(node, 0.0)),
+                    'dysfunction_change': float(perturbed_mb[1].get(node, 0.0) - original_mb[1].get(node, 0.0))
+                }
+                for node in config.target_nodes
+            },
+            'global_changes': {
+                'mean_blanket_size_change': float(np.mean([
+                    len(perturbed_mb[0].get(node, [])) - len(original_mb[0].get(node, []))
+                    for node in range(config.n)
+                ])),
+                'mean_dysfunction_change': float(np.mean([
+                    perturbed_mb[1].get(node, 0.0) - original_mb[1].get(node, 0.0)
+                    for node in range(config.n)
+                ]))
+            }
+        }
+        
+        # Add selectability analysis
+        logger.info("Analyzing selectability changes...")
+        try:
+            # Calculate free energy proxies
+            original_fe = np.sum(np.abs(np.diff(original_values, axis=0)), axis=1)
+            perturbed_fe = np.sum(np.abs(np.diff(perturbed_values, axis=0)), axis=1)
+            
+            selectability_results = analyze_selectability_recovery(
+                original_values,
+                perturbed_values, 
+                original_fe,
+                perturbed_fe
+            )
+            
+            if selectability_results:
+                results['selectability'] = selectability_results
+                results['summary']['selectability_recovery'] = float(
+                    selectability_results.get('mean_recovery', 0.0)
+                )
+                results['summary']['exploration_ratio'] = float(
+                    selectability_results.get('mean_exploration', 0.0)
+                )
+            else:
+                results['selectability'] = {
+                    'original_selectability': [],
+                    'perturbed_selectability': [],
+                    'recovery_metric': [],
+                    'exploration_ratio': [],
+                    'mean_recovery': 0.0,
+                    'mean_exploration': 0.0
+                }
+        
+        except Exception as e:
+            logger.error(f"Error in selectability analysis: {str(e)}")
+            results['selectability'] = {
+                'original_selectability': [],
+                'perturbed_selectability': [],
+                'recovery_metric': [],
+                'exploration_ratio': [],
+                'mean_recovery': 0.0,
+                'mean_exploration': 0.0
+            }
+        
+        # Add comprehensive summary statistics
+        logger.info("Computing summary statistics...")
+        results['summary'] = {
+            'topology_change_magnitude': float(results['topology_changes']['edge_difference']),
+            'dynamics_change_magnitude': float(results['dynamics_changes']['mean_difference']),
+            'information_flow_change': float(results['information_flow']['global_changes']['mean_mi_change']),
+            'markov_blanket_changes': float(results['markov_blankets']['global_changes']['mean_blanket_size_change']),
+            'overall_impact_score': float(np.mean([
+                results['topology_changes']['edge_difference'] / config.n,
+                results['dynamics_changes']['mean_difference'],
+                abs(results['information_flow']['global_changes']['mean_mi_change']),
+                abs(results['markov_blankets']['global_changes']['mean_blanket_size_change']) / config.n
             ]))
         }
-    }
-    
-    # Add comprehensive summary statistics
-    logger.info("Computing summary statistics...")
-    results['summary'] = {
-        'topology_change_magnitude': float(results['topology_changes']['edge_difference']),
-        'dynamics_change_magnitude': float(results['dynamics_changes']['mean_difference']),
-        'information_flow_change': float(results['information_flow']['global_changes']['mean_mi_change']),
-        'markov_blanket_changes': float(results['markov_blankets']['global_changes']['mean_blanket_size_change']),
-        'overall_impact_score': float(np.mean([
-            results['topology_changes']['edge_difference'] / config.n,
-            results['dynamics_changes']['mean_difference'],
-            abs(results['information_flow']['global_changes']['mean_mi_change']),
-            abs(results['markov_blankets']['global_changes']['mean_blanket_size_change']) / config.n
-        ]))
-    }
-    
-    logger.info("Perturbation analysis complete")
-    return results
+        
+        logger.info("Perturbation analysis complete")
+        return results
+    except Exception as e:
+        logger.error(f"Error in perturbation analysis: {str(e)}")
+        logger.exception("Full traceback:")
+        return None
 
 # Add this new function before plot_perturbation_analysis
 def plot_dyadic_measures(original_values: np.ndarray,
@@ -614,6 +694,52 @@ def plot_perturbation_analysis(results: Dict,
                         config.target_nodes,
                         output_dir)
 
+def plot_selectability_analysis(original_values: np.ndarray,
+                              perturbed_values: np.ndarray,
+                              selectability_results: Dict,
+                              output_dir: Path):
+    """Plot selectability analysis results."""
+    plt.figure(figsize=(15, 10))
+    
+    # Create subplot grid
+    gs = gridspec.GridSpec(2, 2)
+    
+    # Plot 1: Selectability Time Series
+    ax1 = plt.subplot(gs[0, :])
+    ax1.plot(selectability_results['original_selectability'],
+             label='Original', color='blue', alpha=0.7)
+    ax1.plot(selectability_results['perturbed_selectability'],
+             label='Perturbed', color='red', alpha=0.7)
+    ax1.set_title('Selectability Evolution')
+    ax1.set_xlabel('Time')
+    ax1.set_ylabel('Selectability')
+    ax1.legend()
+    ax1.grid(True, alpha=0.3)
+    
+    # Plot 2: Recovery Metric
+    ax2 = plt.subplot(gs[1, 0])
+    ax2.plot(selectability_results['recovery_metric'],
+             color='green', alpha=0.7)
+    ax2.set_title('Recovery Metric')
+    ax2.set_xlabel('Time')
+    ax2.set_ylabel('Recovery')
+    ax2.grid(True, alpha=0.3)
+    
+    # Plot 3: Exploration Ratio
+    ax3 = plt.subplot(gs[1, 1])
+    ax3.plot(selectability_results['exploration_ratio'],
+             color='purple', alpha=0.7)
+    ax3.set_title('Exploration Ratio')
+    ax3.set_xlabel('Time')
+    ax3.set_ylabel('Ratio')
+    ax3.grid(True, alpha=0.3)
+    
+    plt.tight_layout()
+    plt.savefig(output_dir / 'selectability_analysis.png',
+                bbox_inches='tight',
+                dpi=300)
+    plt.close()
+
 def main():
     """Main function to run perturbation analysis"""
     logger.info("Starting perturbation recovery analysis")
@@ -723,6 +849,12 @@ def main():
                                                   new_values,                   # perturbed values
                                                   output_dir)
                         logger.info(f"Generated visualization: {plot_file}")
+                        
+                        # Plot selectability analysis
+                        plot_selectability_analysis(network_info['node_values'], 
+                                                   new_values,
+                                                   results['selectability'],
+                                                   output_dir)
                         
                     except Exception as e:
                         logger.error(f"Error in perturbation analysis: {str(e)}")

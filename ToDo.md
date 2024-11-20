@@ -1,137 +1,177 @@
-# (Dys)functional Markov Blankets
+# (Dys)functional Markov Blankets Implementation Plan
 
-- **Extend Analytical Measures**
+# Phase 1: Core Implementation
+
+## Core Framework Implementation
+
+### Free Energy & Information Theory - Priority
+- **Information Flow Analysis**
   - ✓ ~~Basic perturbation analysis implemented~~
-  - Add information-theoretic measures (transfer entropy, mutual information)
-  - Implement network resilience metrics
-  - Add statistical validation methods
-  - Add free energy landscape analysis tools
-    - Implement minima detection and characterization
-    - Add curvature analysis methods
-    - Develop metrics for landscape flatness/sharpness
-  - Add selectability metrics based on Kaufman's framework
-  - Implement free energy fluctuation analysis (Joffily & Coricelli)
+  - Implement KSG mutual information estimator
+  - Implement conditional mutual information
+  - Add Jensen-Shannon divergence metrics
+  - Implement basic free energy approximations
 
-- **System Perturbations**
-  - ✓ ~~Basic perturbation framework implemented~~
-  - Add targeted node perturbations
-  - Implement cascading failure scenarios
-  - Add temporal perturbation patterns
-  - Implement landscape modification interventions
-    - Add methods for minima flattening
-    - Develop escape path analysis
-    - Add adaptive learning rate adjustments
+### Initial Selectability Framework
+- **Core Selectability Metrics**
+  - Implement basic selectability calculation (S(t))
+  - Add adaptive gain matrix computation
+  - Create basic selectability visualization tools
 
-- **Model Enhancement**
-  - Transition node activity to an Active Inference generative model
-  - Integrate predictive processing principles
-  - Update simulation methods with free energy minimization
-  - Add hierarchical network structure support
-  - Implement free energy-based learning rate adaptation
-  - Add system selectability optimization
-  - Develop methods for measuring free energy changes
-  - Add environmental change detection
+### Essential System Analysis
+- **Core MB Functionality**
+  - ✓ ~~Basic Markov blanket identification~~
+  - Implement dynamic MB tracking
+  - Add conditional independence testing
+  - Create basic MB visualization suite
 
-- **Markov Blanket Analysis**
-  - ✓ ~~Basic Markov blanket identification implemented~~
-  - Add dynamic Markov blanket tracking
-  - Implement blanket stability metrics
-  - Add nested Markov blanket analysis
-  - Implement free energy-based blanket adaptation
-  - Add metrics for blanket flexibility/rigidity
+### Basic Dysfunction Analysis
+- **Core Dysfunction Metrics**
+  - Implement dysfunction index ψ(t)
+  - Add stuck state detection
+  - Create basic dysfunction visualization tools
 
-# Active Inference Integration
+### Initial Recovery Framework
+- **Basic Recovery Metrics**
+  - Implement recovery metric R(t)
+  - Add basic adaptive perturbation design
+  - Create recovery visualization tools
 
-- **PyMDP Integration**
-  - Create wrapper classes for PyMDP compatibility
-  - Implement belief updating mechanisms
-  - Add precision-weighted prediction error computation
-  - Design message passing interfaces
-  - Implement adaptive belief updating rates
-  - Add free energy landscape monitoring
-  - Develop intervention strategies based on landscape analysis
+## Essential Infrastructure
 
-- **Theoretical Framework**
-  - Map current implementation to free energy principle
-  - Document mathematical foundations
-  - Create validation scenarios
-  - Integrate Friston's "From Synapse to Sentience" insights
-  - Add Schmidhuber's perspectives on minima characteristics
-  - Develop cross-domain intervention analogies
-  - Document theoretical connections to selectability
+### Core Architecture
+- **Framework Foundation**
+  - Design modular class structure
+  - Implement base classes
+  - Add type hints and validation
+  - Implement basic error handling
+  - Create logging system
 
-- **Clinical Applications**
-  - ✓ ~~Basic network topology analysis implemented~~
-  - Add specific psychiatric disorder models
-  - Implement connectivity disruption patterns
-  - Create validation scenarios
-  - Integrate Carhart-Harris's psychopathology framework
-  - Add depression modeling capabilities
-  - Implement therapeutic intervention simulations
-  - Add belief updating analysis tools
+### Initial Testing
+- **Basic Testing Suite**
+  - Add unit test suite
+  - Implement essential integration tests
+  - Create basic validation datasets
+  - Add continuous integration
 
-# Code Quality and Maintenance
+### Documentation
+- **Essential Documentation**
+  - Create basic API reference
+  - Add function documentation
+  - Write basic usage tutorials
+  - Create example notebooks
 
-- **Testing**
-  - Add unit tests for core functions
-  - Implement integration tests
-  - Add performance benchmarks
-  - Create test data generators
+### Basic Visualization
+- **Core Visualizations**
+  - Implement network visualizations
+  - Add time series plots
+  - Create basic landscape visualizations
 
-- **Performance Optimization**
-  - Profile simulation bottlenecks
-  - Optimize Markov blanket calculations
-  - Add parallel processing where beneficial
-  - Implement caching strategies
+# Phase 2: Advanced Features & Extensions
 
-- **Documentation**
-  - Add API documentation
-  - Create usage tutorials
+## Advanced Framework Features
+
+### Advanced Information Theory
+- **Extended Analysis**
+  - Add transfer entropy calculations
+  - Add variational free energy calculations
+  - Implement expected free energy estimation
+
+### Advanced Selectability
+- **Enhanced Metrics**
+  - Implement selectability-enhanced recovery metrics
+  - Add selectability gradient calculations
+  - Implement state space exploration metrics
+  - Add selectability-based intervention design
+
+### Advanced System Analysis
+- **Extended MB Analysis**
+  - Create MB stability metrics
+  - Implement nested MB detection
+  - Add MB boundary analysis tools
+
+### Complex Dysfunction Analysis
+- **Advanced Metrics**
+  - Create blanket breakdown analysis
+  - Implement multistability analysis
+  - Add transition probability calculations
+
+### Advanced Recovery
+- **Enhanced Recovery**
+  - Create intervention optimization
+  - Implement landscape modification
+  - Add recovery trajectory analysis
+
+## Infrastructure Expansion
+
+### Performance Optimization
+- **Enhanced Performance**
+  - Profile core algorithms
+  - Implement parallel processing
+  - Add GPU acceleration
+  - Optimize memory usage
+  - Implement caching system
+  - Add computational graphs
+  - Create benchmark suite
+
+### Advanced Testing
+- **Extended Testing**
+  - Add performance tests
+  - Implement edge case testing
+  - Create regression tests
+
+### Comprehensive Documentation
+- **Extended Documentation**
   - Add theoretical background
-  - Document analysis pipelines
+  - Create implementation guides
+  - Write contribution guidelines
 
-- **Visualization**
-  - Add interactive network visualizations
-  - Create time series analysis plots
-  - Implement perturbation response visualizations
-  - Add statistical analysis dashboards
+### Advanced Visualization
+- **Enhanced Visualization**
+  - Implement state space plots
+  - Add interactive dashboards
+  - Create animation tools
 
-- **Development Infrastructure**
-  - Set up automated testing workflow
-  - Add code quality checks
-  - Implement version tagging
-  - Create development guidelines
-
-# New Features
-
-- **Data Integration**
-  - Add real network dataset support
-  - Implement data preprocessing pipeline
-  - Create validation datasets
-  - Add data export formats
-
-- **Analysis Tools**
-  - Improve batch analysis scripts
+### Analysis Tools
+- **Extended Analysis**
   - Add statistical analysis suite
-  - Implement comparison tools
-  - Add result aggregation utilities
+  - Create batch processing
+  - Implement report generation
+  - Create analysis pipelines
 
-# New Research Directions
+## Distribution & Community
 
-- **Free Energy Landscape Analysis**
-  - Implement landscape visualization tools
-  - Add minima characterization methods
-  - Develop escape path prediction
-  - Create intervention strategy analysis
+### Package Distribution
+- **Distribution Setup**
+  - Set up PyPI distribution
+  - Create conda package
+  - Add version management
+  - Create installation scripts
 
-- **System Adaptability**
-  - Implement selectability metrics
-  - Add environmental change detection
-  - Create adaptability optimization tools
-  - Develop institutional application frameworks
+### Community Building
+- **Community Support**
+  - Create issue templates
+  - Add contribution guidelines
+  - Write code of conduct
+  - Create support channels
+  - Add community forums
 
-- **Clinical Research Tools**
-  - Add psychiatric disorder modeling
-  - Implement intervention simulation
-  - Create treatment outcome prediction
-  - Add patient data integration capabilities
+## Research & Applications
+
+### Theoretical Extensions
+- **Advanced Theory**
+  - Extend to continuous time
+  - Add stochastic processes
+  - Implement hierarchical models
+  - Add adaptive learning rates
+  - Create hybrid systems support
+  - Implement active inference extensions
+
+### Application Development
+- **Domain Applications**
+  - Add psychiatric modeling
+  - Implement ecological systems
+  - Create social network analysis
+  - Add cellular network modeling
+  - Implement AI system analysis
+  - Create economic system models

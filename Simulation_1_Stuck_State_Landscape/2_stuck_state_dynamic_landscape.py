@@ -15,7 +15,7 @@ matplotlib.use('Agg')
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
-OUTPUT_DIR = '2_stuck_state_Dynamic_Landscape_Outputs'
+OUTPUT_DIR = 'stuck_state_dynamic_landscape_outputs'
 
 def free_energy_landscape(x, t):
     """

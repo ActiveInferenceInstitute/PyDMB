@@ -113,4 +113,27 @@ def save_simulation_results(node_values: np.ndarray,
         logger.error(traceback.format_exc())
         return False
 
+def validate_burn_in(data: np.ndarray, burn_in: int, name: str = "data") -> np.ndarray:
+    """
+    Validate and apply burn-in period to data.
+    
+    Args:
+        data: Input data array
+        burn_in: Number of timesteps to remove
+        name: Name of data for logging
+        
+    Returns:
+        Data with burn-in period removed
+    """
+    logger.debug(f"{name} shape before burn-in removal: {data.shape}")
+    
+    if burn_in >= len(data):
+        raise ValueError(f"Burn-in period ({burn_in}) longer than data length ({len(data)})")
+        
+    data_after = data[burn_in:]
+    logger.debug(f"{name} shape after burn-in removal: {data.shape}")
+    logger.info(f"Removed {burn_in} timesteps as burn-in period")
+    
+    return data_after
+
 # Remove other functions that are not needed for the simulation part

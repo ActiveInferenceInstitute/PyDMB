@@ -5,7 +5,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from Stuck_State_Config_Methods import *
 
-OUTPUT_DIR = '1_stuck_state_outputs'
+OUTPUT_DIR = 'stuck_state_outputs'
 
 def free_energy_landscape(x):
     """Define a continuous free energy landscape with two local minima of different depths."""

@@ -1,86 +1,57 @@
-from .network_methods import (
-    generate_and_analyze_graph,
-    process_p_value,
-    save_simulation_results
-)
+"""PyDMB Methods Package."""
 
 from .mi_methods import (
-    calculate_mi_relationships,
-    plot_mi_relationships,
-    plot_mi_relationships_heatmap,
-    plot_markov_blanket_sizes,
-    plot_markov_blanket_network,
-    plot_mi_time_series,
-    calculate_mutual_information,
-    plot_perturbation_analysis,
-    analyze_perturbation_effects,
     calculate_mi_timeseries,
+    generate_mi_visualizations,
     plot_faceted_mi_timeseries,
-    plot_dyad_traces,
-    create_static_network_visualization,
-    create_network_animation_gif,
-    generate_faceted_mi_timeseries,
-    calculate_conditional_mutual_information,
-    plot_mi_histogram,
-    estimate_mutual_information,
-    get_node_states
+    plot_mi_network,
+    calculate_mi_relationships,
+    calculate_node_mi_stats,
+    get_pair_index,
+    calculate_binned_mi,
+    calculate_gaussian_mi,
+    analyze_mi_dynamics
 )
 
-from .markov_blanket_methods import (
-    MarkovBlanket,
-    analyze_markov_blanket,
-    analyze_blanket_information,
-    validate_markov_blanket
+from .analysis_utils import (
+    AnalysisResult,
+    load_and_validate_data,
+    create_analysis_directories,
+    save_analysis_results,
+    extract_simulation_params
 )
 
-from .math_methods import (
-    calculate_mi,
-    compute_entropy,
-    calculate_mi_matrix,
-    node_pair_mi
-)
+from .utilities import extract_params
 
-from .config import PerturbationConfig
+from .perturbation_methods import (
+    plot_perturbation_analysis,
+    analyze_perturbation_effects
+)
 
 __all__ = [
-    # Network methods
-    'generate_and_analyze_graph',
-    'process_p_value',
-    'save_simulation_results',
-    
-    # MI methods
-    'calculate_mi_relationships',
-    'plot_mi_relationships',
-    'plot_mi_relationships_heatmap',
-    'plot_markov_blanket_sizes',
-    'plot_markov_blanket_network',
-    'plot_mi_time_series',
-    'calculate_mutual_information',
-    'plot_perturbation_analysis',
-    'analyze_perturbation_effects',
+    # MI Methods
     'calculate_mi_timeseries',
+    'generate_mi_visualizations',
     'plot_faceted_mi_timeseries',
-    'plot_dyad_traces',
-    'create_static_network_visualization',
-    'create_network_animation_gif',
-    'generate_faceted_mi_timeseries',
-    'calculate_conditional_mutual_information',
-    'plot_mi_histogram',
-    'estimate_mutual_information',
-    'get_node_states',
+    'plot_mi_network',
+    'calculate_mi_relationships',
+    'calculate_node_mi_stats',
+    'get_pair_index',
+    'calculate_binned_mi',
+    'calculate_gaussian_mi',
+    'analyze_mi_dynamics',
     
-    # Markov blanket methods
-    'MarkovBlanket',
-    'analyze_markov_blanket',
-    'analyze_blanket_information',
-    'validate_markov_blanket',
+    # Analysis Utils
+    'AnalysisResult',
+    'load_and_validate_data',
+    'create_analysis_directories',
+    'save_analysis_results',
+    'extract_simulation_params',
     
-    # Math methods
-    'calculate_mi',
-    'compute_entropy',
-    'calculate_mi_matrix',
-    'node_pair_mi',
+    # Utilities
+    'extract_params',
     
-    # Config
-    'PerturbationConfig'
+    # Perturbation Methods
+    'plot_perturbation_analysis',
+    'analyze_perturbation_effects'
 ]

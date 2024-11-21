@@ -1,29 +1,38 @@
-# (Dys)functional Markov Blankets Implementation Plan
+# PyDMB Implementation Plan
 
-# Phase 1: Core Implementation
+## Completed
+✓ Core Framework
+- Basic network simulation
+- Multi-threaded execution
+- Burn-in analysis
+- Error handling
+- Logging system
 
-## Core Framework Implementation
+✓ Analysis Pipeline
+- Network dynamics
+- Information flow
+- Markov blankets
+- Dysfunction analysis
+- Perturbation studies
 
-### Free Energy & Information Theory - Priority
-- **Information Flow Analysis**
-  - ✓ ~~Basic perturbation analysis implemented~~
-  - Implement KSG mutual information estimator
-  - Implement conditional mutual information
-  - Add Jensen-Shannon divergence metrics
-  - Implement basic free energy approximations
+✓ Basic Visualization
+- Network structure
+- Time series
+- Burn-in effects
+- Selectability patterns
 
-### Initial Selectability Framework
-- **Core Selectability Metrics**
-  - Implement basic selectability calculation (S(t))
-  - Add adaptive gain matrix computation
-  - Create basic selectability visualization tools
+## Current Sprint
+🔄 Advanced Analysis
+- [ ] Improved MI estimators
+- [ ] Extended recovery metrics
+- [ ] Hierarchical MB detection
+- [ ] Advanced visualization tools
 
-### Essential System Analysis
-- **Core MB Functionality**
-  - ✓ ~~Basic Markov blanket identification~~
-  - Implement dynamic MB tracking
-  - Add conditional independence testing
-  - Create basic MB visualization suite
+## Next Up
+- [ ] Performance optimization
+- [ ] Extended testing suite
+- [ ] Documentation updates
+- [ ] User interface improvements
 
 ### Basic Dysfunction Analysis
 - **Core Dysfunction Metrics**

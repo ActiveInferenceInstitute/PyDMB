@@ -6,6 +6,7 @@ import seaborn as sns
 import logging
 from pathlib import Path
 import networkx as nx
+import traceback
 
 logger = logging.getLogger(__name__)
 
@@ -202,37 +203,88 @@ def plot_faceted_mi_timeseries(all_mi_scores: Dict, output_path: Path) -> None:
                         for method_k, method_v in subv.items():
                             logger.error(f"    Method {method_k}: {type(method_v)}")
 
-def generate_mi_visualizations(mi_scores: Dict[str, np.ndarray], 
+def generate_mi_visualizations(mi_scores: Dict, 
                              output_dir: Path,
                              title_prefix: str = "") -> None:
     """Generate comprehensive MI visualizations."""
     try:
         output_dir.mkdir(parents=True, exist_ok=True)
         
-        for estimator, scores in mi_scores.items():
-            # Create estimator-specific directory
+        # Create subdirectories for each estimator
+        for estimator in ['kraskov', 'gaussian', 'binned']:
             est_dir = output_dir / estimator
             est_dir.mkdir(exist_ok=True)
             
+            # Collect all scores for this estimator
+            all_scores = []
+            for pair_key, pair_scores in mi_scores.items():
+                if estimator in pair_scores:
+                    score = pair_scores[estimator]
+                    if isinstance(score, (list, np.ndarray)):
+                        all_scores.append(np.array(score).flatten())
+                    elif isinstance(score, (int, float)):
+                        all_scores.append(np.array([score]))
+                        
+            if not all_scores:
+                logger.warning(f"No scores found for {estimator} estimator")
+                continue
+                
+            # Ensure all arrays have the same length by padding with zeros
+            max_len = max(len(s) for s in all_scores)
+            padded_scores = []
+            for score in all_scores:
+                if len(score) < max_len:
+                    padded = np.zeros(max_len)
+                    padded[:len(score)] = score
+                    padded_scores.append(padded)
+                else:
+                    padded_scores.append(score)
+                    
+            # Convert to array for easier manipulation
+            score_array = np.array(padded_scores)
+            
             # 1. Time Series Plot
-            plot_mi_timeseries(scores, est_dir / "timeseries.png", 
-                             f"{title_prefix}MI ({estimator})")
+            plt.figure(figsize=(12, 6))
+            mean_scores = np.mean(score_array, axis=0)
+            std_scores = np.std(score_array, axis=0)
+            
+            plt.plot(mean_scores, label='Mean MI', color='blue', linewidth=2)
+            plt.fill_between(range(len(mean_scores)),
+                           mean_scores - std_scores,
+                           mean_scores + std_scores,
+                           alpha=0.2, color='blue')
+                           
+            plt.title(f"{title_prefix}MI Time Series ({estimator})")
+            plt.xlabel('Time Step')
+            plt.ylabel('Mutual Information')
+            plt.grid(True, alpha=0.3)
+            plt.legend()
+            plt.savefig(est_dir / "timeseries.png", dpi=300, bbox_inches='tight')
+            plt.close()
             
             # 2. MI Heatmap
-            plot_mi_heatmap(scores, est_dir / "heatmap.png",
-                          f"{title_prefix}MI Heatmap ({estimator})")
+            plt.figure(figsize=(10, 8))
+            sns.heatmap(score_array, cmap='viridis',
+                       xticklabels=20, yticklabels=20)
+            plt.title(f"{title_prefix}MI Heatmap ({estimator})")
+            plt.xlabel('Time Step')
+            plt.ylabel('Node Pair')
+            plt.savefig(est_dir / "heatmap.png", dpi=300, bbox_inches='tight')
+            plt.close()
             
-            # 3. Temporal Evolution
+            # 3. Evolution Plot
             plt.figure(figsize=(10, 6))
-            plt.plot(np.mean(scores, axis=1), label='Mean MI')
-            plt.fill_between(range(len(scores)), 
-                           np.mean(scores, axis=1) - np.std(scores, axis=1),
-                           np.mean(scores, axis=1) + np.std(scores, axis=1),
-                           alpha=0.3)
+            plt.plot(mean_scores, label='Mean MI', color='blue', linewidth=2)
+            plt.fill_between(range(len(mean_scores)),
+                           mean_scores - std_scores,
+                           mean_scores + std_scores,
+                           alpha=0.2, color='blue',
+                           label='±1 std')
             plt.title(f'{title_prefix}MI Evolution ({estimator})')
             plt.xlabel('Time Step')
             plt.ylabel('Mean MI')
             plt.grid(True, alpha=0.3)
+            plt.legend()
             plt.savefig(est_dir / "evolution.png", dpi=300, bbox_inches='tight')
             plt.close()
             
@@ -240,6 +292,7 @@ def generate_mi_visualizations(mi_scores: Dict[str, np.ndarray],
         
     except Exception as e:
         logger.error(f"Error generating MI visualizations: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
 
 def get_pair_index(i: int, j: int, n_nodes: int) -> int:
     """Get the index for a node pair in the MI scores array."""

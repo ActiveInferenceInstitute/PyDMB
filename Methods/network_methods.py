@@ -1,138 +1,102 @@
 import numpy as np
 import networkx as nx
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Tuple, Dict
 import logging
 import json
 import traceback
 
 logger = logging.getLogger(__name__)
 
-def generate_and_analyze_graph(n: int, p: float, time_steps: int, seed: int) -> Tuple[np.ndarray, np.ndarray]:
+def process_p_value(p: float, n: int, seed: int = None) -> np.ndarray:
+    """Generate adjacency matrix for given connection probability."""
+    try:
+        # Set random seed if provided
+        if seed is not None:
+            np.random.seed(seed)
+            
+        # Generate random graph
+        G = nx.erdos_renyi_graph(n=n, p=p, seed=seed)
+        
+        # Convert to adjacency matrix
+        adj_matrix = nx.to_numpy_array(G)
+        
+        # Ensure matrix is symmetric
+        adj_matrix = np.maximum(adj_matrix, adj_matrix.T)
+        
+        # Set diagonal to 1 (self-connections)
+        np.fill_diagonal(adj_matrix, 1)
+        
+        return adj_matrix
+        
+    except Exception as e:
+        logger.error(f"Error in process_p_value: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        raise
+
+def generate_and_analyze_graph(n: int, p: float, time_steps: int, seed: int = None) -> Tuple[np.ndarray, np.ndarray]:
     """Generate and analyze a graph with given parameters."""
     try:
         logger.info(f"[p={p:.2f}, n={n}] Generating graph")
-        np.random.seed(seed)
-        G = nx.erdos_renyi_graph(n=n, p=p, seed=seed)
+        
+        # Generate adjacency matrix
+        graph_matrix = process_p_value(p, n, seed)
+        
+        # Create networkx graph
+        G = nx.from_numpy_array(graph_matrix)
         
         # Initialize node values
-        for node in G.nodes():
-            G.nodes[node]['value'] = np.random.uniform(0, 1)
+        node_values = np.random.uniform(0, 1, (time_steps, n))
         
-        node_values_over_time = []
-
-        for step in range(time_steps):
+        # Run dynamics
+        for step in range(1, time_steps):
             if step % 10 == 0:
                 logger.info(f"[p={p:.2f}, n={n}] Processing time step {step}/{time_steps}")
-            new_values = {}
-            for node in G.nodes():
-                neighbors = list(G.neighbors(node))
-                new_value = np.mean([G.nodes[neigh]['value'] for neigh in neighbors]) if neighbors else G.nodes[node]['value']
-                new_value += np.random.normal(0, 0.1)
-                new_values[node] = np.clip(new_value, 0, 1)
+                
+            # Update each node based on neighbors
+            new_values = np.zeros(n)
+            for node in range(n):
+                neighbors = np.where(graph_matrix[node] > 0)[0]
+                if len(neighbors) > 0:
+                    neighbor_influence = np.mean(node_values[step-1, neighbors])
+                    new_values[node] = 0.8 * node_values[step-1, node] + 0.2 * neighbor_influence
+                    new_values[node] += np.random.normal(0, 0.01)
+                    new_values[node] = np.clip(new_values[node], 0, 1)
+                else:
+                    new_values[node] = node_values[step-1, node]
+                    
+            node_values[step] = new_values
             
-            for node, value in new_values.items():
-                G.nodes[node]['value'] = value
-            
-            node_values_over_time.append([G.nodes[node]['value'] for node in G.nodes()])
-        
-        return nx.to_numpy_array(G), np.array(node_values_over_time)
+        return graph_matrix, node_values
         
     except Exception as e:
         logger.error(f"Error in generate_and_analyze_graph: {str(e)}")
-        logger.error(traceback.format_exc())
+        logger.error(f"Traceback: {traceback.format_exc()}")
         raise
 
-def process_p_value(connect_frac: float, node_counts: List[int], time_steps: int, seed: int) -> Tuple[float, List, List[np.ndarray], List[np.ndarray]]:
-    """Process a single connectivity fraction."""
-    logger.info(f"Starting process_p_value for connect_frac={connect_frac}")
-    results, graphs, node_values = [], [], []
-    
-    for n in node_counts:
-        logger.info(f"[p={connect_frac:.2f}, n={n}] Generating and analyzing graph")
-        graph_matrix, node_values_over_time = generate_and_analyze_graph(n, connect_frac, time_steps, seed)
-        results.append(None)  # Placeholder for MI scores
-        graphs.append(graph_matrix)
-        node_values.append(node_values_over_time)
-        logger.info(f"[p={connect_frac:.2f}, n={n}] Completed analysis")
-    
-    logger.info(f"Completed process_p_value for connect_frac={connect_frac}")
-    return connect_frac, results, graphs, node_values
-
-def save_simulation_results(node_values: np.ndarray, 
-                          graph_matrix: np.ndarray, 
-                          p: float, 
-                          n: int, 
-                          output_dir: Path) -> bool:
-    """
-    Save simulation results to a JSON file.
-    
-    Args:
-        node_values (np.ndarray): Array of node values over time
-        graph_matrix (np.ndarray): Adjacency matrix of the graph
-        p (float): Connection probability
-        n (int): Number of nodes
-        output_dir (Path): Output directory path
-        
-    Returns:
-        bool: True if save successful, False otherwise
-    """
+def save_simulation_results(output_path: Path,
+                          graph_matrix: np.ndarray,
+                          node_values: np.ndarray,
+                          params: Dict) -> None:
+    """Save simulation results to file."""
     try:
-        # Validate inputs
-        if not isinstance(graph_matrix, np.ndarray):
-            logger.error(f"Graph matrix is not a NumPy array for p={p:.2f}, n={n}")
-            return False
-            
-        if not isinstance(node_values, np.ndarray):
-            logger.error(f"Node values is not a NumPy array for p={p:.2f}, n={n}")
-            return False
-            
         # Create output directory if it doesn't exist
-        output_dir.mkdir(parents=True, exist_ok=True)
-
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        
+        # Prepare results dictionary
         results = {
-            "connectivity_fraction": float(p),
-            "node_count": int(n),
-            "time_steps": len(node_values),
-            "node_values": node_values.tolist(),
-            "graph_matrix": graph_matrix.tolist()
+            'graph_matrix': graph_matrix.tolist(),
+            'node_values': node_values.tolist(),
+            'params': params
         }
         
-        filename = f"simulation_results_p{p:.2f}_n{n}.json"
-        filepath = output_dir / filename
-        
-        with open(filepath, 'w') as f:
-            json.dump(results, f, indent=2)
-        
-        logger.info(f"[p={p:.2f}, n={n}] Simulation results saved to {filepath}")
-        return True
+        # Save to file
+        with open(output_path, 'w') as f:
+            json.dump(results, f)
+            
+        logger.info(f"Simulation results saved to {output_path}")
         
     except Exception as e:
         logger.error(f"Error saving simulation results: {str(e)}")
-        logger.error(traceback.format_exc())
-        return False
-
-def validate_burn_in(data: np.ndarray, burn_in: int, name: str = "data") -> np.ndarray:
-    """
-    Validate and apply burn-in period to data.
-    
-    Args:
-        data: Input data array
-        burn_in: Number of timesteps to remove
-        name: Name of data for logging
-        
-    Returns:
-        Data with burn-in period removed
-    """
-    logger.debug(f"{name} shape before burn-in removal: {data.shape}")
-    
-    if burn_in >= len(data):
-        raise ValueError(f"Burn-in period ({burn_in}) longer than data length ({len(data)})")
-        
-    data_after = data[burn_in:]
-    logger.debug(f"{name} shape after burn-in removal: {data.shape}")
-    logger.info(f"Removed {burn_in} timesteps as burn-in period")
-    
-    return data_after
-
-# Remove other functions that are not needed for the simulation part
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        raise

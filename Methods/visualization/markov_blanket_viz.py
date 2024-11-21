@@ -589,6 +589,9 @@ def plot_blanket_information_flow(node_values: np.ndarray,
                                 output_dir: Path) -> None:
     """Plot comprehensive information flow analysis for a blanket."""
     try:
+        # Ensure output directory exists
+        output_dir.mkdir(parents=True, exist_ok=True)
+        
         # Create figure with multiple subplots
         fig = plt.figure(figsize=(20, 15))
         gs = gridspec.GridSpec(3, 2)
@@ -599,51 +602,112 @@ def plot_blanket_information_flow(node_values: np.ndarray,
         external_flow = calculate_external_flow(node_values[:, [node]], 
                                              node_values[:, blanket])
         
-        times = range(len(internal_flow))
-        ax1.plot(times, internal_flow, label='Internal Flow', color='blue')
-        ax1.plot(times, external_flow, label='External Flow', color='red')
-        ax1.set_title('Information Flow Comparison')
-        ax1.set_xlabel('Time')
-        ax1.set_ylabel('Information Flow')
-        ax1.legend()
-        ax1.grid(True, alpha=0.3)
+        if len(internal_flow) > 0 and len(external_flow) > 0:
+            times = range(len(internal_flow))
+            ax1.plot(times, internal_flow, label='Internal Flow', color='blue')
+            ax1.plot(times, external_flow, label='External Flow', color='red')
+            ax1.set_title('Information Flow Comparison')
+            ax1.set_xlabel('Time')
+            ax1.set_ylabel('Information Flow')
+            ax1.legend()
+            ax1.grid(True, alpha=0.3)
 
         # 2. Blanket Synchronization Matrix
         ax2 = fig.add_subplot(gs[0, 1])
-        sync_matrix = np.corrcoef(node_values[:, blanket].T)
-        sns.heatmap(sync_matrix, ax=ax2, cmap='coolwarm', center=0,
-                   vmin=-1, vmax=1)
-        ax2.set_title('Blanket Synchronization Matrix')
+        if len(blanket) > 1:  # Only create heatmap if we have multiple nodes
+            sync_matrix = np.corrcoef(node_values[:, blanket].T)
+            sns.heatmap(sync_matrix, ax=ax2, cmap='coolwarm', center=0,
+                       vmin=-1, vmax=1)
+            ax2.set_title('Blanket Synchronization Matrix')
 
         # 3. Node-Blanket Relationship
         ax3 = fig.add_subplot(gs[1, :])
         node_data = node_values[:, node]
-        blanket_mean = np.mean(node_values[:, blanket], axis=1)
-        blanket_std = np.std(node_values[:, blanket], axis=1)
-        
-        ax3.plot(node_data, label='Node', color='red', linewidth=2)
-        ax3.plot(blanket_mean, label='Blanket Mean', color='blue', linewidth=2)
-        ax3.fill_between(range(len(blanket_mean)),
-                        blanket_mean - blanket_std,
-                        blanket_mean + blanket_std,
-                        color='blue', alpha=0.2)
-        ax3.set_title('Node-Blanket Dynamics')
-        ax3.set_xlabel('Time')
-        ax3.set_ylabel('State')
-        ax3.legend()
-        ax3.grid(True, alpha=0.3)
+        if len(blanket) > 0:
+            blanket_mean = np.mean(node_values[:, blanket], axis=1)
+            blanket_std = np.std(node_values[:, blanket], axis=1)
+            
+            ax3.plot(node_data, label='Node', color='red', linewidth=2)
+            ax3.plot(blanket_mean, label='Blanket Mean', color='blue', linewidth=2)
+            ax3.fill_between(range(len(blanket_mean)),
+                            blanket_mean - blanket_std,
+                            blanket_mean + blanket_std,
+                            color='blue', alpha=0.2)
+            ax3.set_title('Node-Blanket Dynamics')
+            ax3.set_xlabel('Time')
+            ax3.set_ylabel('State')
+            ax3.legend()
+            ax3.grid(True, alpha=0.3)
 
         # 4. Information Flow Network
         ax4 = fig.add_subplot(gs[2, :])
-        plot_information_flow_network(node_values, node, blanket, ax4)
+        if len(blanket) > 0:
+            # Create network
+            G = nx.Graph()
+            G.add_node(node, node_type='target')
+            for b in blanket:
+                G.add_node(b, node_type='blanket')
+                G.add_edge(node, b)
+
+            # Calculate edge weights based on MI
+            edge_weights = []
+            for b in blanket:
+                pair_data = np.column_stack([node_values[:, node], 
+                                           node_values[:, b]])
+                mi = calculate_mi_timeseries(pair_data)
+                if isinstance(mi, np.ndarray):
+                    weight = float(np.mean(mi))
+                else:
+                    weight = float(mi)
+                edge_weights.append(weight)
+
+            # Normalize weights for visualization
+            max_weight = max(edge_weights) if edge_weights else 1.0
+            edge_weights = [w/max_weight for w in edge_weights]
+
+            # Calculate layout
+            pos = nx.spring_layout(G, k=2.0, iterations=50)
+            
+            # Draw edges with weights
+            nx.draw_networkx_edges(G, pos, ax=ax4,
+                                 width=[w*3 for w in edge_weights], 
+                                 alpha=0.6,
+                                 edge_color='gray')
+            
+            # Draw nodes with different colors and sizes
+            node_colors = ['red' if n == node else 'lightblue' for n in G.nodes()]
+            node_sizes = [1000 if n == node else 700 for n in G.nodes()]
+            
+            nx.draw_networkx_nodes(G, pos, ax=ax4,
+                                 node_color=node_colors,
+                                 node_size=node_sizes)
+            
+            # Add labels with better formatting
+            labels = {n: f'Node {n}' for n in G.nodes()}
+            nx.draw_networkx_labels(G, pos, ax=ax4,
+                                  labels=labels,
+                                  font_size=10,
+                                  font_weight='bold')
+            
+            # Add edge weight labels
+            edge_labels = {(node, b): f'{w:.2f}' 
+                          for b, w in zip(blanket, edge_weights)}
+            nx.draw_networkx_edge_labels(G, pos,
+                                       edge_labels=edge_labels,
+                                       font_size=8)
+            
+            ax4.set_title('Information Flow Network')
 
         plt.tight_layout()
         plt.savefig(output_dir / f"information_flow_node_{node}.png", 
                    dpi=300, bbox_inches='tight')
         plt.close()
 
+        logger.info(f"Saved information flow visualization to {output_dir / f'information_flow_node_{node}.png'}")
+
     except Exception as e:
         logger.error(f"Error plotting blanket information flow: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
 
 def plot_global_blanket_summary(all_results: Dict,
                               node_values: np.ndarray,
@@ -804,85 +868,6 @@ def calculate_external_flow(node_values: np.ndarray,
     except Exception as e:
         logger.error(f"Error calculating external flow: {str(e)}")
         return np.array([])
-
-def plot_information_flow_network(node_values: np.ndarray,
-                                node: int,
-                                blanket: List[int],
-                                output_dir: Path) -> None:
-    """Plot network representation of information flow."""
-    try:
-        # Create network
-        G = nx.Graph()
-        G.add_node(node, node_type='target')
-        for b in blanket:
-            G.add_node(b, node_type='blanket')
-            G.add_edge(node, b)
-
-        # Calculate edge weights based on MI
-        edge_weights = []
-        for b in blanket:
-            pair_data = np.column_stack([node_values[:, node], 
-                                       node_values[:, b]])
-            mi = calculate_mi_timeseries(pair_data)
-            if isinstance(mi, np.ndarray):
-                weight = float(np.mean(mi))
-            else:
-                weight = float(mi)
-            edge_weights.append(weight)
-
-        # Normalize weights for visualization
-        max_weight = max(edge_weights) if edge_weights else 1.0
-        edge_weights = [w/max_weight for w in edge_weights]
-
-        # Create figure
-        fig = plt.figure(figsize=(12, 12))
-        ax = plt.gca()
-        
-        # Calculate layout
-        pos = nx.spring_layout(G, k=2.0, iterations=50)
-        
-        # Draw edges with weights
-        nx.draw_networkx_edges(G, pos, 
-                             width=[w*3 for w in edge_weights], 
-                             alpha=0.6,
-                             edge_color='gray')
-        
-        # Draw nodes with different colors and sizes
-        node_colors = ['red' if n == node else 'lightblue' for n in G.nodes()]
-        node_sizes = [1000 if n == node else 700 for n in G.nodes()]
-        
-        nx.draw_networkx_nodes(G, pos,
-                             node_color=node_colors,
-                             node_size=node_sizes)
-        
-        # Add labels with better formatting
-        labels = {n: f'Node {n}' for n in G.nodes()}
-        nx.draw_networkx_labels(G, pos, labels,
-                              font_size=10,
-                              font_weight='bold')
-        
-        # Add edge weight labels
-        edge_labels = {(node, b): f'{w:.2f}' 
-                      for b, w in zip(blanket, edge_weights)}
-        nx.draw_networkx_edge_labels(G, pos,
-                                   edge_labels=edge_labels,
-                                   font_size=8)
-        
-        plt.title(f'Information Flow Network (Node {node})')
-        
-        # Ensure the output directory exists
-        output_dir.mkdir(parents=True, exist_ok=True)
-        
-        # Save figure
-        plt.savefig(output_dir / f"info_flow_network_node_{node}.png", 
-                   dpi=300, bbox_inches='tight')
-        plt.close()
-        
-        logger.info(f"Saved information flow network visualization to {output_dir / f'info_flow_network_node_{node}.png'}")
-
-    except Exception as e:
-        logger.error(f"Error plotting information flow network: {str(e)}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
 
 def calculate_pairwise_information_flow(node1_values: np.ndarray,
                                       node2_values: np.ndarray,

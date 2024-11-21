@@ -7,6 +7,7 @@ import logging
 from pathlib import Path
 import networkx as nx
 import traceback
+import json
 
 logger = logging.getLogger(__name__)
 
@@ -208,91 +209,155 @@ def generate_mi_visualizations(mi_scores: Dict,
                              title_prefix: str = "") -> None:
     """Generate comprehensive MI visualizations."""
     try:
+        # Create base visualization directory
         output_dir.mkdir(parents=True, exist_ok=True)
+        logger.info(f"Creating visualizations in {output_dir}")
         
-        # Create subdirectories for each estimator
-        for estimator in ['kraskov', 'gaussian', 'binned']:
-            est_dir = output_dir / estimator
-            est_dir.mkdir(exist_ok=True)
+        # Extract MI data from the correct structure
+        mi_data = mi_scores.get('mutual_information', {})
+        if not mi_data:
+            logger.warning("No mutual information data found")
+            return
             
-            # Collect all scores for this estimator
-            all_scores = []
-            for pair_key, pair_scores in mi_scores.items():
-                if estimator in pair_scores:
-                    score = pair_scores[estimator]
-                    if isinstance(score, (list, np.ndarray)):
-                        all_scores.append(np.array(score).flatten())
-                    elif isinstance(score, (int, float)):
-                        all_scores.append(np.array([score]))
-                        
-            if not all_scores:
-                logger.warning(f"No scores found for {estimator} estimator")
+        # Get available methods from the data
+        methods_found = set()
+        for pair_scores in mi_data.values():
+            methods_found.update(pair_scores.keys())
+            
+        logger.info(f"Found MI methods: {methods_found}")
+        
+        if not methods_found:
+            logger.warning("No MI methods found in data")
+            return
+            
+        # Process each method's data
+        for method in methods_found:
+            # Collect valid scores for this method
+            valid_scores = []
+            time_series = []  # Store time series data separately
+            
+            for pair_key, pair_scores in mi_data.items():
+                if method in pair_scores:
+                    scores = pair_scores[method]
+                    if isinstance(scores, (list, np.ndarray)):
+                        valid_data = np.array([s for s in scores.flatten() 
+                                             if not np.isnan(s) and not np.isinf(s) and s > 0])
+                        if len(valid_data) > 0:
+                            valid_scores.append(valid_data)
+                            time_series.append(scores)  # Keep original time series
+                            
+            if not valid_scores:
+                logger.warning(f"No valid scores found for {method} estimator")
                 continue
                 
-            # Ensure all arrays have the same length by padding with zeros
-            max_len = max(len(s) for s in all_scores)
-            padded_scores = []
-            for score in all_scores:
-                if len(score) < max_len:
-                    padded = np.zeros(max_len)
-                    padded[:len(score)] = score
-                    padded_scores.append(padded)
-                else:
-                    padded_scores.append(score)
-                    
-            # Convert to array for easier manipulation
-            score_array = np.array(padded_scores)
+            logger.info(f"Processing {len(valid_scores)} valid score sets for {method}")
             
-            # 1. Time Series Plot
-            plt.figure(figsize=(12, 6))
-            mean_scores = np.mean(score_array, axis=0)
-            std_scores = np.std(score_array, axis=0)
-            
-            plt.plot(mean_scores, label='Mean MI', color='blue', linewidth=2)
-            plt.fill_between(range(len(mean_scores)),
-                           mean_scores - std_scores,
-                           mean_scores + std_scores,
-                           alpha=0.2, color='blue')
-                           
-            plt.title(f"{title_prefix}MI Time Series ({estimator})")
-            plt.xlabel('Time Step')
-            plt.ylabel('Mutual Information')
-            plt.grid(True, alpha=0.3)
-            plt.legend()
-            plt.savefig(est_dir / "timeseries.png", dpi=300, bbox_inches='tight')
-            plt.close()
-            
-            # 2. MI Heatmap
-            plt.figure(figsize=(10, 8))
-            sns.heatmap(score_array, cmap='viridis',
-                       xticklabels=20, yticklabels=20)
-            plt.title(f"{title_prefix}MI Heatmap ({estimator})")
-            plt.xlabel('Time Step')
-            plt.ylabel('Node Pair')
-            plt.savefig(est_dir / "heatmap.png", dpi=300, bbox_inches='tight')
-            plt.close()
-            
-            # 3. Evolution Plot
+            # 1. Distribution Plot
             plt.figure(figsize=(10, 6))
-            plt.plot(mean_scores, label='Mean MI', color='blue', linewidth=2)
-            plt.fill_between(range(len(mean_scores)),
-                           mean_scores - std_scores,
-                           mean_scores + std_scores,
-                           alpha=0.2, color='blue',
-                           label='±1 std')
-            plt.title(f'{title_prefix}MI Evolution ({estimator})')
-            plt.xlabel('Time Step')
-            plt.ylabel('Mean MI')
-            plt.grid(True, alpha=0.3)
-            plt.legend()
-            plt.savefig(est_dir / "evolution.png", dpi=300, bbox_inches='tight')
+            all_scores = np.concatenate(valid_scores)
+            sns.histplot(all_scores, bins='auto', kde=True)
+            plt.title(f'MI Distribution ({method})')
+            plt.xlabel('Mutual Information')
+            plt.ylabel('Count')
+            plt.savefig(output_dir / f"mi_distribution_{method}.png", 
+                       dpi=300, bbox_inches='tight')
             plt.close()
             
-        logger.info(f"Generated MI visualizations in {output_dir}")
+            # 2. Time Evolution Plot - Fixed
+            if time_series:
+                plt.figure(figsize=(12, 6))
+                # Ensure all time series have same length
+                min_length = min(len(ts) for ts in time_series)
+                aligned_series = [ts[:min_length] for ts in time_series]
+                
+                # Calculate statistics
+                mean_scores = np.mean(aligned_series, axis=0)
+                std_scores = np.std(aligned_series, axis=0)
+                time_points = np.arange(min_length)
+                
+                # Plot with confidence interval
+                plt.plot(time_points, mean_scores, 
+                        label=f'Mean MI ({method})', 
+                        color='blue', linewidth=2)
+                plt.fill_between(time_points,
+                               mean_scores - std_scores,
+                               mean_scores + std_scores,
+                               alpha=0.2, color='blue',
+                               label='±1 std')
+                
+                plt.title(f'MI Time Evolution ({method})')
+                plt.xlabel('Time Window')
+                plt.ylabel('Mutual Information')
+                plt.grid(True, alpha=0.3)
+                plt.legend()
+                plt.savefig(output_dir / f"mi_evolution_{method}.png", 
+                           dpi=300, bbox_inches='tight')
+                plt.close()
+                logger.info(f"Generated time evolution plot for {method}")
+            else:
+                logger.warning(f"No valid time series data for {method}")
+            
+            # 3. Summary Statistics
+            stats = {
+                'mean': float(np.mean(all_scores)),
+                'std': float(np.std(all_scores)),
+                'min': float(np.min(all_scores)),
+                'max': float(np.max(all_scores)),
+                'n_pairs': len(valid_scores),
+                'n_samples': len(all_scores)
+            }
+            
+            with open(output_dir / f"mi_stats_{method}.json", 'w') as f:
+                json.dump(stats, f, indent=2)
+                
+            logger.info(f"Generated visualizations for {method} estimator")
+            
+        # Method Correlations Plot - Fixed to only use active methods
+        if len(methods_found) > 1:
+            plt.figure(figsize=(8, 6))
+            corr_matrix = np.eye(len(methods_found))
+            methods_list = sorted(methods_found)  # Ensure consistent ordering
+            
+            for i, m1 in enumerate(methods_list):
+                for j, m2 in enumerate(methods_list):
+                    if i != j:
+                        # Calculate correlation between methods
+                        scores1 = []
+                        scores2 = []
+                        for pair_scores in mi_data.values():
+                            if m1 in pair_scores and m2 in pair_scores:
+                                s1 = np.mean(pair_scores[m1])
+                                s2 = np.mean(pair_scores[m2])
+                                if not (np.isnan(s1) or np.isnan(s2)):
+                                    scores1.append(s1)
+                                    scores2.append(s2)
+                        
+                        if scores1 and scores2:
+                            corr = np.corrcoef(scores1, scores2)[0, 1]
+                            corr_matrix[i, j] = corr
+                            corr_matrix[j, i] = corr
+            
+            sns.heatmap(corr_matrix,
+                       xticklabels=methods_list,
+                       yticklabels=methods_list,
+                       annot=True,
+                       cmap='coolwarm',
+                       vmin=-1, vmax=1,
+                       center=0)
+            plt.title('Correlation between MI Methods')
+            plt.tight_layout()
+            plt.savefig(output_dir / "method_correlations.png", 
+                       dpi=300, bbox_inches='tight')
+            plt.close()
+            logger.info("Generated method correlations plot")
+            
+        logger.info(f"Completed MI visualization generation in {output_dir}")
         
     except Exception as e:
         logger.error(f"Error generating MI visualizations: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
+        if isinstance(mi_scores, dict):
+            logger.error(f"Available keys: {list(mi_scores.keys())}")
 
 def get_pair_index(i: int, j: int, n_nodes: int) -> int:
     """Get the index for a node pair in the MI scores array."""

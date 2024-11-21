@@ -1,33 +1,22 @@
-import os
 import sys
 from pathlib import Path
 import numpy as np
-import networkx as nx
 import logging
-from concurrent.futures import ThreadPoolExecutor
-from tqdm import tqdm
 import warnings
 import json
 import matplotlib.pyplot as plt
-import seaborn as sns
 import pandas as pd
-from scipy.stats import entropy, pearsonr
-from typing import Dict, List, Tuple, Any
+from scipy.stats import pearsonr
+from typing import Dict, List, Tuple
 from dataclasses import dataclass
-import time
-import traceback
-import matplotlib.gridspec as gridspec
 
 # Add project root to path
 project_root = Path(__file__).resolve().parent.parent
 sys.path.append(str(project_root))
 
-from Methods.network_methods import process_p_value, save_simulation_results
-from Methods.mi_methods import calculate_mi_timeseries, calculate_mi_relationships
+from Methods.mi_methods import calculate_mi_timeseries
 from Methods.markov_blanket_methods import analyze_markov_blanket
 from Methods.selectability_methods import (
-    calculate_selectability,
-    calculate_selectability_dynamics,
     analyze_selectability_recovery
 )
 

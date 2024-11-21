@@ -3,6 +3,7 @@ import numpy as np
 from typing import Dict, List, Optional, Union
 import logging
 from .estimators import kraskov_estimator, binned_estimator, gaussian_estimator
+import traceback
 
 logger = logging.getLogger(__name__)
 
@@ -11,12 +12,18 @@ def calculate_mi_timeseries(data: np.ndarray,
                           method: str = 'kraskov') -> Union[float, np.ndarray]:
     """Calculate MI over time series with adaptive window size."""
     try:
+        # Validate method
+        valid_methods = {'kraskov', 'gaussian'}  # Remove 'binned'
+        if method not in valid_methods:
+            logger.debug(f"Invalid method '{method}', defaulting to 'kraskov'")
+            method = 'kraskov'
+            
         if not isinstance(data, np.ndarray):
             raise ValueError("Input must be numpy array")
             
         n_timesteps = len(data)
         if n_timesteps < 2:
-            logger.error("Not enough timesteps for MI calculation")
+            logger.debug("Not enough timesteps for MI calculation")
             return 0.0
             
         # Validate data shape
@@ -39,8 +46,7 @@ def calculate_mi_timeseries(data: np.ndarray,
         # Determine minimum required samples based on method
         min_samples = {
             'kraskov': 50,  # KSG needs more samples for reliable estimation
-            'gaussian': 10,
-            'binned': 20
+            'gaussian': 10
         }
         
         # Automatically determine window size if not provided
@@ -77,10 +83,6 @@ def calculate_mi_timeseries(data: np.ndarray,
                     mi_value = float(kraskov_estimator(window_x, window_y))
                 elif method == 'gaussian':
                     mi_value = float(gaussian_estimator(window_x, window_y))
-                elif method == 'binned':
-                    mi_value = float(binned_estimator(window_x, window_y))
-                else:
-                    raise ValueError(f"Unknown MI estimation method: {method}")
                 
                 if mi_value > 0 and not np.isnan(mi_value) and not np.isinf(mi_value):
                     mi_scores.append(mi_value)
@@ -113,14 +115,15 @@ def calculate_mi_relationships(node_values: np.ndarray,
         n_timesteps = len(node_values)
         relationships = {}
         
+        # Define valid methods - remove 'binned'
+        methods = ['gaussian', 'kraskov']
+        logger.info(f"Calculating MI relationships using methods: {methods}")
+        
         for i in range(n_nodes):
             for j in range(i+1, n_nodes):
                 key = f"{i}-{j}"
-                mi_scores = {
-                    'kraskov': np.zeros(n_timesteps, dtype=np.float64),
-                    'binned': np.zeros(n_timesteps, dtype=np.float64),
-                    'gaussian': np.zeros(n_timesteps, dtype=np.float64)
-                }
+                mi_scores = {method: np.zeros(n_timesteps, dtype=np.float64) 
+                           for method in methods}
                 
                 for t in range(window_size, n_timesteps):
                     window_i = node_values[t-window_size:t, i]
@@ -130,7 +133,7 @@ def calculate_mi_relationships(node_values: np.ndarray,
                     
                     try:
                         # Calculate MI using each method
-                        for method in mi_scores.keys():
+                        for method in methods:
                             mi_value = calculate_mi_timeseries(pair_data, method=method)
                             if isinstance(mi_value, np.ndarray):
                                 mi_scores[method][t] = float(np.mean(mi_value))
@@ -138,16 +141,29 @@ def calculate_mi_relationships(node_values: np.ndarray,
                                 mi_scores[method][t] = float(mi_value)
                                 
                     except Exception as e:
-                        logger.error(f"Error calculating MI for pair {key} at time {t}: {str(e)}")
+                        logger.debug(f"Error calculating MI for pair {key} at time {t}: {str(e)}")
                         continue
+                        
+                # Filter out zero values and calculate statistics
+                for method in methods:
+                    valid_scores = mi_scores[method][mi_scores[method] > 0]
+                    if len(valid_scores) > 0:
+                        logger.debug(f"Method {method}, pair {key}: "
+                                   f"mean={np.mean(valid_scores):.3f}, "
+                                   f"std={np.std(valid_scores):.3f}, "
+                                   f"n_valid={len(valid_scores)}")
+                    else:
+                        logger.debug(f"No valid scores for method {method}, pair {key}")
                         
                 relationships[key] = mi_scores
                 
+        logger.info(f"Calculated MI relationships for {len(relationships)} node pairs")
         return relationships
         
     except Exception as e:
         logger.error(f"Error calculating MI relationships: {str(e)}")
-        return {} 
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        return {}
 
 def analyze_mi_dynamics(mi_scores: Dict[str, np.ndarray]) -> Dict:
     """

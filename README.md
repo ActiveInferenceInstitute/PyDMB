@@ -1,76 +1,128 @@
 # PyDMB: Python Dynamic Markov Blankets
 
-A Python framework for analyzing dynamic Markov blankets in complex networks, with a focus on information theory, dysfunction analysis, and perturbation recovery.
+A Python framework for analyzing dynamic Markov blankets in complex networks, with comprehensive analysis of information flow, dysfunction patterns, and selectability characteristics.
 
 ## Overview
 
-PyDMB provides tools for:
+PyDMB provides sophisticated tools for:
 - Network dynamics simulation and visualization
 - Information-theoretic analysis of node relationships
 - Markov blanket identification and analysis
-- Network dysfunction detection
-- Selectability analysis
-- Perturbation and recovery analysis
+- Comprehensive dysfunction detection and analysis
+- Multi-scale selectability analysis
+- Perturbation and recovery dynamics
 
-## Structure
+## Core Features
 
-The project is organized into two main components:
-1. Core Methods (`Methods/`)
-2. Simulation Scripts (`Simulation_2_Network_Dynamics/`)
+### 1. Network Dynamics
+- Configurable network generation
+- Dynamic state evolution simulation
+- Interactive visualizations and animations
+- Comprehensive network metrics
 
-### Simulation Scripts
+### 2. Information Analysis
+- Multiple MI estimation methods (Kraskov, Gaussian)
+- Temporal information flow analysis
+- Transfer entropy calculations
+- Information closure metrics
 
-The simulation pipeline consists of six sequential analysis scripts:
+### 3. Markov Blanket Analysis
+- Automated blanket identification
+- Structural and dynamic analysis
+- Information flow within blankets
+- Hierarchical organization metrics
 
-1. `1_Network_Dynamics_Run.py`
-   - Generates network structure and simulates dynamics
-   - Creates network visualization and animations
-   - Outputs structural metrics and dynamic GIFs
-   - Provides baseline network analysis
+### 4. Dysfunction Analysis
+- Network-level dysfunction patterns
+- Blanket-specific dysfunction metrics
+- Temporal evolution of dysfunction
+- Multi-scale structural analysis
+- Information-theoretic dysfunction measures
+- Node-blanket relationship dysfunction
 
-2. `2_Network_Information_Analysis.py`
-   - Calculates mutual information between nodes
-   - Analyzes network-level information flow
-   - Uses multiple MI estimators (Kraskov, Gaussian, Binned)
-   - Generates information-theoretic visualizations
+### 5. Selectability Analysis
+- Internal selectability metrics
+- Node-blanket coupling analysis
+- Temporal selectivity patterns
+- Hierarchical organization
+- Information closure calculations
+- Causal decoupling measures
 
-3. `3_Markov_Blanket_Analysis.py`
-   - Identifies Markov blankets for each node
-   - Analyzes blanket structure and dynamics
-   - Calculates information flow within blankets
-   - Visualizes blanket relationships
+### 6. Perturbation Recovery
+- Network resilience testing
+- Recovery dynamics analysis
+- Perturbation impact assessment
+- Stability metrics
 
-4. `4_Dysfunction_Analysis.py`
-   - Detects node and network dysfunction
-   - Analyzes temporal stability
-   - Measures structural integrity
-   - Identifies dysfunction patterns
+## Project Structure
 
-5. `5_Selectability_Analysis.py`
-   - Evaluates node selectability
-   - Analyzes blanket autonomy
-   - Measures hierarchical organization
-   - Quantifies selective openness
-
-6. `6_Perturbation_Recovery.py`
-   - Tests network resilience
-   - Measures recovery dynamics
-   - Analyzes perturbation effects
-   - Evaluates system stability
-
-### Running the Analysis
-
-Use `Run_All.py` to execute the complete analysis pipeline:
-
-```bash
-python Run_All.py
+```
+PyDMB/
+├── Methods/
+│   ├── analysis/
+│   │   ├── core.py
+│   │   └── markov_blanket.py
+│   ├── information_theory/
+│   │   ├── analysis.py
+│   │   ├── estimators.py
+│   │   ├── time_series.py
+│   │   └── visualization.py
+│   ├── visualization/
+│   │   ├── network_viz.py
+│   │   └── markov_blanket_viz.py
+│   ├── dysfunction_methods.py
+│   ├── selectability_methods.py
+│   └── utilities.py
+└── Simulation_2_Network_Dynamics/
+    ├── 1_Network_Dynamics_Run.py
+    ├── 2_Network_Information_Analysis.py
+    ├── 3_Markov_Blanket_Analysis.py
+    ├── 4_Dysfunction_Analysis.py
+    ├── 5_Selectability_Analysis.py
+    └── 6_Perturbation_Recovery.py
 ```
 
-This will:
-1. Run all scripts in the correct order
-2. Handle dependencies between analyses
-3. Generate comprehensive output
-4. Provide progress tracking
+## Analysis Pipeline
+
+1. **Network Dynamics** (`1_Network_Dynamics_Run.py`)
+   - Network generation and simulation
+   - Dynamic state evolution
+   - Basic network metrics
+   - Visualization generation
+
+2. **Information Analysis** (`2_Network_Information_Analysis.py`)
+   - MI calculation using multiple estimators
+   - Temporal information flow analysis
+   - Network-wide information patterns
+   - Method comparison and validation
+
+3. **Markov Blanket Analysis** (`3_Markov_Blanket_Analysis.py`)
+   - Blanket identification
+   - Structure and dynamics analysis
+   - Information flow patterns
+   - Blanket relationship mapping
+
+4. **Dysfunction Analysis** (`4_Dysfunction_Analysis.py`)
+   - Network-level dysfunction metrics
+   - Blanket-specific dysfunction patterns
+   - Temporal dysfunction evolution
+   - Information-theoretic dysfunction measures
+   - Node-blanket relationship analysis
+   - Structural dysfunction assessment
+
+5. **Selectability Analysis** (`5_Selectability_Analysis.py`)
+   - Internal selectability metrics
+   - Node-blanket coupling analysis
+   - Temporal selectivity patterns
+   - Hierarchical organization
+   - Information closure
+   - Causal decoupling
+
+6. **Perturbation Recovery** (`6_Perturbation_Recovery.py`)
+   - Network perturbation testing
+   - Recovery dynamics analysis
+   - Stability assessment
+   - Resilience metrics
 
 ## Installation
 
@@ -80,15 +132,18 @@ cd PyDMB
 pip install -r requirements.txt
 ```
 
-## Dependencies
+## Usage
 
-- NumPy
-- NetworkX
-- Matplotlib
-- SciPy
-- Pandas
-- Seaborn
-- tqdm
+Run the complete analysis pipeline:
+```bash
+python Simulation_2_Network_Dynamics/Run_All.py
+```
+
+Or run individual analyses:
+```bash
+python Simulation_2_Network_Dynamics/4_Dysfunction_Analysis.py
+python Simulation_2_Network_Dynamics/5_Selectability_Analysis.py
+```
 
 ## Output Structure
 
@@ -102,9 +157,27 @@ Simulation_2_Network_Dynamics/
         ├── information_analysis/
         ├── markov_blankets/
         ├── dysfunction_analysis/
+        │   ├── network/
+        │   ├── blankets/
+        │   ├── temporal/
+        │   └── structural/
         ├── selectability_analysis/
+        │   ├── internal/
+        │   ├── relationships/
+        │   ├── temporal/
+        │   └── hierarchical/
         └── perturbation_recovery/
 ```
+
+## Dependencies
+
+- NumPy
+- NetworkX
+- Matplotlib
+- SciPy
+- Pandas
+- Seaborn
+- tqdm
 
 ## Contributing
 
@@ -115,8 +188,6 @@ Contributions are welcome! Please read our contributing guidelines and submit pu
 This project is licensed under the MIT License - see the LICENSE file for details.
 
 ## Citation
-
-If you use this code in your research, please cite:
 
 ```bibtex
 @software{PyDMB2024,

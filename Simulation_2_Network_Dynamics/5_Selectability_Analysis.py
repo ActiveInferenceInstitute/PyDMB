@@ -10,6 +10,7 @@ import traceback
 import networkx as nx
 import matplotlib.pyplot as plt
 import seaborn as sns
+from typing import Dict, List, Optional, Tuple
 
 # Add project root to path
 project_root = Path(__file__).resolve().parent.parent
@@ -17,14 +18,17 @@ sys.path.append(str(project_root))
 
 from Methods.selectability_methods import (
     calculate_selectability_dynamics,
-    analyze_selectability_patterns,
-    calculate_selectability_transitions
+    calculate_selectability_transitions,
+    calculate_autonomy,
+    calculate_adaptability,
+    calculate_coherence,
+    analyze_node_transitions,
+    calculate_time_delayed_mi,
+    calculate_information_flow,
+    coarse_grain_time_series,
+    calculate_sample_entropy
 )
-from Methods.visualization.network_viz import (
-    plot_selectability_evolution,
-    plot_selectability_distribution,
-    plot_selectability_relationships
-)
+from Methods.markov_blanket_methods import MarkovBlanket
 from Methods.data_loading import load_and_validate_data, extract_simulation_params
 from Methods.analysis_utils import convert_to_serializable
 
@@ -36,179 +40,267 @@ logger = logging.getLogger(__name__)
 INPUT_DIR = Path(__file__).parent / "Outputs" / "simulation_outputs"
 OUTPUT_DIR = Path(__file__).parent / "Outputs" / "analysis_outputs"
 
-def analyze_selectability(node_values: np.ndarray,
-                        graph_matrix: np.ndarray,
-                        output_dir: Path) -> dict:
-    """Analyze network selectability patterns."""
+def analyze_node_selectability(node_values: np.ndarray,
+                             graph_matrix: np.ndarray,
+                             node: int,
+                             blanket: List[int]) -> Dict:
+    """Analyze selectability for a specific node and its blanket."""
     try:
-        results = {
-            'node_selectability': {},
-            'temporal_selectability': {},
-            'structural_selectability': {},
-            'global_metrics': {}
+        results = {}
+        
+        # 1. Internal Selectability
+        node_dynamics = node_values[:, node]
+        results['internal'] = {
+            'autonomy': calculate_autonomy(node_dynamics),
+            'adaptability': calculate_adaptability(node_dynamics),
+            'coherence': calculate_coherence(node_dynamics),
+            'sample_entropy': calculate_sample_entropy(node_dynamics)
         }
         
-        # 1. Node-level selectability analysis
-        for node in range(node_values.shape[1]):
-            node_dynamics = node_values[:, node]
-            neighbors = np.where(graph_matrix[node] > 0)[0]
-            neighbor_dynamics = node_values[:, neighbors]
-            
-            selectability_scores = calculate_selectability_dynamics(
-                node_dynamics.reshape(-1, 1),
-                neighbor_dynamics
-            )
-            
-            results['node_selectability'][str(node)] = {
-                'score': float(selectability_scores['node']),
-                'relative': float(selectability_scores['relative']),
-                'stability': float(selectability_scores['stability']),
-                'transitions': calculate_selectability_transitions(node_dynamics)
+        # 2. Blanket Selectability
+        if blanket:
+            blanket_dynamics = node_values[:, blanket]
+            results['blanket'] = {
+                'autonomy': calculate_autonomy(np.mean(blanket_dynamics, axis=1)),
+                'adaptability': calculate_adaptability(np.mean(blanket_dynamics, axis=1)),
+                'coherence': calculate_coherence(np.mean(blanket_dynamics, axis=1)),
+                'internal_complexity': calculate_sample_entropy(np.mean(blanket_dynamics, axis=1))
             }
-        
-        # 2. Temporal selectability analysis
-        window_size = max(2, len(node_values) // 10)
-        for t in range(window_size, len(node_values)):
-            window = node_values[t-window_size:t]
-            temporal_scores = analyze_selectability_patterns(window)
             
-            results['temporal_selectability'][str(t)] = {
-                'mean_selectability': float(temporal_scores['mean']),
-                'variance': float(temporal_scores['variance']),
-                'synchronization': float(temporal_scores['synchronization'])
+            # 3. Node-Blanket Relationship
+            results['relationship'] = {
+                'information_flow': calculate_information_flow(node_dynamics, 
+                                                            np.mean(blanket_dynamics, axis=1)),
+                'time_delayed_mi': calculate_time_delayed_mi(node_dynamics, 
+                                                          np.mean(blanket_dynamics, axis=1)),
+                'transitions': analyze_node_transitions(node_dynamics, blanket_dynamics, 
+                                                     graph_matrix[node])
             }
-        
-        # 3. Structural selectability analysis
-        G = nx.from_numpy_array(graph_matrix)
-        structural_scores = {
-            'topology_selectability': float(nx.global_efficiency(G)),
-            'modularity_contribution': float(
-                nx.algorithms.community.modularity(G,
-                    nx.algorithms.community.greedy_modularity_communities(G))
-            ),
-            'hierarchy_score': calculate_hierarchy_selectability(G)
-        }
-        results['structural_selectability'] = structural_scores
-        
-        # 4. Global metrics
-        results['global_metrics'] = {
-            'mean_selectability': float(np.mean([
-                scores['score'] for scores in results['node_selectability'].values()
-            ])),
-            'selectability_std': float(np.std([
-                scores['score'] for scores in results['node_selectability'].values()
-            ])),
-            'temporal_stability': float(np.mean([
-                scores['mean_selectability'] 
-                for scores in results['temporal_selectability'].values()
-            ])),
-            'structural_contribution': float(
-                structural_scores['topology_selectability'] * 
-                structural_scores['modularity_contribution']
-            )
-        }
+            
+            # 4. Multi-scale Analysis
+            scales = [2, 3, 4]
+            results['multi_scale'] = {
+                'node': [calculate_sample_entropy(coarse_grain_time_series(node_dynamics, scale))
+                        for scale in scales],
+                'blanket': [calculate_sample_entropy(coarse_grain_time_series(
+                    np.mean(blanket_dynamics, axis=1), scale))
+                    for scale in scales]
+            }
         
         return results
         
     except Exception as e:
-        logger.error(f"Error in selectability analysis: {str(e)}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
+        logger.error(f"Error analyzing node {node} selectability: {str(e)}")
         return {}
 
-def calculate_hierarchy_selectability(G: nx.Graph) -> float:
-    """Calculate hierarchical contribution to selectability."""
+def analyze_network_selectability(node_values: np.ndarray,
+                                graph_matrix: np.ndarray) -> Dict:
+    """Analyze network-level selectability."""
     try:
-        if len(G) <= 1:
-            return 0.0
+        results = {}
+        
+        # 1. Global Selectability Dynamics
+        window_size = min(20, len(node_values) // 10)
+        temporal_metrics = []
+        
+        for t in range(window_size, len(node_values), window_size // 2):
+            window = node_values[t-window_size:t]
             
-        # Calculate degree distribution
-        degrees = dict(G.degree())
-        degree_values = np.array(list(degrees.values()))
+            # Calculate network-wide metrics for this window
+            metrics = {
+                'time': t,
+                'autonomy': float(calculate_autonomy(np.mean(window, axis=1))),
+                'adaptability': float(calculate_adaptability(np.mean(window, axis=1))),
+                'coherence': float(calculate_coherence(np.mean(window, axis=1))),
+                'network_variance': float(np.var(window)),
+                'network_sync': float(np.mean(np.abs(np.corrcoef(window.T))))
+            }
+            temporal_metrics.append(metrics)
+            
+        results['temporal_metrics'] = temporal_metrics
         
-        # Calculate hierarchy through degree variation
-        hierarchy = np.std(degree_values) / (np.mean(degree_values) + 1e-10)
+        # 2. Node-level Transitions
+        transitions = {}
+        for node in range(len(graph_matrix)):
+            node_transitions = analyze_node_transitions(
+                node_values[:, node],
+                node_values,
+                graph_matrix[node]
+            )
+            transitions[str(node)] = node_transitions
+            
+        results['transitions'] = transitions
         
-        # Calculate centralization
-        max_degree = max(degree_values)
-        n_nodes = len(G)
-        centralization = sum(max_degree - d for d in degree_values) / (
-            (n_nodes - 1) * (n_nodes - 2)
-        )
+        # 3. Network-wide Metrics
+        G = nx.from_numpy_array(graph_matrix)
+        results['metrics'] = {
+            'efficiency': float(nx.global_efficiency(G)),
+            'modularity': float(calculate_modularity(G)),
+            'hierarchy': float(calculate_hierarchy_score(G)),
+            'mean_autonomy': float(np.mean([calculate_autonomy(node_values[:, i]) 
+                                          for i in range(node_values.shape[1])])),
+            'mean_adaptability': float(np.mean([calculate_adaptability(node_values[:, i]) 
+                                              for i in range(node_values.shape[1])])),
+            'mean_coherence': float(np.mean([calculate_coherence(node_values[:, i]) 
+                                           for i in range(node_values.shape[1])]))
+        }
         
-        return float(hierarchy * centralization)
+        # 4. Temporal Evolution Analysis
+        results['temporal_evolution'] = {
+            'network_autonomy': [float(calculate_autonomy(node_values[t:t+window_size].mean(axis=1))) 
+                               for t in range(0, len(node_values)-window_size, window_size//2)],
+            'network_adaptability': [float(calculate_adaptability(node_values[t:t+window_size].mean(axis=1))) 
+                                   for t in range(0, len(node_values)-window_size, window_size//2)],
+            'network_coherence': [float(calculate_coherence(node_values[t:t+window_size].mean(axis=1))) 
+                                for t in range(0, len(node_values)-window_size, window_size//2)]
+        }
+        
+        logger.info(f"Generated {len(temporal_metrics)} temporal metrics")
+        logger.info(f"Analyzed transitions for {len(transitions)} nodes")
+        
+        return results
         
     except Exception as e:
-        logger.error(f"Error calculating hierarchy selectability: {str(e)}")
+        logger.error(f"Error analyzing network selectability: {str(e)}")
+        return {}
+
+def calculate_modularity(G: nx.Graph) -> float:
+    """Calculate network modularity."""
+    try:
+        communities = nx.community.greedy_modularity_communities(G)
+        return float(nx.community.modularity(G, communities))
+    except Exception as e:
+        logger.error(f"Error calculating modularity: {str(e)}")
         return 0.0
 
-def generate_selectability_visualizations(results: dict,
-                                       node_values: np.ndarray,
-                                       graph_matrix: np.ndarray,
-                                       output_dir: Path) -> None:
-    """Generate comprehensive visualizations of selectability analysis."""
+def calculate_hierarchy_score(G: nx.Graph) -> float:
+    """Calculate hierarchical organization score."""
     try:
-        # Create visualization directory
+        # Calculate using flow hierarchy
+        if nx.is_directed(G):
+            return float(nx.flow_hierarchy(G))
+        else:
+            # For undirected graphs, use alternative measure
+            return float(calculate_undirected_hierarchy(G))
+    except Exception as e:
+        logger.error(f"Error calculating hierarchy score: {str(e)}")
+        return 0.0
+
+def calculate_undirected_hierarchy(G: nx.Graph) -> float:
+    """Calculate hierarchy for undirected graphs."""
+    try:
+        # Use betweenness centrality as proxy for hierarchical position
+        centrality = nx.betweenness_centrality(G)
+        values = list(centrality.values())
+        if not values:
+            return 0.0
+        # Calculate hierarchy as variation in centrality
+        return float(np.std(values) / (np.mean(values) + 1e-10))
+    except Exception as e:
+        logger.error(f"Error calculating undirected hierarchy: {str(e)}")
+        return 0.0
+
+def generate_selectability_visualizations(results: Dict, output_dir: Path) -> None:
+    """Generate comprehensive selectability visualizations."""
+    try:
+        # Create visualization directories
         vis_dir = output_dir / "visualizations"
-        vis_dir.mkdir(parents=True, exist_ok=True)
-        
-        # 1. Node Selectability Distribution
-        plt.figure(figsize=(10, 6))
-        selectability_scores = [
-            scores['score'] for scores in results['node_selectability'].values()
-        ]
-        sns.histplot(selectability_scores, bins='auto')
-        plt.axvline(np.mean(selectability_scores), 
-                   color='red', linestyle='--',
-                   label=f'Mean: {np.mean(selectability_scores):.3f}')
-        plt.title('Distribution of Node Selectability')
-        plt.xlabel('Selectability Score')
-        plt.ylabel('Count')
-        plt.legend()
-        plt.savefig(vis_dir / "node_selectability_dist.png", dpi=300, bbox_inches='tight')
-        plt.close()
-        
-        # 2. Temporal Evolution
-        plt.figure(figsize=(12, 6))
-        times = list(results['temporal_selectability'].keys())
-        mean_select = [s['mean_selectability'] 
-                      for s in results['temporal_selectability'].values()]
-        plt.plot(times, mean_select, label='Mean Selectability')
-        plt.title('Temporal Evolution of Selectability')
-        plt.xlabel('Time Step')
-        plt.ylabel('Selectability')
-        plt.grid(True, alpha=0.3)
-        plt.legend()
-        plt.savefig(vis_dir / "temporal_evolution.png", dpi=300, bbox_inches='tight')
-        plt.close()
-        
-        # 3. Structure-Selectability Relationship
-        plt.figure(figsize=(10, 6))
-        G = nx.from_numpy_array(graph_matrix)
-        degrees = dict(G.degree())
-        node_select = [results['node_selectability'][str(n)]['score'] 
-                      for n in range(len(G))]
-        plt.scatter(list(degrees.values()), node_select, alpha=0.6)
-        plt.xlabel('Node Degree')
-        plt.ylabel('Selectability Score')
-        plt.title('Relationship between Structure and Selectability')
-        plt.grid(True, alpha=0.3)
-        plt.savefig(vis_dir / "structure_selectability.png", dpi=300, bbox_inches='tight')
-        plt.close()
-        
-        # 4. Selectability Network Visualization
-        plt.figure(figsize=(12, 12))
-        pos = nx.spring_layout(G)
-        node_colors = [results['node_selectability'][str(n)]['score'] 
-                      for n in range(len(G))]
-        nx.draw_networkx_edges(G, pos, alpha=0.2)
-        nodes = nx.draw_networkx_nodes(G, pos,
-                                     node_color=node_colors,
-                                     node_size=500,
-                                     cmap=plt.cm.viridis)
-        plt.colorbar(nodes, label='Selectability Score')
-        plt.title('Network Selectability Distribution')
-        plt.savefig(vis_dir / "network_selectability.png", dpi=300, bbox_inches='tight')
-        plt.close()
+        for subdir in ['network', 'nodes', 'temporal', 'multi_scale']:
+            (vis_dir / subdir).mkdir(parents=True, exist_ok=True)
+            logger.info(f"Created visualization directory: {vis_dir / subdir}")
+            
+        # 1. Network-level Selectability Evolution
+        if 'temporal_metrics' in results.get('network', {}):
+            temporal_metrics = results['network']['temporal_metrics']
+            if temporal_metrics:
+                plt.figure(figsize=(12, 6))
+                times = [m['time'] for m in temporal_metrics]
+                metrics = ['autonomy', 'adaptability', 'coherence', 'network_sync']
+                
+                for metric in metrics:
+                    values = [m[metric] for m in temporal_metrics]
+                    plt.plot(times, values, label=metric.capitalize(), alpha=0.8)
+                    
+                plt.title('Network Selectability Evolution')
+                plt.xlabel('Time Step')
+                plt.ylabel('Metric Value')
+                plt.legend()
+                plt.grid(True, alpha=0.3)
+                plt.savefig(vis_dir / "network" / "selectability_evolution.png", 
+                           dpi=300, bbox_inches='tight')
+                plt.close()
+                logger.info("Generated network selectability evolution plot")
+                
+        # 2. Node-level Selectability Distributions
+        node_data = results.get('nodes', {})
+        if node_data:
+            metrics = ['autonomy', 'adaptability', 'coherence']
+            for metric in metrics:
+                plt.figure(figsize=(10, 6))
+                values = []
+                for node_results in node_data.values():
+                    if 'internal' in node_results:
+                        value = node_results['internal'].get(metric)
+                        if isinstance(value, (int, float)) and not np.isnan(value):
+                            values.append(value)
+                
+                if values:
+                    sns.histplot(values, bins='auto', kde=True)
+                    plt.axvline(np.mean(values), color='red', linestyle='--',
+                               label=f'Mean: {np.mean(values):.3f}')
+                    plt.title(f'Distribution of Node {metric.capitalize()}')
+                    plt.xlabel(metric.capitalize())
+                    plt.ylabel('Count')
+                    plt.legend()
+                    plt.savefig(vis_dir / "nodes" / f"{metric}_distribution.png",
+                               dpi=300, bbox_inches='tight')
+                    logger.info(f"Generated {metric} distribution plot")
+                plt.close()
+                
+        # 3. Temporal Evolution of Network Metrics
+        if 'temporal_evolution' in results.get('network', {}):
+            temporal_data = results['network']['temporal_evolution']
+            if temporal_data:
+                plt.figure(figsize=(12, 6))
+                for metric, values in temporal_data.items():
+                    if values:  # Only plot if we have values
+                        plt.plot(values, label=metric.replace('_', ' ').title(), alpha=0.8)
+                
+                plt.title('Temporal Evolution of Network Metrics')
+                plt.xlabel('Time Window')
+                plt.ylabel('Metric Value')
+                plt.legend()
+                plt.grid(True, alpha=0.3)
+                plt.savefig(vis_dir / "temporal" / "network_evolution.png",
+                           dpi=300, bbox_inches='tight')
+                plt.close()
+                logger.info("Generated temporal evolution plot")
+                
+        # 4. Multi-scale Analysis
+        multi_scale_data = {}
+        for node, data in results.get('nodes', {}).items():
+            if 'multi_scale' in data:
+                multi_scale_data[node] = data['multi_scale']
+                
+        if multi_scale_data:
+            plt.figure(figsize=(10, 6))
+            for node, data in multi_scale_data.items():
+                if 'node' in data:
+                    scales = range(1, len(data['node']) + 1)
+                    plt.plot(scales, data['node'], 
+                            label=f'Node {node}', alpha=0.5)
+                    
+            plt.title('Multi-scale Entropy Analysis')
+            plt.xlabel('Scale')
+            plt.ylabel('Sample Entropy')
+            plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+            plt.grid(True, alpha=0.3)
+            plt.savefig(vis_dir / "multi_scale" / "entropy_analysis.png",
+                       dpi=300, bbox_inches='tight')
+            plt.close()
+            logger.info("Generated multi-scale entropy analysis plot")
+            
+        logger.info(f"Generated all selectability visualizations in {vis_dir}")
         
     except Exception as e:
         logger.error(f"Error generating selectability visualizations: {str(e)}")
@@ -235,25 +327,39 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
                 select_dir = analysis_dir / "selectability"
                 select_dir.mkdir(parents=True, exist_ok=True)
                 
-                # Run selectability analysis
-                results = analyze_selectability(
-                    node_values,
-                    graph_matrix,
-                    select_dir
-                )
+                # Get Markov blankets
+                mb = MarkovBlanket(graph_matrix)
+                blankets = mb.define_blankets()
+                
+                # Network-level Analysis
+                network_results = analyze_network_selectability(node_values, graph_matrix)
+                
+                # Node-level Analysis
+                node_results = {}
+                for node in range(len(graph_matrix)):
+                    node_results[str(node)] = analyze_node_selectability(
+                        node_values=node_values,
+                        graph_matrix=graph_matrix,
+                        node=node,
+                        blanket=blankets.get(node, [])
+                    )
+                    
+                # Combine results
+                results = {
+                    'network': network_results,
+                    'nodes': node_results,
+                    'parameters': params
+                }
                 
                 # Generate visualizations
-                generate_selectability_visualizations(
-                    results,
-                    node_values,
-                    graph_matrix,
-                    select_dir
-                )
+                generate_selectability_visualizations(results, select_dir)
                 
                 # Save results
-                with open(select_dir / "selectability_analysis.json", 'w') as f:
+                results_file = select_dir / "selectability_analysis.json"
+                with open(results_file, 'w') as f:
                     json.dump(convert_to_serializable(results), f, indent=2)
-                    
+                logger.info(f"Results saved to {results_file}")
+                
                 logger.info(f"Analysis complete for {sim_file}")
                 
             except Exception as e:

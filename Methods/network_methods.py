@@ -1,3 +1,4 @@
+"""Network methods for simulation and analysis."""
 import numpy as np
 import networkx as nx
 from pathlib import Path

@@ -2,18 +2,16 @@ import os
 import sys
 from pathlib import Path
 import numpy as np
-import networkx as nx
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from tqdm import tqdm
 import warnings
 import time
 import json
-import psutil
 import traceback
 import matplotlib.pyplot as plt
 from scipy.stats import pearsonr
-from typing import Dict, List, Tuple, Any
+from typing import Dict, Tuple
 
 # Add the project root directory to the Python path
 project_root = Path(__file__).resolve().parent.parent
@@ -21,12 +19,10 @@ sys.path.append(str(project_root))
 
 from Methods.network_methods import process_p_value, save_simulation_results
 from Methods.selectability_methods import (
-    calculate_selectability,
-    calculate_selectability_dynamics,
-    analyze_selectability_recovery,
-    plot_selectability_analysis
+    calculate_selectability_dynamics
 )
 from Methods.config import SimulationConfig
+from Methods.utilities import visualize_burn_in_phases
 
 # Set up logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - [%(threadName)s] - %(message)s')
@@ -107,87 +103,56 @@ def analyze_initial_selectability(node_values: np.ndarray,
         logger.error(f"Error in initial selectability analysis: {str(e)}")
         return {}
 
+def process_simulation_data(node_values: np.ndarray, 
+                          sim_config: SimulationConfig) -> Tuple[np.ndarray, np.ndarray]:
+    """Process simulation data with burn-in handling."""
+    try:
+        if len(node_values) <= sim_config.burn_in_steps:
+            raise ValueError(f"Data length ({len(node_values)}) shorter than burn-in ({sim_config.burn_in_steps})")
+            
+        # Split data
+        burn_in_data = node_values[:sim_config.burn_in_steps]
+        analysis_data = node_values[sim_config.burn_in_steps:]
+        
+        logger.info(f"Split data: {len(burn_in_data)} burn-in steps, {len(analysis_data)} analysis steps")
+        
+        return burn_in_data, analysis_data
+        
+    except Exception as e:
+        logger.error(f"Error processing simulation data: {str(e)}")
+        raise
+
 def run_simulation(p, n, seed, sim_config: SimulationConfig):
-    """Run a single simulation with given parameters."""
+    """Run simulation with proper burn-in handling."""
     logger.info(f"[p={p:.2f}, n={n}] Starting simulation with {sim_config.burn_in_steps} timesteps burn-in")
     try:
-        # Run simulation with extra steps for burn-in
-        total_steps = sim_config.total_steps
+        # Run simulation for total steps (burn-in + analysis)
+        total_steps = sim_config.burn_in_steps + sim_config.analysis_steps
         logger.info(f"Running total of {total_steps} steps ({sim_config.analysis_steps} analysis steps + {sim_config.burn_in_steps} burn-in steps)")
         
         _, results, graphs, node_values = process_p_value(p, [n], total_steps, seed)
         logger.info(f"[p={p:.2f}, n={n}] Simulation completed successfully")
         
-        # Initialize results dict if needed
-        if isinstance(results, list):
-            results = results[0] if results else {}
+        # Process data
+        if isinstance(node_values, list):
+            node_values = node_values[0]
+        
+        # Update results
+        results = results[0] if isinstance(results, list) else results
         if results is None:
             results = {}
             
-        # Add simulation parameters to results
         results['simulation_params'] = {
             'burn_in_steps': sim_config.burn_in_steps,
-            'total_steps': sim_config.total_steps,
+            'total_steps': total_steps,
             'actual_steps': sim_config.analysis_steps,
             'seed': seed
         }
         
-        # Save original node values before burn-in removal
-        results['full_node_values'] = node_values[0].tolist() if isinstance(node_values, list) else node_values.tolist()
-        
-        # Remove burn-in period from node values
-        if isinstance(node_values, list):
-            logger.debug(f"Node values shape before burn-in removal: {[v.shape for v in node_values]}")
-            node_values = [values[sim_config.burn_in_steps:] for values in node_values]
-            logger.debug(f"Node values shape after burn-in removal: {[v.shape for v in node_values]}")
-        elif isinstance(node_values, np.ndarray):
-            logger.debug(f"Node values shape before burn-in removal: {node_values.shape}")
-            node_values = node_values[sim_config.burn_in_steps:]
-            logger.debug(f"Node values shape after burn-in removal: {node_values.shape}")
-        
-        logger.info(f"Removed first {sim_config.burn_in_steps} timesteps as burn-in period")
-        
-        # Ensure graphs[0] is a NumPy array
-        if isinstance(graphs[0], np.ndarray):
-            graph_matrix = graphs[0]
-        elif isinstance(graphs[0], nx.Graph):
-            graph_matrix = nx.to_numpy_array(graphs[0])
-        else:
-            raise TypeError(f"Unsupported graph type: {type(graphs[0])}")
-            
-        # Ensure node_values is properly shaped
-        if isinstance(node_values, list):
-            node_values = np.array(node_values)
-        if len(node_values) == 0:
-            raise ValueError("Empty node values")
-            
-        # Add selectability analysis
-        try:
-            sel_results = analyze_initial_selectability(
-                node_values[0],
-                graph_matrix,
-                OUTPUT_DIR
-            )
-            
-            if sel_results:
-                results['selectability_analysis'] = sel_results
-                logger.info(f"[p={p:.2f}, n={n}] Added selectability analysis")
-            else:
-                logger.warning(f"[p={p:.2f}, n={n}] No selectability results")
-                
-        except Exception as e:
-            logger.error(f"Error in selectability analysis: {str(e)}")
-            results['selectability_analysis'] = {
-                'node_selectabilities': [],
-                'degree_selectability_correlation': 0.0,
-                'mean_selectability': 0.0,
-                'selectability_variance': 0.0
-            }
-        
-        return p, n, graph_matrix, node_values[0], results
+        return p, n, graphs[0], node_values, results
         
     except Exception as e:
-        logger.error(f"[p={p:.2f}, n={n}, steps={SIM_CONFIG.analysis_steps}] Error in simulation: {str(e)}")
+        logger.error(f"Error in simulation: {str(e)}")
         logger.error(traceback.format_exc())
         return p, n, np.array([]), None, {}
 
@@ -199,7 +164,39 @@ def save_simulation_results(node_values: np.ndarray,
                           output_dir: Path) -> bool:
     """Save simulation results with proper burn-in metadata."""
     try:
-        # Save both full and burned-in data
+        # Create simulation outputs directory
+        sim_outputs_dir = output_dir / "simulation_outputs"
+        vis_dir = sim_outputs_dir / "visualizations"
+        sim_outputs_dir.mkdir(parents=True, exist_ok=True)
+        vis_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Save burn-in visualization
+        visualize_burn_in_phases(
+            {
+                'burn_in_data': node_values[:sim_config.burn_in_steps],
+                'node_values': node_values[sim_config.burn_in_steps:],
+                'simulation_params': {
+                    'burn_in_steps': sim_config.burn_in_steps
+                }
+            },
+            vis_dir / f"burn_in_p{p:.2f}_n{n}.png"
+        )
+        
+        # Convert node_values to numpy array if it's a list
+        if isinstance(node_values, list):
+            node_values = np.array(node_values[0])  # Take first element if list
+            
+        # Ensure we have enough data for burn-in
+        if len(node_values) < sim_config.burn_in_steps + sim_config.analysis_steps:
+            raise ValueError(f"Insufficient data points: {len(node_values)} < {sim_config.burn_in_steps + sim_config.analysis_steps}")
+        
+        # Split data into burn-in and analysis phases
+        burn_in_data = node_values[:sim_config.burn_in_steps]
+        analysis_data = node_values[sim_config.burn_in_steps:sim_config.burn_in_steps + sim_config.analysis_steps]
+        
+        logger.info(f"[p={p:.2f}, n={n}] Splitting data: {len(burn_in_data)} burn-in steps, {len(analysis_data)} analysis steps")
+        
+        # Convert numpy arrays to lists for JSON serialization
         results = {
             "connectivity_fraction": float(p),
             "node_count": int(n),
@@ -209,13 +206,14 @@ def save_simulation_results(node_values: np.ndarray,
                 "actual_steps": sim_config.analysis_steps,
                 "seed": SEED
             },
-            "full_node_values": node_values.tolist(),  # Full data
-            "node_values": node_values[sim_config.burn_in_steps:].tolist(),  # Burned-in data
-            "graph_matrix": graph_matrix.tolist()
+            "full_node_values": node_values.tolist(),  # Store full time series
+            "burn_in_data": burn_in_data.tolist(),
+            "node_values": analysis_data.tolist(),
+            "graph_matrix": graph_matrix.tolist() if isinstance(graph_matrix, np.ndarray) else graph_matrix
         }
         
         filename = f"simulation_results_p{p:.2f}_n{n}.json"
-        filepath = output_dir / filename
+        filepath = sim_outputs_dir / filename
         
         with open(filepath, 'w') as f:
             json.dump(results, f, indent=2)
@@ -253,52 +251,28 @@ def main():
             try:
                 p, n, graph, node_values, results = future.result()
                 if graph is not None and node_values is not None and graph.size > 0:
-                    if p not in all_graphs:
-                        all_graphs[p] = {}
-                        all_node_values[p] = {}
-                        all_results[p] = {}
-                    all_graphs[p][n] = graph
-                    all_node_values[p][n] = node_values
-                    all_results[p][n] = results
-                    logger.info(f"[p={p:.2f}, n={n}, steps={SIM_CONFIG.analysis_steps}] Processing completed")
+                    # Save results immediately after each simulation
+                    success = save_simulation_results(
+                        node_values,
+                        graph,
+                        p,
+                        n,
+                        SIM_CONFIG,
+                        OUTPUT_DIR
+                    )
+                    if success:
+                        logger.info(f"[p={p:.2f}, n={n}, steps={SIM_CONFIG.analysis_steps}] Processing completed")
+                    else:
+                        logger.error(f"[p={p:.2f}, n={n}] Failed to save simulation results")
                 else:
                     logger.warning(f"[p={p:.2f}, n={n}, steps={SIM_CONFIG.analysis_steps}] Simulation failed, skipping results")
             except Exception as e:
                 logger.error(f"Error processing simulation: {str(e)}")
+                logger.error(traceback.format_exc())
                 continue
 
     logger.info("All simulations complete")
-
-    # Save simulation results
-    output_dir = OUTPUT_DIR / 'simulation_outputs'
-    output_dir.mkdir(parents=True, exist_ok=True)
     
-    for p in CONNECT_FRAC:
-        for n in NODE_COUNTS:
-            if n in all_node_values.get(p, {}):
-                try:
-                    # Create combined results dictionary
-                    save_data = {
-                        'graph_matrix': all_graphs[p][n].tolist(),
-                        'node_values': all_node_values[p][n].tolist(),
-                        'connectivity_fraction': p,
-                        'node_count': n,
-                        'selectability_analysis': all_results[p][n].get('selectability_analysis', {})
-                    }
-                    
-                    # Save to file
-                    output_file = output_dir / f'simulation_results_p{p:.2f}_n{n}.json'
-                    with open(output_file, 'w') as f:
-                        json.dump(save_data, f, indent=2)
-                    logger.info(f"[p={p:.2f}, n={n}] Simulation results saved to {output_file}")
-                    
-                except Exception as e:
-                    logger.error(f"Error saving results for p={p:.2f}, n={n}: {str(e)}")
-            else:
-                logger.warning(f"[p={p:.2f}, n={n}] No results to save")
-
-    logger.info(f"All simulation outputs saved in {output_dir}")
-
     end_time = time.time()
     execution_time = end_time - start_time
     logger.info(f"Analysis complete. Total execution time: {execution_time:.2f} seconds")

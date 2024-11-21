@@ -399,17 +399,13 @@ def analyze_initial_selectability(node_values: np.ndarray,
                                 output_dir: Path) -> Dict:
     """Analyze initial selectability patterns in the network."""
     try:
-        # Create simulation outputs directory if it doesn't exist
-        sim_outputs_dir = output_dir / "simulation_outputs"
-        sim_outputs_dir.mkdir(parents=True, exist_ok=True)
-        
         # Create analysis directory
-        analysis_dir = sim_outputs_dir / "initial_analysis"
+        analysis_dir = output_dir / "analysis_outputs" / "selectability"
         analysis_dir.mkdir(parents=True, exist_ok=True)
         
         # Calculate free energy proxy with noise floor
         free_energy = np.sum(np.abs(np.diff(node_values, axis=0)), axis=1)
-        free_energy = free_energy + 1e-10  # Add small constant to prevent zero values
+        free_energy = free_energy + 1e-10
         
         # Calculate node selectabilities
         n_nodes = node_values.shape[1]
@@ -417,7 +413,6 @@ def analyze_initial_selectability(node_values: np.ndarray,
         
         for i in range(n_nodes):
             node_data = node_values[:, i].reshape(-1, 1)
-            # Add small noise to prevent constant values
             if np.std(node_data) < 1e-10:
                 node_data += np.random.normal(0, 1e-5, node_data.shape)
             sel = calculate_selectability_dynamics(
@@ -430,11 +425,11 @@ def analyze_initial_selectability(node_values: np.ndarray,
         degrees = np.sum(graph, axis=1)
         degree_sel_corr = pearsonr(degrees, node_selectabilities)[0]
         
-        # Create visualization with explicit axes creation
+        # Create visualization
         fig, ax = plt.subplots(figsize=(10, 5))
         
-        # Create scatter plot with proper axes
-        scatter = ax.scatter(degrees, node_selectabilities, alpha=0.6)
+        # Create scatter plot
+        ax.scatter(degrees, node_selectabilities, alpha=0.6)
         
         # Add trend line
         z = np.polyfit(degrees, node_selectabilities, 1)

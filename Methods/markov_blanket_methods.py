@@ -1,8 +1,7 @@
 import numpy as np
 import logging
 from typing import Dict, List, Tuple
-import networkx as nx
-from .mi_methods import calculate_mi_relationships, calculate_conditional_mutual_information
+from .mi_methods import calculate_conditional_mutual_information
 from sklearn.preprocessing import KBinsDiscretizer
 
 logger = logging.getLogger(__name__)

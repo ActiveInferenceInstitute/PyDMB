@@ -694,51 +694,96 @@ def plot_perturbation_analysis(results: Dict,
                         config.target_nodes,
                         output_dir)
 
-def plot_selectability_analysis(original_values: np.ndarray,
-                              perturbed_values: np.ndarray,
-                              selectability_results: Dict,
-                              output_dir: Path):
-    """Plot selectability analysis results."""
-    plt.figure(figsize=(15, 10))
-    
-    # Create subplot grid
-    gs = gridspec.GridSpec(2, 2)
-    
-    # Plot 1: Selectability Time Series
-    ax1 = plt.subplot(gs[0, :])
-    ax1.plot(selectability_results['original_selectability'],
-             label='Original', color='blue', alpha=0.7)
-    ax1.plot(selectability_results['perturbed_selectability'],
-             label='Perturbed', color='red', alpha=0.7)
-    ax1.set_title('Selectability Evolution')
-    ax1.set_xlabel('Time')
-    ax1.set_ylabel('Selectability')
-    ax1.legend()
-    ax1.grid(True, alpha=0.3)
-    
-    # Plot 2: Recovery Metric
-    ax2 = plt.subplot(gs[1, 0])
-    ax2.plot(selectability_results['recovery_metric'],
-             color='green', alpha=0.7)
-    ax2.set_title('Recovery Metric')
-    ax2.set_xlabel('Time')
-    ax2.set_ylabel('Recovery')
-    ax2.grid(True, alpha=0.3)
-    
-    # Plot 3: Exploration Ratio
-    ax3 = plt.subplot(gs[1, 1])
-    ax3.plot(selectability_results['exploration_ratio'],
-             color='purple', alpha=0.7)
-    ax3.set_title('Exploration Ratio')
-    ax3.set_xlabel('Time')
-    ax3.set_ylabel('Ratio')
-    ax3.grid(True, alpha=0.3)
-    
-    plt.tight_layout()
-    plt.savefig(output_dir / 'selectability_analysis.png',
-                bbox_inches='tight',
-                dpi=300)
-    plt.close()
+def plot_selectability_analysis(selectability_results: Dict,
+                              output_path: Path,
+                              window_size: int = 20):
+    """Create comprehensive visualization of selectability analysis."""
+    try:
+        plt.figure(figsize=(15, 12))
+        gs = plt.GridSpec(3, 2)
+        
+        # Get data with validation
+        orig_select = np.array(selectability_results.get('original_selectability', []))
+        pert_select = np.array(selectability_results.get('perturbed_selectability', []))
+        
+        if len(orig_select) == 0 or len(pert_select) == 0:
+            logger.error("Empty selectability data")
+            return
+        
+        # 1. Time series comparison
+        ax1 = plt.subplot(gs[0, :])
+        ax1.plot(orig_select, label='Original', alpha=0.6, color='blue')
+        ax1.plot(pert_select, label='Perturbed', alpha=0.6, color='red')
+        
+        # Add rolling means
+        try:
+            orig_rolling = pd.Series(orig_select).rolling(window=window_size).mean()
+            pert_rolling = pd.Series(pert_select).rolling(window=window_size).mean()
+            ax1.plot(orig_rolling, color='blue', linewidth=2, alpha=0.8)
+            ax1.plot(pert_rolling, color='red', linewidth=2, alpha=0.8)
+        except Exception as e:
+            logger.warning(f"Error calculating rolling means: {str(e)}")
+        
+        ax1.set_title('Selectability Evolution', fontsize=14)
+        ax1.set_xlabel('Time', fontsize=12)
+        ax1.set_ylabel('Selectability', fontsize=12)
+        ax1.legend(fontsize=10)
+        ax1.grid(True, alpha=0.3)
+        
+        # 2. Recovery Metric
+        ax2 = plt.subplot(gs[1, 0])
+        recovery = np.array(selectability_results.get('recovery_metric', []))
+        mean_recovery = selectability_results.get('mean_recovery', 0.0)
+        
+        ax2.plot(recovery, color='green', alpha=0.7)
+        ax2.axhline(y=mean_recovery, color='green', linestyle='--',
+                   label=f'Mean: {mean_recovery:.3f}')
+        ax2.set_title('Recovery Metric', fontsize=14)
+        ax2.set_xlabel('Time', fontsize=12)
+        ax2.set_ylabel('Recovery', fontsize=12)
+        ax2.legend(fontsize=10)
+        ax2.grid(True, alpha=0.3)
+        
+        # 3. Exploration Ratio
+        ax3 = plt.subplot(gs[1, 1])
+        exploration = np.array(selectability_results.get('exploration_ratio', []))
+        mean_exploration = selectability_results.get('mean_exploration', 0.0)
+        
+        ax3.plot(exploration, color='purple', alpha=0.7)
+        ax3.axhline(y=mean_exploration, color='purple', linestyle='--',
+                   label=f'Mean: {mean_exploration:.3f}')
+        ax3.set_title('Exploration Ratio', fontsize=14)
+        ax3.set_xlabel('Time', fontsize=12)
+        ax3.set_ylabel('Ratio', fontsize=12)
+        ax3.legend(fontsize=10)
+        ax3.grid(True, alpha=0.3)
+        
+        # 4. Correlation Analysis
+        ax4 = plt.subplot(gs[2, :])
+        ax4.scatter(orig_select, pert_select, alpha=0.5, color='blue')
+        
+        # Add correlation line
+        try:
+            z = np.polyfit(orig_select, pert_select, 1)
+            p = np.poly1d(z)
+            x_range = np.linspace(min(orig_select), max(orig_select), 100)
+            ax4.plot(x_range, p(x_range), "r--", alpha=0.8)
+        except Exception as e:
+            logger.warning(f"Error calculating correlation line: {str(e)}")
+        
+        correlation = selectability_results.get('selectability_correlation', 0.0)
+        ax4.set_title(f'Original vs Perturbed Selectability\nCorrelation: {correlation:.3f}',
+                     fontsize=14)
+        ax4.set_xlabel('Original Selectability', fontsize=12)
+        ax4.set_ylabel('Perturbed Selectability', fontsize=12)
+        ax4.grid(True, alpha=0.3)
+        
+        plt.tight_layout()
+        plt.savefig(output_path, dpi=300, bbox_inches='tight', facecolor='white')
+        plt.close()
+        
+    except Exception as e:
+        logger.error(f"Error plotting selectability analysis: {str(e)}")
 
 def main():
     """Main function to run perturbation analysis"""
@@ -851,10 +896,8 @@ def main():
                         logger.info(f"Generated visualization: {plot_file}")
                         
                         # Plot selectability analysis
-                        plot_selectability_analysis(network_info['node_values'], 
-                                                   new_values,
-                                                   results['selectability'],
-                                                   output_dir)
+                        plot_selectability_analysis(results['selectability'], 
+                                                   output_dir / 'selectability_analysis.png')
                         
                     except Exception as e:
                         logger.error(f"Error in perturbation analysis: {str(e)}")

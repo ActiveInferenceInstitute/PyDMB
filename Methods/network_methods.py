@@ -1,8 +1,7 @@
 import numpy as np
 import networkx as nx
-import matplotlib.pyplot as plt
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import List, Tuple
 import logging
 import json
 import traceback

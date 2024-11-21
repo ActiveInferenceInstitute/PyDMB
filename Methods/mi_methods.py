@@ -219,20 +219,35 @@ def apply_all_MI_measures_from_values(node_values: np.ndarray) -> dict:
     
     return measures
 
-def plot_mi_timeseries(mi_scores_over_time, p, n, output_path):
-    """Plot mutual information timeseries for each method."""
-    plt.figure(figsize=(12, 8))
-    for method, scores in mi_scores_over_time.items():
-        avg_scores = np.mean(scores, axis=(1, 2))  # Average over node pairs
-        plt.plot(avg_scores, label=method, linewidth=2)
-    plt.title(f"Mutual Information Timeseries (p={p:.2f}, n={n})", fontsize=16)
-    plt.xlabel("Time Step", fontsize=14)
-    plt.ylabel("Average Mutual Information", fontsize=14)
-    plt.legend(fontsize=12)
-    plt.grid(True)
-    plt.tight_layout()
-    plt.savefig(output_path)
-    plt.close()
+def plot_mi_timeseries(mi_scores: np.ndarray, output_path: Path, title: str = None) -> None:
+    """Plot MI timeseries with proper error handling."""
+    try:
+        # Ensure output directory exists
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        
+        # Create new figure
+        plt.figure(figsize=(12, 6))
+        
+        # Plot each pair's MI over time
+        for i in range(mi_scores.shape[1]):
+            plt.plot(mi_scores[:, i], alpha=0.5, label=f'Pair {i}')
+            
+        plt.title(title or 'Mutual Information Time Series')
+        plt.xlabel('Time Step')
+        plt.ylabel('Mutual Information')
+        plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+        plt.grid(True, alpha=0.3)
+        
+        # Save with explicit draw
+        plt.draw()
+        plt.savefig(output_path, dpi=300, bbox_inches='tight')
+        plt.close()
+        
+        logger.info(f"MI time series plot saved to {output_path}")
+        
+    except Exception as e:
+        logger.error(f"Error generating visualization: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
 
 def plot_mi_heatmap(mi_matrix: np.ndarray, connect_frac: float, n: int, output_path: Path):
     """Plot heatmap of MI scores for a specific connectivity fraction and n."""
@@ -274,77 +289,38 @@ def calculate_mi_timeseries(node_states, mi_methods, connect_frac, n):
     logger.info(f"Completed calculation of mutual information timeseries for connect_frac={connect_frac:.2f}, n={n}")
     return mi_timeseries
 
-def plot_faceted_mi_timeseries(all_mi_scores: Dict, output_path: Path):
-    """Plot faceted mutual information timeseries for all connectivity fractions and node counts."""
+def plot_faceted_mi_timeseries(all_mi_scores: Dict, output_path: Path) -> None:
+    """Create faceted plot of MI time series."""
     try:
-        plt.figure(figsize=(15, 10))
-        
-        # Get number of unique p and n values
-        p_values = sorted(all_mi_scores.keys())
-        n_values = sorted(set(n for p in p_values for n in all_mi_scores[p].keys()))
-        
-        num_rows = len(p_values)
-        num_cols = len(n_values)
-        
-        # Create subplot grid
-        fig, axes = plt.subplots(num_rows, num_cols, 
-                                figsize=(5*num_cols, 4*num_rows),
-                                sharex=True, sharey=True)
-        
-        # Handle single row/column cases
-        if num_rows == 1 and num_cols == 1:
-            axes = np.array([[axes]])
-        elif num_rows == 1:
-            axes = axes.reshape(1, -1)
-        elif num_cols == 1:
-            axes = axes.reshape(-1, 1)
+        n_plots = len(all_mi_scores)
+        if n_plots == 0:
+            logger.warning("No MI scores to plot")
+            return
             
-        # Plot MI scores for each combination of p and n
-        for i, p in enumerate(p_values):
-            for j, n in enumerate(n_values):
-                if n in all_mi_scores[p]:
-                    mi_scores = all_mi_scores[p][n]
-                    ax = axes[i, j]
-                    
-                    # Handle both dictionary and numpy array formats
-                    if isinstance(mi_scores, dict):
-                        for method, scores in mi_scores.items():
-                            if isinstance(scores, np.ndarray):
-                                # For 3D array (time, nodes, nodes), take mean over node pairs
-                                if len(scores.shape) == 3:
-                                    avg_scores = np.mean(scores, axis=(1,2))
-                                else:
-                                    avg_scores = np.mean(scores, axis=1)
-                                ax.plot(avg_scores, label=method)
-                    else:
-                        # Handle numpy array directly
-                        if len(mi_scores.shape) == 3:
-                            avg_scores = np.mean(mi_scores, axis=(1,2))
-                        else:
-                            avg_scores = np.mean(mi_scores, axis=1)
-                        ax.plot(avg_scores, label='MI')
-                    
-                    ax.set_title(f'p={p:.2f}, n={n}')
-                    ax.grid(True)
-                    ax.legend()
-                    
-                    if i == num_rows - 1:
-                        ax.set_xlabel('Time Step')
-                    if j == 0:
-                        ax.set_ylabel('Average MI')
-        
+        fig, axes = plt.subplots(n_plots, 1, figsize=(12, 6*n_plots))
+        if n_plots == 1:
+            axes = [axes]
+            
+        for (p, n_dict), ax in zip(all_mi_scores.items(), axes):
+            for n, mi_scores in n_dict.items():
+                if isinstance(mi_scores, np.ndarray):
+                    for i in range(mi_scores.shape[1]):
+                        ax.plot(mi_scores[:, i], alpha=0.5, label=f'Pair {i}')
+                        
+                ax.set_title(f'MI Time Series (p={p}, n={n})')
+                ax.set_xlabel('Time Step')
+                ax.set_ylabel('Mutual Information')
+                ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+                ax.grid(True, alpha=0.3)
+                
         plt.tight_layout()
-        output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
         plt.savefig(output_path, dpi=300, bbox_inches='tight')
         plt.close()
         
         logger.info(f"Faceted MI timeseries plot saved to {output_path}")
         
     except Exception as e:
-        logger.error(f"Error in plot_faceted_mi_timeseries: {str(e)}")
-        logger.error(traceback.format_exc())
-        plt.close('all')
+        logger.error(f"Error generating faceted MI plot: {str(e)}")
 
 def plot_dyad_traces(scores_array: np.ndarray, p: float, n: int, output_path: Path):
     """
@@ -428,7 +404,7 @@ def generate_faceted_mi_timeseries(simulation_results: Dict, output_dir: Path):
             graph_output_dir.mkdir(parents=True, exist_ok=True)
             
             # Generate individual plots
-            plot_mi_timeseries(mi_scores, connect_frac, n, graph_output_dir / f'mi_timeseries.png')
+            plot_mi_timeseries(mi_scores, graph_output_dir / f'mi_timeseries.png')
             plot_mi_heatmap(mi_scores[-1]['mi_matrix'], connect_frac, n, graph_output_dir / f'mi_heatmap.png')
             plot_dyad_traces(mi_scores, connect_frac, n, graph_output_dir / f'dyad_traces.png')
             
@@ -1087,204 +1063,397 @@ def analyze_perturbation_effects(original_values: np.ndarray,
             }
         }
 
-def calculate_mi_timeseries(node_values: np.ndarray, mi_methods: dict = None) -> np.ndarray:
-    """
-    Calculate MI between all node pairs over time using multiple methods.
-    
-    Args:
-        node_values: Node state values array (time_steps, n_nodes)
-        mi_methods: Dictionary of MI calculation methods to use
-                   If None, uses default kraskov_mi method
-        
-    Returns:
-        np.ndarray: MI values array (time_steps, n_nodes, n_nodes)
-    """
-    time_steps, n_nodes = node_values.shape
-    mi_values = np.zeros((time_steps, n_nodes, n_nodes))
-    
-    # Use default method if none specified
-    if mi_methods is None:
-        mi_methods = {'kraskov': kraskov_mi}
-    
-    # Use sliding window for temporal MI calculation
-    window_size = min(20, time_steps)  # Adaptive window size
-    
+def calculate_mi_timeseries(node_values: np.ndarray, window_size: int = 20) -> Dict[str, np.ndarray]:
+    """Calculate MI time series using multiple estimators with sliding window."""
     try:
-        for t in range(time_steps):
-            # Define window boundaries
-            start_idx = max(0, t - window_size + 1)
-            window_data = node_values[start_idx:t + 1]
+        if not isinstance(node_values, np.ndarray):
+            raise ValueError("Input must be numpy array")
             
-            for i in range(n_nodes):
-                for j in range(i + 1, n_nodes):  # Calculate only upper triangle
-                    # Calculate MI using each method and take average
-                    mi_estimates = []
-                    
-                    for method in mi_methods.values():
-                        try:
-                            mi = method(window_data[:, i], window_data[:, j])
-                            if not np.isnan(mi) and not np.isinf(mi):
-                                mi_estimates.append(mi)
-                        except Exception as e:
-                            logger.debug(f"MI calculation failed for method {method.__name__}: {str(e)}")
-                    
-                    # Use average of successful calculations
-                    if mi_estimates:
-                        avg_mi = np.mean(mi_estimates)
-                        mi_values[t, i, j] = avg_mi
-                        mi_values[t, j, i] = avg_mi  # Symmetric matrix
-    
-    except Exception as e:
-        logger.error(f"Error in MI timeseries calculation: {str(e)}")
-        logger.error(traceback.format_exc())
-    
-    return mi_values
-
-# Add this function to mi_methods.py
-
-def plot_perturbation_analysis(results: Dict,
-                             config: PerturbationConfig,
-                             original_values: np.ndarray,
-                             perturbed_values: np.ndarray,
-                             output_dir: Path) -> None:
-    """
-    Create comprehensive visualization of perturbation analysis results.
-    
-    Args:
-        results: Dictionary containing analysis results
-        config: Configuration object with perturbation parameters
-        original_values: Original node state values
-        perturbed_values: Perturbed node state values
-        output_dir: Directory to save outputs
-    """
-    try:
-        # Calculate all pairwise correlations and MI
-        n_nodes = len(original_values[0])
-        orig_corr = np.corrcoef(original_values.T)
-        pert_corr = np.corrcoef(perturbed_values.T)
-        
-        # Calculate MI matrices
-        orig_mi = np.zeros((n_nodes, n_nodes))
-        pert_mi = np.zeros((n_nodes, n_nodes))
-        
-        for i in range(n_nodes):
-            for j in range(n_nodes):
-                if i != j:
-                    orig_mi[i,j] = calculate_mutual_information(
-                        original_values[:,i].reshape(-1,1),
-                        original_values[:,j]
-                    )
-                    pert_mi[i,j] = calculate_mutual_information(
-                        perturbed_values[:,i].reshape(-1,1),
-                        perturbed_values[:,j]
-                    )
-        
-        # Create visualization
-        plt.style.use('default')
-        colors = ['#0077BB', '#EE7733', '#009988', '#CC3311']
-        
-        fig = plt.figure(figsize=(20, 16))
-        gs = plt.GridSpec(3, 2, height_ratios=[1, 1.2, 1])
-        
-        # 1. Network Topology Changes
-        ax1 = fig.add_subplot(gs[0, 0])
-        topology_data = pd.DataFrame({
-            'Node': config.target_nodes,
-            'Original Connections': [np.sum(orig_corr[node] > 0.1) for node in config.target_nodes],
-            'Perturbed Connections': [np.sum(pert_corr[node] > 0.1) for node in config.target_nodes]
-        })
-        
-        topology_data.plot(x='Node', y=['Original Connections', 'Perturbed Connections'], 
-                         kind='bar', ax=ax1, color=colors[:2])
-        ax1.set_title('Network Topology Changes', fontsize=12, pad=20)
-        ax1.set_ylabel('Number of Connections', fontsize=10)
-        ax1.tick_params(labelsize=9)
-        ax1.legend(fontsize=9)
-        
-        # 2. Information Flow Analysis
-        ax2 = fig.add_subplot(gs[0, 1])
-        info_flow_data = pd.DataFrame({
-            'Node': config.target_nodes,
-            'Original MI': [np.mean(orig_mi[node]) for node in config.target_nodes],
-            'Perturbed MI': [np.mean(pert_mi[node]) for node in config.target_nodes]
-        })
-        
-        info_flow_data.plot(x='Node', y=['Original MI', 'Perturbed MI'],
-                          kind='bar', ax=ax2, color=colors[2:])
-        ax2.set_title('Information Flow Changes', fontsize=12, pad=20)
-        ax2.set_ylabel('Mean Mutual Information', fontsize=10)
-        ax2.tick_params(labelsize=9)
-        ax2.legend(fontsize=9)
-        
-        # 3. Time Series Analysis
-        ax3 = fig.add_subplot(gs[1, :])
-        for node in config.target_nodes:
-            ax3.plot(original_values[:, node], 
-                    label=f'Original Node {node}', alpha=0.7)
-            ax3.plot(perturbed_values[:, node], 
-                    label=f'Perturbed Node {node}', 
-                    linestyle='--', alpha=0.7)
-        
-        ax3.set_title('Node State Evolution', fontsize=12, pad=20)
-        ax3.set_xlabel('Time Step', fontsize=10)
-        ax3.set_ylabel('Node State', fontsize=10)
-        ax3.tick_params(labelsize=9)
-        ax3.legend(fontsize=9, bbox_to_anchor=(1.05, 1), loc='upper left')
-        
-        # 4. MI Difference Heatmaps
-        ax4 = fig.add_subplot(gs[2, 0])
-        sns.heatmap(orig_mi, ax=ax4, cmap='RdBu_r', center=0)
-        ax4.set_title('Original MI Matrix', fontsize=12, pad=20)
-        
-        ax5 = fig.add_subplot(gs[2, 1])
-        sns.heatmap(pert_mi - orig_mi, ax=ax5, cmap='RdBu_r', center=0)
-        ax5.set_title('MI Changes', fontsize=12, pad=20)
-        
-        # Add summary statistics
-        stats_text = (
-            f"Summary Statistics:\n"
-            f"Mean Topology Change: {np.mean(abs(topology_data['Perturbed Connections'] - topology_data['Original Connections'])):.2f}\n"
-            f"Mean MI Change: {np.mean(abs(pert_mi - orig_mi)):.2f}\n"
-            f"Max MI Change: {np.max(abs(pert_mi - orig_mi)):.2f}"
-        )
-        
-        plt.figtext(0.02, 0.02, stats_text, fontsize=10,
-                   bbox=dict(facecolor='white', alpha=0.8, edgecolor='gray'))
-        
-        # Save plots and data
-        plt.tight_layout()
-        plt.savefig(output_dir / 'perturbation_metrics.png', bbox_inches='tight', dpi=300)
-        plt.close()
-        
-        # Save numerical data
-        results_data = {
-            'topology_changes': topology_data.to_dict(),
-            'information_flow': info_flow_data.to_dict(),
-            'mi_matrices': {
-                'original': orig_mi.tolist(),
-                'perturbed': pert_mi.tolist(),
-                'difference': (pert_mi - orig_mi).tolist()
-            },
-            'correlation_matrices': {
-                'original': orig_corr.tolist(),
-                'perturbed': pert_corr.tolist(),
-                'difference': (pert_corr - orig_corr).tolist()
-            }
+        n_timesteps, n_nodes = node_values.shape
+        if n_timesteps < window_size:
+            raise ValueError(f"Not enough timesteps ({n_timesteps}) for window size {window_size}")
+            
+        n_pairs = (n_nodes * (n_nodes - 1)) // 2
+        if n_pairs == 0:
+            raise ValueError("No node pairs available for MI calculation")
+            
+        # Initialize results with proper size
+        mi_scores = {
+            'kraskov': np.zeros((n_timesteps, n_pairs)),
+            'binned': np.zeros((n_timesteps, n_pairs)),
+            'gaussian': np.zeros((n_timesteps, n_pairs))
         }
         
-        with open(output_dir / 'perturbation_analysis.json', 'w') as f:
-            json.dump(results_data, f, indent=2)
-        
-        logger.info(f"Successfully saved perturbation analysis to {output_dir}")
+        # Calculate MI for each time window
+        for t in range(window_size, n_timesteps):
+            window = node_values[t-window_size:t]
+            pair_idx = 0
+            
+            for i in range(n_nodes):
+                for j in range(i+1, n_nodes):
+                    try:
+                        # Get window data for pair
+                        x = window[:, i].reshape(-1, 1)
+                        y = window[:, j]
+                        
+                        if len(x) == 0 or len(y) == 0:
+                            logger.warning(f"Empty data for pair ({i},{j}) at time {t}")
+                            continue
+                            
+                        # 1. Kraskov estimator
+                        mi_scores['kraskov'][t, pair_idx] = mutual_info_regression(
+                            x, y, random_state=42, n_neighbors=3
+                        )[0]
+                        
+                        # 2. Binned estimator
+                        hist_2d = np.histogram2d(
+                            x.ravel(), y, 
+                            bins=min(20, len(x)//5),
+                            density=True
+                        )[0]
+                        mi_scores['binned'][t, pair_idx] = calculate_binned_mi(hist_2d)
+                        
+                        # 3. Gaussian estimator
+                        mi_scores['gaussian'][t, pair_idx] = calculate_gaussian_mi(
+                            x.ravel(), y
+                        )
+                        
+                        pair_idx += 1
+                        
+                    except Exception as e:
+                        logger.error(f"Error calculating MI for pair ({i},{j}) at time {t}: {str(e)}")
+                        # Use previous value or zero
+                        for method in mi_scores:
+                            mi_scores[method][t, pair_idx] = (
+                                mi_scores[method][t-1, pair_idx] if t > 0 else 0.0
+                            )
+                        pair_idx += 1
+                        
+        # Validate results
+        for method, scores in mi_scores.items():
+            if np.any(np.isnan(scores)):
+                logger.warning(f"NaN values found in {method} MI scores")
+                scores[np.isnan(scores)] = 0.0
+            if np.any(np.isinf(scores)):
+                logger.warning(f"Inf values found in {method} MI scores")
+                scores[np.isinf(scores)] = 0.0
+                
+        return mi_scores
         
     except Exception as e:
-        logger.error(f"Error in plot_perturbation_analysis: {str(e)}")
-        logger.error(traceback.format_exc())
+        logger.error(f"Error calculating MI time series: {str(e)}")
+        return {
+            'kraskov': np.zeros((n_timesteps, 1)),
+            'binned': np.zeros((n_timesteps, 1)),
+            'gaussian': np.zeros((n_timesteps, 1))
+        }
+
+def calculate_binned_mi(hist_2d: np.ndarray) -> float:
+    """Calculate MI using binned histogram approach with improved handling."""
+    try:
+        if hist_2d.size == 0:
+            return 0.0
+            
+        # Add small constant to avoid log(0)
+        hist_2d = hist_2d + 1e-10
+        
+        # Calculate marginal probabilities
+        px = np.sum(hist_2d, axis=1)
+        py = np.sum(hist_2d, axis=0)
+        
+        # Ensure proper normalization
+        pxy = hist_2d / np.sum(hist_2d)
+        px = px / np.sum(px)
+        py = py / np.sum(py)
+        
+        # Calculate MI with bounds checking
+        mi = 0.0
+        for i in range(hist_2d.shape[0]):
+            for j in range(hist_2d.shape[1]):
+                if pxy[i,j] > 0 and px[i] > 0 and py[j] > 0:
+                    mi += pxy[i,j] * np.log2(pxy[i,j] / (px[i] * py[j]))
+                    
+        return float(np.clip(mi, 0.0, None))
+        
+    except Exception as e:
+        logger.error(f"Error in binned MI calculation: {str(e)}")
+        return 0.0
+
+def calculate_gaussian_mi(x: np.ndarray, y: np.ndarray) -> float:
+    """Calculate MI assuming Gaussian distributions with robust handling."""
+    try:
+        if len(x) == 0 or len(y) == 0:
+            return 0.0
+            
+        # Add small noise to prevent constant values
+        x = x + np.random.normal(0, 1e-10, x.shape)
+        y = y + np.random.normal(0, 1e-10, y.shape)
+        
+        # Calculate correlation coefficient with bounds checking
+        if np.std(x) == 0 or np.std(y) == 0:
+            return 0.0
+            
+        corr = np.corrcoef(x, y)[0,1]
+        
+        # Handle invalid correlation
+        if np.isnan(corr) or np.isinf(corr):
+            return 0.0
+            
+        # MI for Gaussian variables
+        if abs(corr) >= 1:
+            return 0.0
+            
+        mi = -0.5 * np.log(1 - corr**2)
+        return float(np.clip(mi, 0.0, None))
+        
+    except Exception as e:
+        logger.error(f"Error in Gaussian MI calculation: {str(e)}")
+        return 0.0
+
+def analyze_mi_dynamics(mi_scores: Dict[str, np.ndarray]) -> Dict:
+    """
+    Analyze temporal dynamics of MI scores.
+    
+    Args:
+        mi_scores: Dictionary mapping estimator names to MI score arrays
+        
+    Returns:
+        Dict containing temporal analysis metrics
+    """
+    results = {}
+    
+    for estimator, scores in mi_scores.items():
+        # Calculate temporal statistics
+        results[estimator] = {
+            'mean_mi': float(np.mean(scores)),
+            'std_mi': float(np.std(scores)),
+            'temporal_variance': float(np.var(np.diff(scores, axis=0))),
+            'temporal_correlation': float(np.corrcoef(scores[:-1].ravel(), 
+                                                    scores[1:].ravel())[0,1]),
+            'stationarity': float(np.mean(np.abs(np.diff(np.mean(scores, axis=1)))))
+        }
+        
+    return results
+
+def generate_mi_visualizations(mi_scores: Dict[str, np.ndarray], 
+                             output_dir: Path,
+                             title_prefix: str = "") -> None:
+    """Generate comprehensive MI visualizations with temporal analysis."""
+    try:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        
+        for estimator, scores in mi_scores.items():
+            # 1. Time Series Plot
+            plt.figure(figsize=(12, 6))
+            for i in range(scores.shape[1]):
+                plt.plot(scores[:, i], alpha=0.5, label=f'Pair {i}')
+            plt.title(f'{title_prefix}MI Time Series ({estimator})')
+            plt.xlabel('Time Step')
+            plt.ylabel('Mutual Information')
+            plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+            plt.grid(True, alpha=0.3)
+            plt.savefig(output_dir / f"mi_timeseries_{estimator}.png", 
+                       dpi=300, bbox_inches='tight')
+            plt.close()
+            
+            # 2. MI Heatmap
+            plt.figure(figsize=(10, 8))
+            sns.heatmap(scores.T, cmap='viridis', 
+                       xticklabels=50, yticklabels=True,
+                       cbar_kws={'label': 'Mutual Information'})
+            plt.title(f'{title_prefix}MI Heatmap ({estimator})')
+            plt.xlabel('Time Step')
+            plt.ylabel('Node Pair')
+            plt.savefig(output_dir / f"mi_heatmap_{estimator}.png",
+                       dpi=300, bbox_inches='tight')
+            plt.close()
+            
+            # 3. Temporal Evolution
+            plt.figure(figsize=(10, 6))
+            plt.plot(np.mean(scores, axis=1), label='Mean MI')
+            plt.fill_between(range(len(scores)), 
+                           np.mean(scores, axis=1) - np.std(scores, axis=1),
+                           np.mean(scores, axis=1) + np.std(scores, axis=1),
+                           alpha=0.3)
+            plt.title(f'{title_prefix}MI Temporal Evolution ({estimator})')
+            plt.xlabel('Time Step')
+            plt.ylabel('Mean MI')
+            plt.grid(True, alpha=0.3)
+            plt.savefig(output_dir / f"mi_evolution_{estimator}.png",
+                       dpi=300, bbox_inches='tight')
+            plt.close()
+            
+        logger.info(f"Generated MI visualizations in {output_dir}")
+        
+    except Exception as e:
+        logger.error(f"Error generating MI visualizations: {str(e)}")
+
+def calculate_mi_relationships(node_values: np.ndarray, 
+                             window_size: int = 20) -> Dict[str, np.ndarray]:
+    """Calculate MI relationships between nodes over time."""
+    try:
+        if not isinstance(node_values, np.ndarray):
+            raise ValueError("Input must be numpy array")
+            
+        n_nodes = node_values.shape[1]
+        n_timesteps = len(node_values)
+        relationships = {}
+        
+        for i in range(n_nodes):
+            for j in range(i+1, n_nodes):
+                key = f"{i}-{j}"
+                mi_scores = np.zeros(n_timesteps)
+                
+                for t in range(window_size, n_timesteps):
+                    window_i = node_values[t-window_size:t, i]
+                    window_j = node_values[t-window_size:t, j]
+                    
+                    try:
+                        mi = mutual_info_regression(
+                            window_i.reshape(-1, 1),
+                            window_j,
+                            random_state=42
+                        )[0]
+                        mi_scores[t] = mi
+                    except Exception as e:
+                        logger.error(f"Error calculating MI for pair {key} at time {t}: {str(e)}")
+                        mi_scores[t] = mi_scores[t-1] if t > 0 else 0
+                        
+                relationships[key] = mi_scores
+                
+        return relationships
+        
+    except Exception as e:
+        logger.error(f"Error calculating MI relationships: {str(e)}")
+        return {}
+
+def plot_faceted_mi_timeseries(all_mi_scores: Dict, output_path: Path) -> None:
+    """Create faceted plot of MI time series."""
+    try:
+        n_plots = len(all_mi_scores)
+        if n_plots == 0:
+            logger.warning("No MI scores to plot")
+            return
+            
+        fig, axes = plt.subplots(n_plots, 1, figsize=(12, 6*n_plots))
+        if n_plots == 1:
+            axes = [axes]
+            
+        for (p, n_dict), ax in zip(all_mi_scores.items(), axes):
+            for n, mi_scores in n_dict.items():
+                if isinstance(mi_scores, np.ndarray):
+                    for i in range(mi_scores.shape[1]):
+                        ax.plot(mi_scores[:, i], alpha=0.5, label=f'Pair {i}')
+                        
+                ax.set_title(f'MI Time Series (p={p}, n={n})')
+                ax.set_xlabel('Time Step')
+                ax.set_ylabel('Mutual Information')
+                ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+                ax.grid(True, alpha=0.3)
+                
+        plt.tight_layout()
+        plt.savefig(output_path, dpi=300, bbox_inches='tight')
+        plt.close()
+        
+        logger.info(f"Faceted MI timeseries plot saved to {output_path}")
+        
+    except Exception as e:
+        logger.error(f"Error generating faceted MI plot: {str(e)}")
+
+def plot_mi_network(mi_scores: np.ndarray,
+                   graph_matrix: np.ndarray,
+                   output_path: Path) -> None:
+    """Create network visualization with MI-weighted edges."""
+    try:
+        G = nx.from_numpy_array(graph_matrix)
+        pos = nx.spring_layout(G)
+        
+        # Calculate edge weights from MI
+        edge_weights = []
+        for (i, j) in G.edges():
+            pair_idx = get_pair_index(i, j, graph_matrix.shape[0])
+            if pair_idx < mi_scores.shape[1]:
+                weight = np.mean(mi_scores[:, pair_idx])
+            else:
+                weight = 0
+            edge_weights.append(weight)
+            
+        # Normalize weights for visualization
+        if edge_weights:
+            max_weight = max(edge_weights)
+            edge_weights = [w/max_weight for w in edge_weights]
+            
+        plt.figure(figsize=(12, 12))
+        nx.draw(G, pos,
+               node_color='lightblue',
+               node_size=1000,
+               width=edge_weights,
+               edge_color=edge_weights,
+               edge_cmap=plt.cm.viridis,
+               with_labels=True,
+               font_size=12)
+               
+        plt.savefig(output_path, dpi=300, bbox_inches='tight')
+        plt.close()
+        
+        logger.info(f"MI network visualization saved to {output_path}")
+        
+    except Exception as e:
+        logger.error(f"Error plotting MI network: {str(e)}")
+
+def get_pair_index(i: int, j: int, n_nodes: int) -> int:
+    """Get the index for a node pair in the MI scores array."""
+    if i > j:
+        i, j = j, i
+    return i * (n_nodes - 1) + j - (i + 1)
+
+def calculate_node_mi_stats(mi_scores: np.ndarray, 
+                          graph_matrix: np.ndarray) -> Dict:
+    """
+    Calculate node-wise MI statistics.
+    
+    Args:
+        mi_scores (np.ndarray): Array of MI scores over time for each node pair
+        graph_matrix (np.ndarray): Adjacency matrix of the network
+        
+    Returns:
+        Dict: Node-wise MI statistics including mean, max, temporal variance, and degree
+    """
+    try:
+        n_nodes = graph_matrix.shape[0]
+        node_stats = {}
+        
+        for i in range(n_nodes):
+            # Get MI scores for all pairs involving this node
+            node_pairs = []
+            for j in range(n_nodes):
+                if i != j:
+                    pair_idx = get_pair_index(i, j, n_nodes)
+                    if pair_idx < mi_scores.shape[1]:
+                        node_pairs.append(mi_scores[:, pair_idx])
+                        
+            if node_pairs:
+                node_pairs = np.array(node_pairs)
+                node_stats[str(i)] = {
+                    'mean_mi': float(np.mean(node_pairs)),
+                    'max_mi': float(np.max(node_pairs)),
+                    'temporal_variance': float(np.var(node_pairs, axis=1).mean()),
+                    'degree': int(np.sum(graph_matrix[i])),
+                    'weighted_mi': float(np.mean(node_pairs * np.sum(graph_matrix[i]))),
+                    'mi_stability': float(1.0 - np.std(node_pairs) / (np.mean(node_pairs) + 1e-10))
+                }
+                
+        return node_stats
+        
+    except Exception as e:
+        logger.error(f"Error calculating node MI stats: {str(e)}")
+        return {}
 
 __all__ = [
     'apply_all_MI_measures', 'calculate_mi_matrix', 'kraskov_mi', 'correlation_based_mi',
     'calculate_mi_matrix_from_values', 'apply_all_MI_measures_from_values',
     'plot_mi_timeseries', 'plot_mi_heatmap', 'calculate_mi_timeseries',
-    'plot_faceted_mi_timeseries', 'generate_faceted_mi_timeseries', 'calculate_mi_relationships'
+    'plot_faceted_mi_timeseries', 'generate_faceted_mi_timeseries', 'calculate_mi_relationships',
+    'calculate_node_mi_stats', 'plot_mi_network', 'get_pair_index'
 ]
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Dict, Optional
 import json
 from .markov_blanket_methods import analyze_markov_blanket
-from .utilities import extract_params, convert_to_serializable
+from .analysis_utils import convert_to_serializable
 
 logger = logging.getLogger(__name__)
 

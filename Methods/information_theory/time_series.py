@@ -1,63 +1,106 @@
 """Time series MI analysis."""
 import numpy as np
-from typing import Dict, List
+from typing import Dict, List, Optional, Union
 import logging
 from .estimators import kraskov_estimator, binned_estimator, gaussian_estimator
 
 logger = logging.getLogger(__name__)
 
-def calculate_mi_timeseries(node_values: np.ndarray, window_size: int = 20) -> Dict[str, np.ndarray]:
-    """Calculate MI time series using multiple estimators."""
+def calculate_mi_timeseries(data: np.ndarray, 
+                          window_size: Optional[int] = None,
+                          method: str = 'kraskov') -> Union[float, np.ndarray]:
+    """Calculate MI over time series with adaptive window size."""
     try:
-        if not isinstance(node_values, np.ndarray):
+        if not isinstance(data, np.ndarray):
             raise ValueError("Input must be numpy array")
             
-        n_timesteps, n_nodes = node_values.shape
-        if n_timesteps < window_size:
-            raise ValueError(f"Not enough timesteps ({n_timesteps}) for window size {window_size}")
+        n_timesteps = len(data)
+        if n_timesteps < 2:
+            logger.error("Not enough timesteps for MI calculation")
+            return 0.0
             
-        n_pairs = (n_nodes * (n_nodes - 1)) // 2
-        if n_pairs == 0:
-            raise ValueError("No node pairs available for MI calculation")
+        # Validate data shape
+        if data.shape[1] != 2:
+            raise ValueError(f"Expected 2 variables, got {data.shape[1]}")
             
-        # Initialize results
-        mi_scores = {
-            'kraskov': np.zeros((n_timesteps, n_pairs)),
-            'binned': np.zeros((n_timesteps, n_pairs)),
-            'gaussian': np.zeros((n_timesteps, n_pairs))
+        # Extract the two time series
+        x = data[:, 0].copy()
+        y = data[:, 1].copy()
+        
+        # Normalize data
+        x = (x - np.mean(x)) / (np.std(x) + 1e-10)
+        y = (y - np.mean(y)) / (np.std(y) + 1e-10)
+            
+        # Check for constant signals with relaxed threshold
+        if np.std(x) < 1e-6 or np.std(y) < 1e-6:  # Relaxed threshold
+            logger.debug("Near-constant signal detected")
+            return 0.0
+            
+        # Determine minimum required samples based on method
+        min_samples = {
+            'kraskov': 50,  # KSG needs more samples for reliable estimation
+            'gaussian': 10,
+            'binned': 20
         }
         
-        estimators = {
-            'kraskov': kraskov_estimator,
-            'binned': binned_estimator,
-            'gaussian': gaussian_estimator
-        }
+        # Automatically determine window size if not provided
+        if window_size is None:
+            window_size = min(n_timesteps // 2, 
+                            max(min_samples[method], n_timesteps // 5))
         
-        # Calculate MI for each window
-        for t in range(window_size, n_timesteps):
-            window = node_values[t-window_size:t]
-            pair_idx = 0
+        # Ensure minimum window size for method
+        if window_size < min_samples[method]:
+            if method == 'kraskov':
+                logger.debug(f"Switching to Gaussian estimator due to small sample size ({window_size})")
+                method = 'gaussian'
+            else:
+                window_size = min_samples[method]
+                
+        logger.debug(f"Using {method} estimator with window size {window_size}")
+        
+        # Calculate MI for each window with overlap
+        mi_scores = []
+        step_size = max(1, window_size // 4)  # 75% overlap between windows
+        
+        for t in range(window_size, n_timesteps, step_size):
+            window_x = x[t-window_size:t]
+            window_y = y[t-window_size:t]
             
-            for i in range(n_nodes):
-                for j in range(i+1, n_nodes):
-                    try:
-                        x = window[:, i]
-                        y = window[:, j]
-                        
-                        for method, estimator in estimators.items():
-                            mi_scores[method][t, pair_idx] = estimator(x, y)
-                            
-                        pair_idx += 1
-                        
-                    except Exception as e:
-                        logger.error(f"Error calculating MI for pair ({i},{j}) at time {t}: {str(e)}")
-                        pair_idx += 1
-                        
-        return mi_scores
+            # Skip windows with near-constant signals
+            if np.std(window_x) < 1e-6 or np.std(window_y) < 1e-6:
+                continue
+                
+            try:
+                # Calculate MI using specified method
+                mi_value = 0.0
+                if method == 'kraskov':
+                    mi_value = float(kraskov_estimator(window_x, window_y))
+                elif method == 'gaussian':
+                    mi_value = float(gaussian_estimator(window_x, window_y))
+                elif method == 'binned':
+                    mi_value = float(binned_estimator(window_x, window_y))
+                else:
+                    raise ValueError(f"Unknown MI estimation method: {method}")
+                
+                if mi_value > 0 and not np.isnan(mi_value) and not np.isinf(mi_value):
+                    mi_scores.append(mi_value)
+                    
+            except Exception as e:
+                logger.debug(f"Error in window MI calculation: {str(e)}")
+                continue
+                
+        if not mi_scores:
+            logger.debug("No valid MI scores calculated")
+            return 0.0
+            
+        # Return mean MI if only one score, otherwise return array
+        if len(mi_scores) == 1:
+            return float(mi_scores[0])
+        return np.array(mi_scores, dtype=np.float64)
         
     except Exception as e:
         logger.error(f"Error calculating MI time series: {str(e)}")
-        return {name: np.zeros((n_timesteps, 1)) for name in ['kraskov', 'binned', 'gaussian']} 
+        return 0.0
 
 def calculate_mi_relationships(node_values: np.ndarray, 
                              window_size: int = 20) -> Dict[str, np.ndarray]:
@@ -74,28 +117,29 @@ def calculate_mi_relationships(node_values: np.ndarray,
             for j in range(i+1, n_nodes):
                 key = f"{i}-{j}"
                 mi_scores = {
-                    'kraskov': np.zeros(n_timesteps),
-                    'binned': np.zeros(n_timesteps),
-                    'gaussian': np.zeros(n_timesteps)
+                    'kraskov': np.zeros(n_timesteps, dtype=np.float64),
+                    'binned': np.zeros(n_timesteps, dtype=np.float64),
+                    'gaussian': np.zeros(n_timesteps, dtype=np.float64)
                 }
                 
                 for t in range(window_size, n_timesteps):
                     window_i = node_values[t-window_size:t, i]
                     window_j = node_values[t-window_size:t, j]
                     
+                    pair_data = np.column_stack([window_i, window_j])
+                    
                     try:
-                        # Calculate MI using each estimator
-                        mi_scores['kraskov'][t] = kraskov_estimator(window_i, window_j)
-                        mi_scores['binned'][t] = binned_estimator(window_i, window_j)
-                        mi_scores['gaussian'][t] = gaussian_estimator(window_i, window_j)
-                        
+                        # Calculate MI using each method
+                        for method in mi_scores.keys():
+                            mi_value = calculate_mi_timeseries(pair_data, method=method)
+                            if isinstance(mi_value, np.ndarray):
+                                mi_scores[method][t] = float(np.mean(mi_value))
+                            else:
+                                mi_scores[method][t] = float(mi_value)
+                                
                     except Exception as e:
                         logger.error(f"Error calculating MI for pair {key} at time {t}: {str(e)}")
-                        # Use previous values or zero
-                        for method in mi_scores:
-                            mi_scores[method][t] = (
-                                mi_scores[method][t-1] if t > 0 else 0.0
-                            )
+                        continue
                         
                 relationships[key] = mi_scores
                 

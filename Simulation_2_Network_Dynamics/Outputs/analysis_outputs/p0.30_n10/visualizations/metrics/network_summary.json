@@ -1,0 +1,12 @@
+{
+  "network": {
+    "density": 0.5111111111111111,
+    "clustering": 0.5166666666666666,
+    "efficiency": 0.4925925925925927
+  },
+  "dynamics": {
+    "mean_sync": 0.0,
+    "state_variance": 0.007643428715322994,
+    "temporal_stability": 0.9968538327042047
+  }
+}

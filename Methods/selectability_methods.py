@@ -49,7 +49,7 @@ References:
 """
 
 import numpy as np
-from typing import Dict, List, Tuple, Any
+from typing import Dict, List, Tuple, Any, Optional
 import logging
 from scipy.stats import entropy, pearsonr
 from sklearn.preprocessing import KBinsDiscretizer
@@ -59,6 +59,9 @@ from pathlib import Path
 import pandas as pd
 import warnings
 import matplotlib.gridspec as gridspec
+import networkx as nx
+from .information_theory.time_series import calculate_mi_timeseries
+from .information_theory.estimators import calculate_gaussian_te
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -490,3 +493,256 @@ def plot_burn_in_effect(original_data: np.ndarray,
     plt.tight_layout()
     plt.savefig(output_path)
     plt.close() 
+
+def calculate_selectability_dynamics(node_values: np.ndarray,
+                                  window_size: Optional[int] = None) -> Dict:
+    """Calculate selectability dynamics over time."""
+    try:
+        if window_size is None:
+            window_size = min(20, len(node_values) // 10)
+            
+        results = []
+        for t in range(window_size, len(node_values), window_size // 2):
+            window = node_values[t-window_size:t]
+            
+            # Calculate selectability metrics for this window
+            metrics = {
+                'time': t,
+                'autonomy': calculate_autonomy(window),
+                'adaptability': calculate_adaptability(window),
+                'coherence': calculate_coherence(window)
+            }
+            results.append(metrics)
+            
+        return {'temporal_metrics': results}
+        
+    except Exception as e:
+        logger.error(f"Error calculating selectability dynamics: {str(e)}")
+        return {'temporal_metrics': []}
+
+def calculate_selectability_transitions(node_values: np.ndarray,
+                                     graph_matrix: np.ndarray) -> Dict:
+    """Analyze selectability transitions in network."""
+    try:
+        n_nodes = len(graph_matrix)
+        transitions = {}
+        
+        for node in range(n_nodes):
+            node_transitions = analyze_node_transitions(
+                node_values[:, node],
+                node_values,
+                graph_matrix[node]
+            )
+            transitions[str(node)] = node_transitions
+            
+        return transitions
+        
+    except Exception as e:
+        logger.error(f"Error calculating selectability transitions: {str(e)}")
+        return {}
+
+def calculate_autonomy(time_series: np.ndarray) -> float:
+    """Calculate autonomy of a time series."""
+    try:
+        # Ensure input is a numpy array of floats
+        if isinstance(time_series, list):
+            time_series = np.array(time_series)
+        elif isinstance(time_series, dict):
+            logger.error("Received dictionary instead of time series data")
+            return 0.0
+            
+        # Convert to 1D array if needed
+        if time_series.ndim > 1:
+            time_series = np.mean(time_series, axis=1)
+            
+        # Ensure float type
+        time_series = time_series.astype(np.float64)
+        
+        # Remove any NaN or Inf values
+        time_series = time_series[~np.isnan(time_series) & ~np.isinf(time_series)]
+        
+        if len(time_series) < 2:
+            logger.warning("Insufficient data points for autonomy calculation")
+            return 0.0
+            
+        # Calculate autocorrelation and entropy
+        autocorr = np.correlate(time_series, time_series, mode='full')
+        autocorr = autocorr[len(autocorr)//2:]
+        
+        # Normalize autocorrelation
+        if autocorr[0] != 0:
+            autocorr = autocorr / autocorr[0]
+        else:
+            return 0.0
+        
+        # Calculate decay rate of autocorrelation
+        decay_rate = -np.polyfit(range(len(autocorr)), 
+                                np.log(np.abs(autocorr) + 1e-10), 
+                                1)[0]
+        
+        # Calculate entropy of distribution
+        hist, _ = np.histogram(time_series, bins='auto', density=True)
+        series_entropy = entropy(hist + 1e-10)
+        
+        # Combine metrics
+        autonomy = decay_rate * series_entropy
+        return float(autonomy)
+        
+    except Exception as e:
+        logger.error(f"Error calculating autonomy: {str(e)}")
+        return 0.0
+
+def calculate_adaptability(time_series: np.ndarray) -> float:
+    """Calculate adaptability of a time series."""
+    try:
+        # Calculate state space exploration
+        state_range = np.ptp(time_series)
+        state_variance = np.var(time_series)
+        
+        # Calculate state transitions
+        transitions = np.diff(time_series)
+        transition_variance = np.var(transitions)
+        
+        # Combine metrics
+        adaptability = state_range * state_variance * transition_variance
+        return float(adaptability)
+        
+    except Exception as e:
+        logger.error(f"Error calculating adaptability: {str(e)}")
+        return 0.0
+
+def calculate_coherence(time_series: np.ndarray) -> float:
+    """Calculate temporal coherence of a time series."""
+    try:
+        # Calculate temporal correlation structure
+        n_samples = len(time_series)
+        window_size = min(20, n_samples // 4)
+        coherence = 0.0
+        
+        for lag in range(1, window_size):
+            correlation = np.corrcoef(time_series[:-lag], time_series[lag:])[0, 1]
+            coherence += np.abs(correlation) * np.exp(-lag / window_size)
+            
+        return float(coherence / window_size)
+        
+    except Exception as e:
+        logger.error(f"Error calculating coherence: {str(e)}")
+        return 0.0
+
+def analyze_node_transitions(node_series: np.ndarray,
+                           network_series: np.ndarray,
+                           connections: np.ndarray) -> Dict:
+    """Analyze state transitions for a node."""
+    try:
+        # Calculate state changes
+        node_changes = np.abs(np.diff(node_series))
+        network_changes = np.abs(np.diff(np.mean(network_series, axis=1)))
+        
+        # Calculate relative changes
+        relative_changes = node_changes / (network_changes + 1e-10)
+        
+        # Collect results
+        results = {
+            'state_changes': [
+                {
+                    'time': t,
+                    'node': float(node_changes[t]),
+                    'network': float(network_changes[t]),
+                    'relative': float(relative_changes[t])
+                }
+                for t in range(len(node_changes))
+            ],
+            'transition_stats': {
+                'mean_change': float(np.mean(node_changes)),
+                'change_variance': float(np.var(node_changes)),
+                'relative_autonomy': float(np.mean(relative_changes))
+            }
+        }
+        
+        return results
+        
+    except Exception as e:
+        logger.error(f"Error analyzing node transitions: {str(e)}")
+        return {'state_changes': [], 'transition_stats': {}}
+
+def calculate_time_delayed_mi(x: np.ndarray, y: np.ndarray) -> float:
+    """Calculate time-delayed mutual information."""
+    try:
+        if len(x) != len(y):
+            return 0.0
+            
+        # Calculate MI using time series method
+        data = np.column_stack([x, y])
+        mi = calculate_mi_timeseries(data)
+        
+        if isinstance(mi, np.ndarray):
+            return float(np.mean(mi))
+        return float(mi)
+        
+    except Exception as e:
+        logger.error(f"Error calculating time-delayed MI: {str(e)}")
+        return 0.0
+
+def calculate_information_flow(source: np.ndarray, 
+                             target: np.ndarray) -> float:
+    """Calculate directed information flow."""
+    try:
+        # Use transfer entropy as measure of information flow
+        te = calculate_gaussian_te(source.reshape(-1, 1), 
+                                 target.reshape(-1, 1))
+        return float(te)
+        
+    except Exception as e:
+        logger.error(f"Error calculating information flow: {str(e)}")
+        return 0.0
+
+def coarse_grain_time_series(data: np.ndarray, scale: int) -> np.ndarray:
+    """Perform coarse-graining of time series."""
+    try:
+        # Reshape data to calculate means over non-overlapping windows
+        n_points = len(data) // scale * scale
+        return np.mean(data[:n_points].reshape(-1, scale), axis=1)
+        
+    except Exception as e:
+        logger.error(f"Error in coarse graining: {str(e)}")
+        return np.array([])
+
+def calculate_sample_entropy(data: np.ndarray, m: int = 2, r: float = 0.2) -> float:
+    """Calculate sample entropy of time series."""
+    try:
+        # Normalize data
+        data = (data - np.mean(data)) / (np.std(data) + 1e-10)
+        
+        # Calculate tolerance
+        r = r * np.std(data)
+        
+        # Calculate template matches
+        n = len(data)
+        templates = np.array([data[i:i+m] for i in range(n-m+1)])
+        A = 0  # Number of template matches of length m+1
+        B = 0  # Number of template matches of length m
+        
+        for i in range(n-m):
+            # Calculate distances to other templates
+            distances = np.max(np.abs(templates - templates[i]), axis=1)
+            
+            # Count matches within tolerance
+            B += np.sum((distances[i+1:] <= r))
+            
+            if i < n-m-1:
+                # Extended templates for m+1
+                extended = np.array([data[j:j+m+1] for j in range(n-m)])
+                distances_ext = np.max(np.abs(extended - extended[i]), axis=1)
+                A += np.sum((distances_ext[i+1:] <= r))
+                
+        # Calculate sample entropy
+        if B == 0:
+            return float('inf')
+        if A == 0:
+            return float('inf')
+            
+        return float(-np.log(A/B))
+        
+    except Exception as e:
+        logger.error(f"Error calculating sample entropy: {str(e)}")
+        return float('inf') 

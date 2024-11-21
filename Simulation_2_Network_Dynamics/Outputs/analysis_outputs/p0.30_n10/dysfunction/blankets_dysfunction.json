@@ -1,0 +1,1432 @@
+{
+  "0": {
+    "internal": {
+      "variance": 0.0006009214891111672,
+      "stability": 0.9941182451611293,
+      "cohesion": 0.7761266480958016,
+      "size_normalized_variance": 0.00020030716303705572
+    },
+    "relationship": {
+      "coupling_strength": 0.8557806218470301,
+      "state_mismatch": 0.01360340696160357,
+      "temporal_lag": 0.0
+    },
+    "temporal": {
+      "temporal_metrics": [
+        {
+          "time": 20,
+          "node_variance": 0.0008378746368932419,
+          "blanket_variance": 0.0008412798221899947,
+          "coupling": 0.9480548809935528,
+          "stability": 0.992515635626284
+        },
+        {
+          "time": 30,
+          "node_variance": 8.907465891497549e-05,
+          "blanket_variance": 9.315951568469999e-05,
+          "coupling": 0.3453194245891803,
+          "stability": 0.993244126044646
+        },
+        {
+          "time": 40,
+          "node_variance": 0.00029085003890406746,
+          "blanket_variance": 0.00013259928172834184,
+          "coupling": 0.8930478311624757,
+          "stability": 0.9950830820445973
+        },
+        {
+          "time": 50,
+          "node_variance": 0.000257088517227034,
+          "blanket_variance": 6.0658104152937286e-05,
+          "coupling": 0.8295873060341574,
+          "stability": 0.9940532416231052
+        },
+        {
+          "time": 60,
+          "node_variance": 0.00011140916857057799,
+          "blanket_variance": 0.00010954881132372384,
+          "coupling": 0.3478477146032545,
+          "stability": 0.9947145950041804
+        },
+        {
+          "time": 70,
+          "node_variance": 0.00017979689451747786,
+          "blanket_variance": 0.0001309765269563177,
+          "coupling": 0.6031881947940304,
+          "stability": 0.9945776265930372
+        },
+        {
+          "time": 80,
+          "node_variance": 9.03951721874428e-05,
+          "blanket_variance": 9.864247276280163e-05,
+          "coupling": 0.12295273005775707,
+          "stability": 0.9956690272669164
+        },
+        {
+          "time": 90,
+          "node_variance": 0.00010175682324832045,
+          "blanket_variance": 7.631311700062366e-06,
+          "coupling": 0.05648215704015726,
+          "stability": 0.9959599673672117
+        },
+        {
+          "time": 100,
+          "node_variance": 0.0005237340480633232,
+          "blanket_variance": 0.0001285418666433688,
+          "coupling": 0.7643055245455113,
+          "stability": 0.9942471452340544
+        },
+        {
+          "time": 110,
+          "node_variance": 0.00033225041641083786,
+          "blanket_variance": 0.00012788674199231876,
+          "coupling": 0.1777163148912899,
+          "stability": 0.9934087316110046
+        },
+        {
+          "time": 120,
+          "node_variance": 0.0002355021833172627,
+          "blanket_variance": 6.508340698813186e-05,
+          "coupling": 0.5588469892515969,
+          "stability": 0.9936609201006226
+        },
+        {
+          "time": 130,
+          "node_variance": 6.550352089084494e-05,
+          "blanket_variance": 5.012513953453589e-05,
+          "coupling": 0.08850581612974322,
+          "stability": 0.9944349723058981
+        },
+        {
+          "time": 140,
+          "node_variance": 9.134875503795209e-05,
+          "blanket_variance": 2.3073051277341298e-05,
+          "coupling": 0.363469236322814,
+          "stability": 0.9951413159862861
+        },
+        {
+          "time": 150,
+          "node_variance": 0.00012873981267089968,
+          "blanket_variance": 3.392617018498429e-05,
+          "coupling": 0.7142915139025495,
+          "stability": 0.9953185247646501
+        },
+        {
+          "time": 160,
+          "node_variance": 0.000174310822301252,
+          "blanket_variance": 2.882980518040614e-05,
+          "coupling": 0.41548019820233795,
+          "stability": 0.9954270984302793
+        },
+        {
+          "time": 170,
+          "node_variance": 0.00010027129126693919,
+          "blanket_variance": 2.4823617505643823e-05,
+          "coupling": 0.4345081123459425,
+          "stability": 0.9955353816100274
+        },
+        {
+          "time": 180,
+          "node_variance": 6.782706909889715e-05,
+          "blanket_variance": 5.081914218885232e-05,
+          "coupling": 0.2778942112608915,
+          "stability": 0.9950958725475287
+        },
+        {
+          "time": 190,
+          "node_variance": 4.7410717956369224e-05,
+          "blanket_variance": 7.01754185884352e-05,
+          "coupling": 0.023380046826107122,
+          "stability": 0.9928764250415959
+        }
+      ]
+    }
+  },
+  "1": {
+    "internal": {
+      "variance": 0.004744741135603673,
+      "stability": 0.9899559814679361,
+      "cohesion": 1.0,
+      "size_normalized_variance": 0.004744741135603673
+    },
+    "relationship": {
+      "coupling_strength": 1.0,
+      "state_mismatch": 0.0,
+      "temporal_lag": 0.0
+    },
+    "temporal": {
+      "temporal_metrics": [
+        {
+          "time": 20,
+          "node_variance": 0.00016567073634455334,
+          "blanket_variance": 0.00016567073634455334,
+          "coupling": 1.0,
+          "stability": 0.9902540076252377
+        },
+        {
+          "time": 30,
+          "node_variance": 0.000216978995419239,
+          "blanket_variance": 0.000216978995419239,
+          "coupling": 1.0,
+          "stability": 0.9900489075183847
+        },
+        {
+          "time": 40,
+          "node_variance": 0.0002025661741340232,
+          "blanket_variance": 0.0002025661741340232,
+          "coupling": 1.0,
+          "stability": 0.98843394001627
+        },
+        {
+          "time": 50,
+          "node_variance": 0.0001255173492352184,
+          "blanket_variance": 0.0001255173492352184,
+          "coupling": 0.9999999999999999,
+          "stability": 0.9896388274343311
+        },
+        {
+          "time": 60,
+          "node_variance": 0.00011935258389160532,
+          "blanket_variance": 0.00011935258389160532,
+          "coupling": 1.0,
+          "stability": 0.9887288157097872
+        },
+        {
+          "time": 70,
+          "node_variance": 0.00016248544465246464,
+          "blanket_variance": 0.00016248544465246464,
+          "coupling": 1.0,
+          "stability": 0.9901629385024293
+        },
+        {
+          "time": 80,
+          "node_variance": 6.468586708748877e-05,
+          "blanket_variance": 6.468586708748877e-05,
+          "coupling": 1.0,
+          "stability": 0.9927106501821427
+        },
+        {
+          "time": 90,
+          "node_variance": 0.00052629541510154,
+          "blanket_variance": 0.00052629541510154,
+          "coupling": 0.9999999999999999,
+          "stability": 0.9890825246562285
+        },
+        {
+          "time": 100,
+          "node_variance": 0.0008648497948792183,
+          "blanket_variance": 0.0008648497948792183,
+          "coupling": 0.9999999999999999,
+          "stability": 0.9893330917215316
+        },
+        {
+          "time": 110,
+          "node_variance": 0.0009602302280623195,
+          "blanket_variance": 0.0009602302280623195,
+          "coupling": 0.9999999999999998,
+          "stability": 0.9920702689999741
+        },
+        {
+          "time": 120,
+          "node_variance": 0.0001534081671910233,
+          "blanket_variance": 0.0001534081671910233,
+          "coupling": 1.0,
+          "stability": 0.9923684179437737
+        },
+        {
+          "time": 130,
+          "node_variance": 6.724904115232277e-05,
+          "blanket_variance": 6.724904115232277e-05,
+          "coupling": 1.0,
+          "stability": 0.9926167052372026
+        },
+        {
+          "time": 140,
+          "node_variance": 0.00011140808861240259,
+          "blanket_variance": 0.00011140808861240259,
+          "coupling": 1.0,
+          "stability": 0.9897408794922725
+        },
+        {
+          "time": 150,
+          "node_variance": 0.00012974465483783784,
+          "blanket_variance": 0.00012974465483783784,
+          "coupling": 1.0,
+          "stability": 0.9888060214744221
+        },
+        {
+          "time": 160,
+          "node_variance": 0.00034512252381203135,
+          "blanket_variance": 0.00034512252381203135,
+          "coupling": 1.0,
+          "stability": 0.9912264402158505
+        },
+        {
+          "time": 170,
+          "node_variance": 0.00020424096437184864,
+          "blanket_variance": 0.00020424096437184864,
+          "coupling": 1.0,
+          "stability": 0.9928907705159056
+        },
+        {
+          "time": 180,
+          "node_variance": 0.0002901446594804131,
+          "blanket_variance": 0.0002901446594804131,
+          "coupling": 1.0,
+          "stability": 0.9899292226080463
+        },
+        {
+          "time": 190,
+          "node_variance": 0.0007888215640617527,
+          "blanket_variance": 0.0007888215640617527,
+          "coupling": 0.9999999999999999,
+          "stability": 0.9918495772645991
+        }
+      ]
+    }
+  },
+  "2": {
+    "internal": {
+      "variance": 0.003393309368281734,
+      "stability": 0.9941073105627766,
+      "cohesion": 0.9513087477913377,
+      "size_normalized_variance": 0.001131103122760578
+    },
+    "relationship": {
+      "coupling_strength": 0.9798734223259091,
+      "state_mismatch": 0.012270391998675072,
+      "temporal_lag": 0.0
+    },
+    "temporal": {
+      "temporal_metrics": [
+        {
+          "time": 20,
+          "node_variance": 0.0013226593547071659,
+          "blanket_variance": 0.0008020217048070575,
+          "coupling": 0.9141325223692969,
+          "stability": 0.993041503773781
+        },
+        {
+          "time": 30,
+          "node_variance": 0.0010985445213395901,
+          "blanket_variance": 0.0004815396294502626,
+          "coupling": 0.9437699016575661,
+          "stability": 0.9940011369400049
+        },
+        {
+          "time": 40,
+          "node_variance": 0.00011593151954688362,
+          "blanket_variance": 8.97157599713106e-05,
+          "coupling": 0.30264874856057034,
+          "stability": 0.994157404884405
+        },
+        {
+          "time": 50,
+          "node_variance": 0.0001933771517727741,
+          "blanket_variance": 6.026420911407154e-05,
+          "coupling": 0.8350231483501146,
+          "stability": 0.9940097321352028
+        },
+        {
+          "time": 60,
+          "node_variance": 0.00020081675385332697,
+          "blanket_variance": 9.372341693262391e-05,
+          "coupling": 0.8908964164103002,
+          "stability": 0.9941346583129641
+        },
+        {
+          "time": 70,
+          "node_variance": 0.0001897768295760099,
+          "blanket_variance": 4.266043009855024e-05,
+          "coupling": 0.4119167032220301,
+          "stability": 0.994566072028544
+        },
+        {
+          "time": 80,
+          "node_variance": 0.00022220324759386327,
+          "blanket_variance": 3.993696903643342e-05,
+          "coupling": 0.5101346010859261,
+          "stability": 0.9948038740798482
+        },
+        {
+          "time": 90,
+          "node_variance": 0.0007892625367913429,
+          "blanket_variance": 0.0005875861718921329,
+          "coupling": 0.9678327662981067,
+          "stability": 0.9940498952779115
+        },
+        {
+          "time": 100,
+          "node_variance": 0.0003434476293845521,
+          "blanket_variance": 0.0001825323496448871,
+          "coupling": 0.9464769800154623,
+          "stability": 0.9947058478506721
+        },
+        {
+          "time": 110,
+          "node_variance": 9.471948856025005e-05,
+          "blanket_variance": 5.5098699658803136e-05,
+          "coupling": 0.21358185338981703,
+          "stability": 0.994657779564671
+        },
+        {
+          "time": 120,
+          "node_variance": 6.181791242668253e-05,
+          "blanket_variance": 2.1758685838686777e-05,
+          "coupling": 0.17342868018432994,
+          "stability": 0.9938395505509837
+        },
+        {
+          "time": 130,
+          "node_variance": 0.0001603214290394986,
+          "blanket_variance": 4.4250316091814485e-05,
+          "coupling": 0.25400871758993815,
+          "stability": 0.9948697057423637
+        },
+        {
+          "time": 140,
+          "node_variance": 0.00016259688344662048,
+          "blanket_variance": 1.6709193207214027e-05,
+          "coupling": 0.33715702484225435,
+          "stability": 0.9950877820220494
+        },
+        {
+          "time": 150,
+          "node_variance": 7.324659082663822e-05,
+          "blanket_variance": 2.1496737858942042e-05,
+          "coupling": 0.5227225124698076,
+          "stability": 0.9947796895793043
+        },
+        {
+          "time": 160,
+          "node_variance": 7.762113363753521e-05,
+          "blanket_variance": 8.341131937309572e-05,
+          "coupling": 0.7835179171268062,
+          "stability": 0.9943462801358391
+        },
+        {
+          "time": 170,
+          "node_variance": 0.00012041280036219876,
+          "blanket_variance": 7.489881218385694e-05,
+          "coupling": 0.7008598838438515,
+          "stability": 0.9937413820388851
+        },
+        {
+          "time": 180,
+          "node_variance": 0.00018838995580955416,
+          "blanket_variance": 0.0001857971184617528,
+          "coupling": 0.7396026561286552,
+          "stability": 0.9937465185846336
+        },
+        {
+          "time": 190,
+          "node_variance": 0.0002916994708437637,
+          "blanket_variance": 0.00018343011882452715,
+          "coupling": 0.9103680062166132,
+          "stability": 0.9944852046342917
+        }
+      ]
+    }
+  },
+  "3": {
+    "internal": {
+      "variance": 0.0016677446766399351,
+      "stability": 0.9952028173295364,
+      "cohesion": 0.7141570331051559,
+      "size_normalized_variance": 0.0004169361691599838
+    },
+    "relationship": {
+      "coupling_strength": 0.8261719842315369,
+      "state_mismatch": 0.016540753420633384,
+      "temporal_lag": 6.0
+    },
+    "temporal": {
+      "temporal_metrics": [
+        {
+          "time": 20,
+          "node_variance": 0.010914437535327184,
+          "blanket_variance": 0.00034725975232717293,
+          "coupling": 0.8498708059617295,
+          "stability": 0.9955481962436047
+        },
+        {
+          "time": 30,
+          "node_variance": 0.00027555358030046284,
+          "blanket_variance": 5.026695132095541e-05,
+          "coupling": 0.8124566308685051,
+          "stability": 0.9951598146355011
+        },
+        {
+          "time": 40,
+          "node_variance": 0.00021278560005229833,
+          "blanket_variance": 4.788511584956696e-05,
+          "coupling": 0.2758445426874671,
+          "stability": 0.9942830349033727
+        },
+        {
+          "time": 50,
+          "node_variance": 0.00033746723526816437,
+          "blanket_variance": 2.935186545199531e-05,
+          "coupling": 0.8017501888531617,
+          "stability": 0.994974593101034
+        },
+        {
+          "time": 60,
+          "node_variance": 0.00012714837648533767,
+          "blanket_variance": 1.8217163618659954e-05,
+          "coupling": 0.6150098308110321,
+          "stability": 0.9959035824355053
+        },
+        {
+          "time": 70,
+          "node_variance": 4.5444143566823435e-05,
+          "blanket_variance": 3.7466336622506945e-05,
+          "coupling": 0.24377905328737204,
+          "stability": 0.9949144135380628
+        },
+        {
+          "time": 80,
+          "node_variance": 0.00035600820265692856,
+          "blanket_variance": 4.738502987156738e-05,
+          "coupling": 0.7238443258585959,
+          "stability": 0.9943205414126646
+        },
+        {
+          "time": 90,
+          "node_variance": 0.0005191668964420571,
+          "blanket_variance": 0.0002634666328112963,
+          "coupling": 0.8558116569134795,
+          "stability": 0.9955872813358881
+        },
+        {
+          "time": 100,
+          "node_variance": 9.482462055134387e-05,
+          "blanket_variance": 9.089920746396919e-05,
+          "coupling": 0.6698780978401504,
+          "stability": 0.9963395845817403
+        },
+        {
+          "time": 110,
+          "node_variance": 0.00011708447944695861,
+          "blanket_variance": 0.00011024072002507025,
+          "coupling": 0.4336412157468019,
+          "stability": 0.9956254806788002
+        },
+        {
+          "time": 120,
+          "node_variance": 0.000534387379587253,
+          "blanket_variance": 6.731223509713095e-05,
+          "coupling": 0.8330613676260176,
+          "stability": 0.9952860172760186
+        },
+        {
+          "time": 130,
+          "node_variance": 0.000105819368121605,
+          "blanket_variance": 6.720898528477358e-05,
+          "coupling": 0.38576488238103684,
+          "stability": 0.9958676285051705
+        },
+        {
+          "time": 140,
+          "node_variance": 0.00017811146870857662,
+          "blanket_variance": 5.05579748371775e-05,
+          "coupling": 0.6956934228860988,
+          "stability": 0.995794956640255
+        },
+        {
+          "time": 150,
+          "node_variance": 5.782484161919031e-05,
+          "blanket_variance": 1.31629460557352e-05,
+          "coupling": 0.539491023687405,
+          "stability": 0.9953788718223654
+        },
+        {
+          "time": 160,
+          "node_variance": 0.0001854848518291782,
+          "blanket_variance": 9.56252332158048e-05,
+          "coupling": 0.8895649065910434,
+          "stability": 0.9955856676752861
+        },
+        {
+          "time": 170,
+          "node_variance": 8.628397685397828e-05,
+          "blanket_variance": 3.548734746964245e-05,
+          "coupling": 0.6389073608133675,
+          "stability": 0.9942637617671937
+        },
+        {
+          "time": 180,
+          "node_variance": 0.00029078350758800166,
+          "blanket_variance": 0.0001024615739251211,
+          "coupling": 0.8433572416477277,
+          "stability": 0.9946005359980282
+        },
+        {
+          "time": 190,
+          "node_variance": 0.00022424541257523708,
+          "blanket_variance": 4.338375942115246e-05,
+          "coupling": 0.6644933166179766,
+          "stability": 0.9956082432245607
+        }
+      ]
+    }
+  },
+  "4": {
+    "internal": {
+      "variance": 0.003275314570667801,
+      "stability": 0.994270323894932,
+      "cohesion": 0.9297096787352686,
+      "size_normalized_variance": 0.0008188286426669502
+    },
+    "relationship": {
+      "coupling_strength": 0.9806545094545494,
+      "state_mismatch": 0.015361064894961635,
+      "temporal_lag": 0.0
+    },
+    "temporal": {
+      "temporal_metrics": [
+        {
+          "time": 20,
+          "node_variance": 0.0022677565808753445,
+          "blanket_variance": 0.002070596594083812,
+          "coupling": 0.9884445526708893,
+          "stability": 0.9943293861547671
+        },
+        {
+          "time": 30,
+          "node_variance": 0.0007852272648469369,
+          "blanket_variance": 0.00035428859878491235,
+          "coupling": 0.9502858452100901,
+          "stability": 0.9951179848355785
+        },
+        {
+          "time": 40,
+          "node_variance": 0.00025554528096825136,
+          "blanket_variance": 3.9541976580294164e-05,
+          "coupling": 0.8052474805234825,
+          "stability": 0.9951053898172274
+        },
+        {
+          "time": 50,
+          "node_variance": 0.00019571893503418379,
+          "blanket_variance": 3.836880933518309e-05,
+          "coupling": 0.4315676120606982,
+          "stability": 0.9945756234845472
+        },
+        {
+          "time": 60,
+          "node_variance": 0.00017355906925254147,
+          "blanket_variance": 3.948328334999912e-05,
+          "coupling": 0.6702983864601583,
+          "stability": 0.9951213453846485
+        },
+        {
+          "time": 70,
+          "node_variance": 0.0002442495144707684,
+          "blanket_variance": 2.7010313455247246e-05,
+          "coupling": 0.37098884800606413,
+          "stability": 0.9948084453012095
+        },
+        {
+          "time": 80,
+          "node_variance": 0.00017206433841443524,
+          "blanket_variance": 7.09293248752642e-05,
+          "coupling": 0.5126902484523849,
+          "stability": 0.9945026627145535
+        },
+        {
+          "time": 90,
+          "node_variance": 0.00016177779928095516,
+          "blanket_variance": 0.0005181003303647156,
+          "coupling": 0.9516466895198867,
+          "stability": 0.9946270655787866
+        },
+        {
+          "time": 100,
+          "node_variance": 0.0006139143184611889,
+          "blanket_variance": 0.00014229434618806964,
+          "coupling": 0.8231134442696473,
+          "stability": 0.994649965308682
+        },
+        {
+          "time": 110,
+          "node_variance": 0.00018713666728786336,
+          "blanket_variance": 4.5356412841641336e-05,
+          "coupling": 0.7993036744150155,
+          "stability": 0.9949646487323338
+        },
+        {
+          "time": 120,
+          "node_variance": 0.0001214682975030868,
+          "blanket_variance": 4.3504264598835933e-05,
+          "coupling": 0.2450923367805921,
+          "stability": 0.9950617455982416
+        },
+        {
+          "time": 130,
+          "node_variance": 0.00010402530934555554,
+          "blanket_variance": 3.835263710974369e-05,
+          "coupling": 0.6288706275175802,
+          "stability": 0.9954303504440595
+        },
+        {
+          "time": 140,
+          "node_variance": 7.91343465966604e-05,
+          "blanket_variance": 2.585198925950535e-05,
+          "coupling": 0.10428575487209817,
+          "stability": 0.9951029842348602
+        },
+        {
+          "time": 150,
+          "node_variance": 6.620507196917038e-05,
+          "blanket_variance": 1.6648040487498425e-05,
+          "coupling": 0.6408811490409476,
+          "stability": 0.9946339926025621
+        },
+        {
+          "time": 160,
+          "node_variance": 0.0002174091461291417,
+          "blanket_variance": 9.502574594253839e-05,
+          "coupling": 0.9154211219073121,
+          "stability": 0.9944823333027644
+        },
+        {
+          "time": 170,
+          "node_variance": 0.00017075459866955643,
+          "blanket_variance": 5.843834062157449e-05,
+          "coupling": 0.6326678359548219,
+          "stability": 0.9942910636699681
+        },
+        {
+          "time": 180,
+          "node_variance": 0.0006238937571950665,
+          "blanket_variance": 0.0001915210638371196,
+          "coupling": 0.9254035208806879,
+          "stability": 0.9944426650920414
+        },
+        {
+          "time": 190,
+          "node_variance": 0.00028237270032296387,
+          "blanket_variance": 0.00014712412364320147,
+          "coupling": 0.8669569878356802,
+          "stability": 0.9942326213752046
+        }
+      ]
+    }
+  },
+  "5": {
+    "internal": {
+      "variance": 0.0008458804119587987,
+      "stability": 0.9914927091154809,
+      "cohesion": 0.49570942440803234,
+      "size_normalized_variance": 0.00042294020597939935
+    },
+    "relationship": {
+      "coupling_strength": 0.9593253002014088,
+      "state_mismatch": 0.015855763529343148,
+      "temporal_lag": 0.0
+    },
+    "temporal": {
+      "temporal_metrics": [
+        {
+          "time": 20,
+          "node_variance": 0.013534709601597267,
+          "blanket_variance": 0.003046698250687533,
+          "coupling": 0.993111435933431,
+          "stability": 0.9904171673203995
+        },
+        {
+          "time": 30,
+          "node_variance": 0.0005393012763384281,
+          "blanket_variance": 0.00010994119714695418,
+          "coupling": 0.828273499657888,
+          "stability": 0.9912302302007809
+        },
+        {
+          "time": 40,
+          "node_variance": 0.00013032767179624243,
+          "blanket_variance": 9.463168549550603e-05,
+          "coupling": 0.6251489484167034,
+          "stability": 0.9918285407166729
+        },
+        {
+          "time": 50,
+          "node_variance": 7.58438044473185e-05,
+          "blanket_variance": 9.411168026132086e-05,
+          "coupling": 0.8152133819923066,
+          "stability": 0.9918698525052827
+        },
+        {
+          "time": 60,
+          "node_variance": 0.0001413282007712521,
+          "blanket_variance": 0.0001640705276100642,
+          "coupling": 0.9222205010602675,
+          "stability": 0.9915231959149995
+        },
+        {
+          "time": 70,
+          "node_variance": 0.00010639417639544407,
+          "blanket_variance": 7.16269007160907e-05,
+          "coupling": 0.20189436941610306,
+          "stability": 0.9926014214246263
+        },
+        {
+          "time": 80,
+          "node_variance": 0.00025316711140498945,
+          "blanket_variance": 0.00024053905859107465,
+          "coupling": 0.9132932640525643,
+          "stability": 0.9942152279914166
+        },
+        {
+          "time": 90,
+          "node_variance": 0.00013991307394804753,
+          "blanket_variance": 8.402282349775331e-05,
+          "coupling": 0.652335301123451,
+          "stability": 0.9941386274913481
+        },
+        {
+          "time": 100,
+          "node_variance": 0.00030261444631372576,
+          "blanket_variance": 0.00011111147500408962,
+          "coupling": 0.841816936009406,
+          "stability": 0.9933135092814186
+        },
+        {
+          "time": 110,
+          "node_variance": 9.644131587820252e-05,
+          "blanket_variance": 3.198973309668925e-05,
+          "coupling": 0.165071267522746,
+          "stability": 0.9914546206113596
+        },
+        {
+          "time": 120,
+          "node_variance": 8.510867206718546e-05,
+          "blanket_variance": 7.80088362142808e-05,
+          "coupling": 0.7778595808773267,
+          "stability": 0.9913953437194956
+        },
+        {
+          "time": 130,
+          "node_variance": 8.860071801635315e-05,
+          "blanket_variance": 0.00012457839131120918,
+          "coupling": 0.8358104734916663,
+          "stability": 0.9898510663171793
+        },
+        {
+          "time": 140,
+          "node_variance": 7.746283196610027e-05,
+          "blanket_variance": 7.851146622399904e-05,
+          "coupling": 0.8066870350131452,
+          "stability": 0.9914108875094391
+        },
+        {
+          "time": 150,
+          "node_variance": 0.0001559996185209596,
+          "blanket_variance": 8.943384608111631e-05,
+          "coupling": 0.9157936780085286,
+          "stability": 0.9923521495364337
+        },
+        {
+          "time": 160,
+          "node_variance": 0.00019006852189615967,
+          "blanket_variance": 0.0001638594687568188,
+          "coupling": 0.8730964317667074,
+          "stability": 0.9916090373074348
+        },
+        {
+          "time": 170,
+          "node_variance": 7.830229630687893e-05,
+          "blanket_variance": 7.17131253048425e-05,
+          "coupling": 0.6987125471303431,
+          "stability": 0.9919016667276083
+        },
+        {
+          "time": 180,
+          "node_variance": 0.0001784853468731786,
+          "blanket_variance": 8.29653149961171e-05,
+          "coupling": 0.8363814024938878,
+          "stability": 0.9919251117603686
+        },
+        {
+          "time": 190,
+          "node_variance": 0.0002332020963228871,
+          "blanket_variance": 8.049558273509421e-05,
+          "coupling": 0.8607047745618313,
+          "stability": 0.9920777218045642
+        }
+      ]
+    }
+  },
+  "6": {
+    "internal": {
+      "variance": 0.0004046664782671098,
+      "stability": 0.9954422339919458,
+      "cohesion": 0.45631024358301797,
+      "size_normalized_variance": 8.093329565342196e-05
+    },
+    "relationship": {
+      "coupling_strength": 0.6602634450345021,
+      "state_mismatch": 0.017632912534011,
+      "temporal_lag": 6.0
+    },
+    "temporal": {
+      "temporal_metrics": [
+        {
+          "time": 20,
+          "node_variance": 0.006427720046413303,
+          "blanket_variance": 6.89686194905546e-05,
+          "coupling": 0.9174495678439797,
+          "stability": 0.9951471743997709
+        },
+        {
+          "time": 30,
+          "node_variance": 0.0007924213980404998,
+          "blanket_variance": 6.447105700979845e-05,
+          "coupling": 0.863237983031688,
+          "stability": 0.9947700806476324
+        },
+        {
+          "time": 40,
+          "node_variance": 0.00010363609601274091,
+          "blanket_variance": 5.133865532767162e-05,
+          "coupling": 0.34936417056631613,
+          "stability": 0.9940989580877672
+        },
+        {
+          "time": 50,
+          "node_variance": 0.00015766261693439342,
+          "blanket_variance": 3.701159529510626e-05,
+          "coupling": 0.8027619426779946,
+          "stability": 0.995836753605682
+        },
+        {
+          "time": 60,
+          "node_variance": 0.00012038211235311585,
+          "blanket_variance": 4.677748891372286e-05,
+          "coupling": 0.15049634259701083,
+          "stability": 0.9954934066846973
+        },
+        {
+          "time": 70,
+          "node_variance": 0.00011864097768445224,
+          "blanket_variance": 3.4841565026030155e-05,
+          "coupling": 0.17539420425232083,
+          "stability": 0.9954577647037386
+        },
+        {
+          "time": 80,
+          "node_variance": 0.00013739720293703446,
+          "blanket_variance": 5.3902914171094496e-05,
+          "coupling": 0.11964736881600355,
+          "stability": 0.9960135874888213
+        },
+        {
+          "time": 90,
+          "node_variance": 0.00013086554781014287,
+          "blanket_variance": 0.00014482354356169628,
+          "coupling": 0.1799423768839684,
+          "stability": 0.9963350086571329
+        },
+        {
+          "time": 100,
+          "node_variance": 0.00032522936728677533,
+          "blanket_variance": 4.416298406422327e-05,
+          "coupling": 0.4878702771840935,
+          "stability": 0.9953183399767134
+        },
+        {
+          "time": 110,
+          "node_variance": 0.0004241175888600639,
+          "blanket_variance": 0.00017084897599431055,
+          "coupling": 0.7871643898570055,
+          "stability": 0.9951210964833933
+        },
+        {
+          "time": 120,
+          "node_variance": 0.0001620926464134818,
+          "blanket_variance": 7.15389694242186e-05,
+          "coupling": 0.6030878941164014,
+          "stability": 0.9959032505641235
+        },
+        {
+          "time": 130,
+          "node_variance": 0.00022715421877702249,
+          "blanket_variance": 2.364277919820938e-05,
+          "coupling": 0.5306526187926056,
+          "stability": 0.9963044057181614
+        },
+        {
+          "time": 140,
+          "node_variance": 0.0002479571713894211,
+          "blanket_variance": 7.453032397479749e-05,
+          "coupling": 0.7732010702589427,
+          "stability": 0.9963534812566253
+        },
+        {
+          "time": 150,
+          "node_variance": 0.00016471835943170936,
+          "blanket_variance": 1.8084345873196543e-05,
+          "coupling": 0.5564907310943116,
+          "stability": 0.9958662507028883
+        },
+        {
+          "time": 160,
+          "node_variance": 0.00019172556926358049,
+          "blanket_variance": 6.612161429663099e-05,
+          "coupling": 0.626616031170844,
+          "stability": 0.995727379534928
+        },
+        {
+          "time": 170,
+          "node_variance": 9.494587921197008e-05,
+          "blanket_variance": 2.9975236750963815e-05,
+          "coupling": 0.4114790076373254,
+          "stability": 0.9964627975033417
+        },
+        {
+          "time": 180,
+          "node_variance": 0.00010632080868303584,
+          "blanket_variance": 2.372335599943467e-05,
+          "coupling": 0.23212489830682131,
+          "stability": 0.9957193470803694
+        },
+        {
+          "time": 190,
+          "node_variance": 0.0001489713357344975,
+          "blanket_variance": 4.024416813440102e-05,
+          "coupling": 0.5451127003644763,
+          "stability": 0.9949792613090297
+        }
+      ]
+    }
+  },
+  "7": {
+    "internal": {
+      "variance": 0.0006713429958119844,
+      "stability": 0.9945748122756796,
+      "cohesion": 0.7290523657382517,
+      "size_normalized_variance": 0.0001678357489529961
+    },
+    "relationship": {
+      "coupling_strength": 0.9485662347191646,
+      "state_mismatch": 0.014931413379742471,
+      "temporal_lag": 0.0
+    },
+    "temporal": {
+      "temporal_metrics": [
+        {
+          "time": 20,
+          "node_variance": 0.0028265407386390074,
+          "blanket_variance": 0.001672653752299067,
+          "coupling": 0.9858765361987982,
+          "stability": 0.9930177637966829
+        },
+        {
+          "time": 30,
+          "node_variance": 0.0006347525718995659,
+          "blanket_variance": 0.00017362438153465762,
+          "coupling": 0.8549864241676997,
+          "stability": 0.994274479945461
+        },
+        {
+          "time": 40,
+          "node_variance": 0.00022613946133516412,
+          "blanket_variance": 8.198398566645513e-05,
+          "coupling": 0.39559440696186327,
+          "stability": 0.9953132574091083
+        },
+        {
+          "time": 50,
+          "node_variance": 0.00013480442497900398,
+          "blanket_variance": 4.2723572432397474e-05,
+          "coupling": 0.08473729042895804,
+          "stability": 0.9950527464266911
+        },
+        {
+          "time": 60,
+          "node_variance": 0.0003396786958494141,
+          "blanket_variance": 5.033363063010572e-05,
+          "coupling": 0.8885737704770454,
+          "stability": 0.9962150761283143
+        },
+        {
+          "time": 70,
+          "node_variance": 0.00019241687878418322,
+          "blanket_variance": 6.243813420488557e-05,
+          "coupling": 0.668647496752016,
+          "stability": 0.9951128430090375
+        },
+        {
+          "time": 80,
+          "node_variance": 0.00021538566552759276,
+          "blanket_variance": 7.85983225076202e-05,
+          "coupling": 0.7773232937038728,
+          "stability": 0.9957561572223567
+        },
+        {
+          "time": 90,
+          "node_variance": 0.00016770907014438392,
+          "blanket_variance": 1.7182555201662814e-05,
+          "coupling": 0.5646519320280616,
+          "stability": 0.9954651705797259
+        },
+        {
+          "time": 100,
+          "node_variance": 0.0004800161503971164,
+          "blanket_variance": 6.331612480013499e-05,
+          "coupling": 0.9059580377643208,
+          "stability": 0.9948339366157983
+        },
+        {
+          "time": 110,
+          "node_variance": 0.0008097143007835334,
+          "blanket_variance": 0.00013958705394345955,
+          "coupling": 0.8679673443177337,
+          "stability": 0.9955964314230678
+        },
+        {
+          "time": 120,
+          "node_variance": 0.00022682535898210866,
+          "blanket_variance": 4.306563683190616e-05,
+          "coupling": 0.3958715096604931,
+          "stability": 0.9957599132102509
+        },
+        {
+          "time": 130,
+          "node_variance": 0.00010626557523588421,
+          "blanket_variance": 1.3343566599377585e-05,
+          "coupling": 0.5345496956871664,
+          "stability": 0.9964088840443502
+        },
+        {
+          "time": 140,
+          "node_variance": 6.428651027055331e-05,
+          "blanket_variance": 3.940844615084841e-05,
+          "coupling": 0.23627215567064375,
+          "stability": 0.9964657852027629
+        },
+        {
+          "time": 150,
+          "node_variance": 0.00010088597695060208,
+          "blanket_variance": 3.322988280058535e-05,
+          "coupling": 0.19089205206807697,
+          "stability": 0.9953335235894784
+        },
+        {
+          "time": 160,
+          "node_variance": 7.173783331460091e-05,
+          "blanket_variance": 2.9523976300287452e-05,
+          "coupling": 0.09043022821785453,
+          "stability": 0.9952496438921246
+        },
+        {
+          "time": 170,
+          "node_variance": 0.00014109528610754035,
+          "blanket_variance": 2.385718077166261e-05,
+          "coupling": 0.4934119205806694,
+          "stability": 0.9958794517974936
+        },
+        {
+          "time": 180,
+          "node_variance": 0.00020056019598178624,
+          "blanket_variance": 4.919553102434264e-05,
+          "coupling": 0.8697789908952192,
+          "stability": 0.9949591710432019
+        },
+        {
+          "time": 190,
+          "node_variance": 0.0003763936050809518,
+          "blanket_variance": 7.380531089296941e-05,
+          "coupling": 0.914643476256343,
+          "stability": 0.9935655691720411
+        }
+      ]
+    }
+  },
+  "8": {
+    "internal": {
+      "variance": 0.00013022862859870244,
+      "stability": 0.9955330599820686,
+      "cohesion": 0.4165104546536102,
+      "size_normalized_variance": 2.604572571974049e-05
+    },
+    "relationship": {
+      "coupling_strength": 0.5990355720894661,
+      "state_mismatch": 0.011414041188527067,
+      "temporal_lag": 0.0
+    },
+    "temporal": {
+      "temporal_metrics": [
+        {
+          "time": 20,
+          "node_variance": 0.00021228333370099968,
+          "blanket_variance": 0.00011142155810199004,
+          "coupling": 0.29036284163252196,
+          "stability": 0.9950108018151629
+        },
+        {
+          "time": 30,
+          "node_variance": 0.00017233326878473285,
+          "blanket_variance": 5.181658375310889e-05,
+          "coupling": 0.11071124844654587,
+          "stability": 0.9955673535751568
+        },
+        {
+          "time": 40,
+          "node_variance": 0.00023115171361436337,
+          "blanket_variance": 5.383216053217422e-05,
+          "coupling": 0.8576588608978754,
+          "stability": 0.9953782312546221
+        },
+        {
+          "time": 50,
+          "node_variance": 0.00017679591317598908,
+          "blanket_variance": 3.790472256085153e-05,
+          "coupling": 0.8246965683390938,
+          "stability": 0.9951626483696407
+        },
+        {
+          "time": 60,
+          "node_variance": 0.00023588438876442154,
+          "blanket_variance": 5.224102963100674e-05,
+          "coupling": 0.8316538257595176,
+          "stability": 0.996199725718388
+        },
+        {
+          "time": 70,
+          "node_variance": 0.00032240306331583475,
+          "blanket_variance": 3.1144274392846225e-05,
+          "coupling": 0.7675171203029127,
+          "stability": 0.9958257843238892
+        },
+        {
+          "time": 80,
+          "node_variance": 0.00031382134995748036,
+          "blanket_variance": 9.787916040954998e-05,
+          "coupling": 0.8024986687318385,
+          "stability": 0.9965613683562304
+        },
+        {
+          "time": 90,
+          "node_variance": 0.00019308762006992495,
+          "blanket_variance": 1.7248509557853785e-05,
+          "coupling": 0.06218794266730491,
+          "stability": 0.996033946099938
+        },
+        {
+          "time": 100,
+          "node_variance": 0.00012961014734334458,
+          "blanket_variance": 1.6772042192027854e-05,
+          "coupling": 0.10367814431371603,
+          "stability": 0.9958789924590514
+        },
+        {
+          "time": 110,
+          "node_variance": 0.0001877253979974543,
+          "blanket_variance": 6.869593528129282e-05,
+          "coupling": 0.547554691302001,
+          "stability": 0.9958773161392563
+        },
+        {
+          "time": 120,
+          "node_variance": 0.00014361947702870738,
+          "blanket_variance": 4.208022367437102e-05,
+          "coupling": 0.6041218736072981,
+          "stability": 0.9952766088345922
+        },
+        {
+          "time": 130,
+          "node_variance": 0.00023567120044866796,
+          "blanket_variance": 1.4147737402570228e-05,
+          "coupling": 0.769544114305933,
+          "stability": 0.9958264493176643
+        },
+        {
+          "time": 140,
+          "node_variance": 0.00013986949585710883,
+          "blanket_variance": 3.1571403307288987e-05,
+          "coupling": 0.7881643831889007,
+          "stability": 0.9962282046534982
+        },
+        {
+          "time": 150,
+          "node_variance": 8.105148242297283e-05,
+          "blanket_variance": 3.908972663358898e-05,
+          "coupling": 0.7954760758465266,
+          "stability": 0.9952591203050666
+        },
+        {
+          "time": 160,
+          "node_variance": 0.0002291767276498571,
+          "blanket_variance": 3.6232487311362556e-05,
+          "coupling": 0.7979040330731,
+          "stability": 0.9952558582111241
+        },
+        {
+          "time": 170,
+          "node_variance": 0.00015572180050780004,
+          "blanket_variance": 1.6329434278225508e-05,
+          "coupling": 0.49427772989063673,
+          "stability": 0.9957527105756324
+        },
+        {
+          "time": 180,
+          "node_variance": 0.00010323458626805154,
+          "blanket_variance": 2.4148614817802517e-05,
+          "coupling": 0.7387168422484307,
+          "stability": 0.9953134890465526
+        },
+        {
+          "time": 190,
+          "node_variance": 8.348380097414576e-05,
+          "blanket_variance": 2.957581637597273e-05,
+          "coupling": 0.8045503621701676,
+          "stability": 0.9949413054707299
+        }
+      ]
+    }
+  },
+  "9": {
+    "internal": {
+      "variance": 0.0020814842112911016,
+      "stability": 0.9955644956328956,
+      "cohesion": 0.750038243416898,
+      "size_normalized_variance": 0.00041629684225822034
+    },
+    "relationship": {
+      "coupling_strength": 0.9082310437467463,
+      "state_mismatch": 0.01425436232558737,
+      "temporal_lag": 1.0
+    },
+    "temporal": {
+      "temporal_metrics": [
+        {
+          "time": 20,
+          "node_variance": 0.0005273877990214308,
+          "blanket_variance": 0.00046051019144240947,
+          "coupling": 0.1240292892087038,
+          "stability": 0.9957010234518323
+        },
+        {
+          "time": 30,
+          "node_variance": 0.00011456869573259011,
+          "blanket_variance": 0.00010206606357786923,
+          "coupling": 0.8316690139471281,
+          "stability": 0.9957102969109991
+        },
+        {
+          "time": 40,
+          "node_variance": 0.00021795124076312125,
+          "blanket_variance": 2.9142513541653775e-05,
+          "coupling": 0.7613682704527057,
+          "stability": 0.9949419571370463
+        },
+        {
+          "time": 50,
+          "node_variance": 0.00010835944986896157,
+          "blanket_variance": 2.8424687990742096e-05,
+          "coupling": 0.20907668374725946,
+          "stability": 0.9953713171109286
+        },
+        {
+          "time": 60,
+          "node_variance": 0.00019096548852218817,
+          "blanket_variance": 1.7057599271348626e-05,
+          "coupling": 0.5211938696097808,
+          "stability": 0.995826363767632
+        },
+        {
+          "time": 70,
+          "node_variance": 0.0001279338475857369,
+          "blanket_variance": 1.8665395884477515e-05,
+          "coupling": 0.4801646445457507,
+          "stability": 0.995293113809094
+        },
+        {
+          "time": 80,
+          "node_variance": 0.00015133516328685986,
+          "blanket_variance": 3.094853113961103e-05,
+          "coupling": 0.2625258738189832,
+          "stability": 0.9955233398294452
+        },
+        {
+          "time": 90,
+          "node_variance": 0.0011687457319800368,
+          "blanket_variance": 0.0003274399780529312,
+          "coupling": 0.987272775532364,
+          "stability": 0.996082271538161
+        },
+        {
+          "time": 100,
+          "node_variance": 0.00018022873851459808,
+          "blanket_variance": 0.0001184056962105489,
+          "coupling": 0.038149947884334,
+          "stability": 0.996325856510256
+        },
+        {
+          "time": 110,
+          "node_variance": 0.0002711033502730664,
+          "blanket_variance": 7.403059843480373e-05,
+          "coupling": 0.4549181448628532,
+          "stability": 0.9963000077980639
+        },
+        {
+          "time": 120,
+          "node_variance": 0.00015518719604125592,
+          "blanket_variance": 4.461831498835083e-05,
+          "coupling": 0.11611244192099093,
+          "stability": 0.9964006164753495
+        },
+        {
+          "time": 130,
+          "node_variance": 0.00030575335731132845,
+          "blanket_variance": 3.9283686103510475e-05,
+          "coupling": 0.5960586901696024,
+          "stability": 0.9966646344237102
+        },
+        {
+          "time": 140,
+          "node_variance": 0.0002850520373810876,
+          "blanket_variance": 2.490029147554524e-05,
+          "coupling": 0.4757282618550357,
+          "stability": 0.9962560952417626
+        },
+        {
+          "time": 150,
+          "node_variance": 7.258015599031484e-05,
+          "blanket_variance": 1.1054495619451386e-05,
+          "coupling": 0.09684330256798504,
+          "stability": 0.9954374690423553
+        },
+        {
+          "time": 160,
+          "node_variance": 6.423034730871469e-05,
+          "blanket_variance": 7.873770151180111e-05,
+          "coupling": 0.7593884195420322,
+          "stability": 0.995600308465452
+        },
+        {
+          "time": 170,
+          "node_variance": 0.0001847159207554445,
+          "blanket_variance": 3.18239250247785e-05,
+          "coupling": 0.7081479291353603,
+          "stability": 0.995287197254719
+        },
+        {
+          "time": 180,
+          "node_variance": 0.00011226716778074721,
+          "blanket_variance": 9.679155235967136e-05,
+          "coupling": 0.6599724493254115,
+          "stability": 0.995705129389627
+        },
+        {
+          "time": 190,
+          "node_variance": 0.00022559152207740223,
+          "blanket_variance": 6.952749012164792e-05,
+          "coupling": 0.5658783684121057,
+          "stability": 0.9952875455343857
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "p": 0.3,
+  "n": 10,
+  "burn_in_steps": 0,
+  "total_steps": 0,
+  "analysis_steps": 0,
+  "seed": null
+}

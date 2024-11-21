@@ -189,4 +189,49 @@ def gaussian_estimator(x: np.ndarray, y: np.ndarray) -> float:
         
     except Exception as e:
         logger.error(f"Error in Gaussian MI estimation: {str(e)}")
+        return 0.0
+
+def calculate_gaussian_te(joint_data: np.ndarray, 
+                        marginal_data: np.ndarray) -> float:
+    """Calculate transfer entropy assuming Gaussian variables."""
+    try:
+        # Validate input data
+        if np.any(np.isnan(joint_data)) or np.any(np.isnan(marginal_data)):
+            logger.warning("NaN values detected in data")
+            return 0.0
+            
+        if np.any(np.isinf(joint_data)) or np.any(np.isinf(marginal_data)):
+            logger.warning("Infinite values detected in data")
+            return 0.0
+            
+        # Check for constant signals
+        if np.all(np.std(joint_data, axis=0) < 1e-10) or np.all(np.std(marginal_data, axis=0) < 1e-10):
+            logger.debug("Constant signals detected")
+            return 0.0
+            
+        # Calculate covariance matrices with regularization
+        reg_factor = 1e-10
+        cov_joint = np.cov(joint_data, rowvar=False) + np.eye(joint_data.shape[1]) * reg_factor
+        cov_marginal = np.cov(marginal_data, rowvar=False) + np.eye(marginal_data.shape[1]) * reg_factor
+        
+        # Ensure numerical stability
+        det_joint = np.linalg.det(cov_joint)
+        det_marginal = np.linalg.det(cov_marginal)
+        
+        if det_joint <= 0 or det_marginal <= 0:
+            logger.warning("Non-positive determinant detected")
+            return 0.0
+            
+        # Calculate transfer entropy
+        te = 0.5 * np.log(det_marginal / det_joint)
+        
+        # Validate result
+        if np.isnan(te) or np.isinf(te):
+            logger.warning("Invalid TE value computed")
+            return 0.0
+            
+        return float(max(0.0, te))
+        
+    except Exception as e:
+        logger.error(f"Error calculating Gaussian TE: {str(e)}")
         return 0.0 

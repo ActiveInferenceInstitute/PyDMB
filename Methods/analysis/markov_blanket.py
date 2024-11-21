@@ -66,30 +66,70 @@ def calculate_blanket_mi(node_values: np.ndarray,
     """Calculate mutual information between node and its blanket members."""
     try:
         if not blanket:
+            logger.warning(f"Empty blanket for node {node}, returning empty MI result")
             return create_empty_mi_result()
             
         # Calculate MI between node and each blanket member
         mi_results = {}
         valid_mi_values = []
+        temporal_mi = {'mean': [], 'std': [], 'time': []}
+        
+        # Calculate window size for temporal analysis
+        window_size = min(20, len(node_values) // 10)
+        logger.debug(f"Node {node}: Using window size {window_size} for MI calculation")
         
         node_data = node_values[:, node]
-        for b in blanket:
-            blanket_data = node_values[:, b]
-            pair_data = np.column_stack([node_data, blanket_data])
-            mi = calculate_mi_timeseries(pair_data)
-            if isinstance(mi, (float, np.ndarray)):
-                mi_value = float(np.mean(mi) if isinstance(mi, np.ndarray) else mi)
-                mi_results[str(b)] = mi_value
-                valid_mi_values.append(mi_value)
+        blanket_data = node_values[:, blanket]
+        
+        # Calculate pairwise MI for each time window
+        for t in range(window_size, len(node_values), window_size // 2):
+            window_start = t - window_size
+            window_node = node_data[window_start:t]
+            window_blanket = blanket_data[window_start:t]
+            
+            window_mi_values = []
+            for b_idx, b in enumerate(blanket):
+                pair_data = np.column_stack([window_node, window_blanket[:, b_idx]])
+                
+                # Try both Gaussian and Kraskov estimators
+                for method in ['gaussian', 'kraskov']:
+                    try:
+                        mi = calculate_mi_timeseries(pair_data, method=method)
+                        if isinstance(mi, np.ndarray):
+                            mi_value = float(np.mean(mi))
+                        else:
+                            mi_value = float(mi)
+                            
+                        if mi_value > 0 and not np.isnan(mi_value) and not np.isinf(mi_value):
+                            window_mi_values.append(mi_value)
+                            mi_results[str(b)] = mi_value  # Store most recent valid MI value
+                            
+                    except Exception as e:
+                        logger.debug(f"Error calculating {method} MI for node {node}, member {b}: {str(e)}")
+                        continue
+                    
+            if window_mi_values:
+                temporal_mi['time'].append(t)
+                temporal_mi['mean'].append(np.mean(window_mi_values))
+                temporal_mi['std'].append(np.std(window_mi_values))
+                valid_mi_values.extend(window_mi_values)
+                
+        # Only log once when we have valid results
+        if valid_mi_values:
+            logger.info(f"Node {node}: Found {len(valid_mi_values)} valid MI values, "
+                       f"mean: {np.mean(valid_mi_values):.3f}, "
+                       f"std: {np.std(valid_mi_values):.3f}")
                 
         return {
             'pairwise_mi': mi_results,
             'mean_mi': float(np.mean(valid_mi_values)) if valid_mi_values else 0.0,
-            'max_mi': float(np.max(valid_mi_values)) if valid_mi_values else 0.0
+            'max_mi': float(np.max(valid_mi_values)) if valid_mi_values else 0.0,
+            'temporal_mi': temporal_mi,
+            'valid_values': bool(mi_results)  # Use actual MI results to determine validity
         }
         
     except Exception as e:
-        logger.error(f"Error calculating blanket MI: {str(e)}")
+        logger.error(f"Error calculating blanket MI for node {node}: {str(e)}")
         return create_empty_mi_result()
 
 def calculate_blanket_te(node_values: np.ndarray,
@@ -268,10 +308,13 @@ def analyze_temporal_evolution(node_values: np.ndarray,
     """Analyze temporal evolution of blanket dynamics."""
     try:
         if not blanket:
+            logger.warning(f"Empty blanket for node {node}")
             return {'temporal_metrics': []}
             
         # Calculate appropriate window size
         window_size = min(20, len(node_values) // 10)
+        logger.debug(f"Using window size {window_size} for temporal analysis of node {node}")
+        
         temporal_metrics = []
         
         # Calculate metrics for each time window
@@ -280,21 +323,43 @@ def analyze_temporal_evolution(node_values: np.ndarray,
             node_window = node_values[window_start:t, node]
             blanket_window = node_values[window_start:t, blanket]
             
-            metrics = {
-                'time': t,
-                'node_variance': float(np.var(node_window)),
-                'blanket_variance': float(np.var(np.mean(blanket_window, axis=1))),
-                'synchronization': float(np.abs(np.corrcoef(
-                    node_window, 
-                    np.mean(blanket_window, axis=1)
-                )[0, 1]))
-            }
-            temporal_metrics.append(metrics)
-            
+            try:
+                # Handle single-node blankets specially
+                if len(blanket) == 1:
+                    sync_value = 1.0  # Perfect synchronization with self
+                else:
+                    # Calculate synchronization using correlation matrix
+                    sync_matrix = np.corrcoef(blanket_window.T)
+                    # Only get upper triangle if we have a valid 2D matrix
+                    if sync_matrix.ndim == 2 and sync_matrix.shape[0] > 1:
+                        sync_value = np.mean(np.abs(sync_matrix[np.triu_indices_from(sync_matrix, k=1)]))
+                    else:
+                        sync_value = 1.0
+                
+                metrics = {
+                    'time': t,
+                    'node_variance': float(np.var(node_window)),
+                    'blanket_variance': float(np.var(np.mean(blanket_window, axis=1))),
+                    'synchronization': float(sync_value)
+                }
+                
+                # Validate synchronization value
+                if not np.isnan(sync_value) and not np.isinf(sync_value):
+                    temporal_metrics.append(metrics)
+                    logger.debug(f"Node {node}, time {t}: sync={sync_value:.3f}")
+                else:
+                    logger.warning(f"Invalid sync value for node {node} at time {t}")
+                    
+            except Exception as e:
+                logger.warning(f"Error calculating metrics for node {node} at time {t}: {str(e)}")
+                continue
+                
+        logger.info(f"Generated {len(temporal_metrics)} temporal metrics for node {node}")
         return {'temporal_metrics': temporal_metrics}
         
     except Exception as e:
-        logger.error(f"Error analyzing temporal evolution: {str(e)}")
+        logger.error(f"Error analyzing temporal evolution for node {node}: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
         return {'temporal_metrics': []}
 
 def analyze_information_flow(node_values: np.ndarray,

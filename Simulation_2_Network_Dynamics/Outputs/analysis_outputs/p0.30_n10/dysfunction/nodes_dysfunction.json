@@ -1,0 +1,132 @@
+{
+  "0": {
+    "local_metrics": {
+      "variance": 0.0009623013784535122,
+      "stability": 0.9901527723853887,
+      "degree": 3,
+      "clustering": 1.0
+    },
+    "blanket_metrics": {
+      "mean_variance": 0.0009689758540107222,
+      "synchronization": 0.8557806218470301,
+      "coupling_strength": 0.4760514853137832
+    }
+  },
+  "1": {
+    "local_metrics": {
+      "variance": 0.004744741135603673,
+      "stability": 0.9899559814679361,
+      "degree": 1,
+      "clustering": 0.0
+    },
+    "blanket_metrics": {
+      "mean_variance": 0.004744741135603673,
+      "synchronization": 1.0,
+      "coupling_strength": 1.0
+    }
+  },
+  "2": {
+    "local_metrics": {
+      "variance": 0.004868493245192736,
+      "stability": 0.9890920041478702,
+      "degree": 3,
+      "clustering": 1.0
+    },
+    "blanket_metrics": {
+      "mean_variance": 0.003855087013881505,
+      "synchronization": 0.9798734223259091,
+      "coupling_strength": 0.6076403643028151
+    }
+  },
+  "3": {
+    "local_metrics": {
+      "variance": 0.003805904854121398,
+      "stability": 0.9867971558746196,
+      "degree": 4,
+      "clustering": 0.6666666666666666
+    },
+    "blanket_metrics": {
+      "mean_variance": 0.0031203627836801015,
+      "synchronization": 0.8261719842315369,
+      "coupling_strength": 0.4753563494706631
+    }
+  },
+  "4": {
+    "local_metrics": {
+      "variance": 0.004907616007097381,
+      "stability": 0.9900352803936461,
+      "degree": 4,
+      "clustering": 0.6666666666666666
+    },
+    "blanket_metrics": {
+      "mean_variance": 0.003842791473941478,
+      "synchronization": 0.9806545094545494,
+      "coupling_strength": 0.5702310127446246
+    }
+  },
+  "5": {
+    "local_metrics": {
+      "variance": 0.0036080147222029135,
+      "stability": 0.9880601553601102,
+      "degree": 2,
+      "clustering": 0.0
+    },
+    "blanket_metrics": {
+      "mean_variance": 0.0019479259062320838,
+      "synchronization": 0.9593253002014088,
+      "coupling_strength": 0.7569078529622759
+    }
+  },
+  "6": {
+    "local_metrics": {
+      "variance": 0.00197877848414723,
+      "stability": 0.9878866497081865,
+      "degree": 5,
+      "clustering": 0.3333333333333333
+    },
+    "blanket_metrics": {
+      "mean_variance": 0.001903692262240336,
+      "synchronization": 0.6602634450345021,
+      "coupling_strength": 0.3878108779420372
+    }
+  },
+  "7": {
+    "local_metrics": {
+      "variance": 0.0016567890933174001,
+      "stability": 0.9887884701961177,
+      "degree": 4,
+      "clustering": 0.6666666666666666
+    },
+    "blanket_metrics": {
+      "mean_variance": 0.001221426511544849,
+      "synchronization": 0.9485662347191646,
+      "coupling_strength": 0.5389947635982123
+    }
+  },
+  "8": {
+    "local_metrics": {
+      "variance": 0.000287837090261254,
+      "stability": 0.9888410570604823,
+      "degree": 5,
+      "clustering": 0.3333333333333333
+    },
+    "blanket_metrics": {
+      "mean_variance": 0.0016987441536764618,
+      "synchronization": 0.5990355720894661,
+      "coupling_strength": 0.4580027682674443
+    }
+  },
+  "9": {
+    "local_metrics": {
+      "variance": 0.0017891517893543977,
+      "stability": 0.9892470180151591,
+      "degree": 5,
+      "clustering": 0.5
+    },
+    "blanket_metrics": {
+      "mean_variance": 0.0034699888759826283,
+      "synchronization": 0.9082310437467463,
+      "coupling_strength": 0.3400332928610576
+    }
+  }
+}

@@ -68,10 +68,20 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
                 node_values, graph_matrix, data = load_and_validate_data(sim_file)
                 params = extract_simulation_params(sim_file)
                 
-                # Create output directory
+                # Create output directory structure
                 analysis_dir = output_dir / f"p{params['p']:.2f}_n{params['n']}"
                 blanket_dir = analysis_dir / "markov_blanket"
-                blanket_dir.mkdir(parents=True, exist_ok=True)
+                
+                # Create visualization directories
+                vis_dir = blanket_dir / "visualizations"
+                for subdir in ['structure', 'dynamics', 'information', 'global']:
+                    (vis_dir / subdir).mkdir(parents=True, exist_ok=True)
+                    logger.info(f"Created visualization directory: {vis_dir / subdir}")
+                    
+                # Create node-specific directories
+                nodes_dir = blanket_dir / "nodes"
+                nodes_dir.mkdir(parents=True, exist_ok=True)
+                logger.info(f"Created nodes directory: {nodes_dir}")
                 
                 # Initialize Markov blanket analysis
                 mb = MarkovBlanket(graph_matrix)
@@ -83,11 +93,6 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
                     logger.info(f"Node {node} blanket size: {len(blanket)}")
                     logger.info(f"Node {node} blanket members: {blanket}")
                 
-                # Create visualization subdirectories
-                vis_dir = blanket_dir / "visualizations"
-                for subdir in ['structure', 'dynamics', 'information', 'global']:
-                    (vis_dir / subdir).mkdir(parents=True, exist_ok=True)
-                
                 # Analyze each node's blanket
                 node_results = {}
                 evolution_results = {}
@@ -97,7 +102,7 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
                 
                 for node in tqdm(range(len(blankets)), desc="Analyzing node blankets"):
                     blanket = blankets[node]
-                    node_dir = blanket_dir / f"node_{node}"
+                    node_dir = nodes_dir / f"node_{node}"
                     node_dir.mkdir(exist_ok=True)
                     
                     # Comprehensive node analysis
@@ -111,9 +116,35 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
                     node_results[node] = results
                     
                     # Generate visualizations
+                    # Structure visualization
                     plot_blanket_structure(
                         results['structure'],
-                        vis_dir / 'structure',
+                        node_dir / "structure",
+                        node,
+                        G,
+                        blanket
+                    )
+                    
+                    # Dynamics visualization
+                    plot_blanket_dynamics(
+                        results['dynamics'],
+                        node_values,
+                        node_dir / "dynamics",
+                        node,
+                        blanket
+                    )
+                    
+                    # Information visualization
+                    plot_blanket_information(
+                        results['information'],
+                        node_dir / "information",
+                        node
+                    )
+                    
+                    # Copy to global visualization directory
+                    plot_blanket_structure(
+                        results['structure'],
+                        vis_dir / "structure",
                         node,
                         G,
                         blanket
@@ -122,16 +153,15 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
                     plot_blanket_dynamics(
                         results['dynamics'],
                         node_values,
-                        vis_dir / 'dynamics',
+                        vis_dir / "dynamics",
                         node,
                         blanket
                     )
                     
-                    plot_blanket_information_flow(
-                        node_values,
-                        node,
-                        blanket,
-                        vis_dir / 'information'
+                    plot_blanket_information(
+                        results['information'],
+                        vis_dir / "information",
+                        node
                     )
                     
                     # Generate summary
@@ -143,9 +173,11 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
                     
                     # Track evolution and relationships
                     evolution_results[node] = results['dynamics']['temporal_evolution']
+                    logger.debug(f"Evolution results for node {node}: {len(results['dynamics']['temporal_evolution']['temporal_metrics'])} metrics")
+                    
                     relationship_results[node] = {}
                     
-                    # Calculate relationships with proper handling of disconnected nodes
+                    # Calculate relationships
                     for other_node, other_blanket in blankets.items():
                         if other_node != node:
                             try:
@@ -153,7 +185,7 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
                                 try:
                                     distance = nx.shortest_path_length(G, node, other_node)
                                 except nx.NetworkXNoPath:
-                                    distance = float('inf')  # Use infinity for disconnected nodes
+                                    distance = float('inf')
                                     
                                 # Calculate overlap ratio
                                 blanket_set = set(blanket)
@@ -176,6 +208,7 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
                                 }
                 
                 # Generate global visualizations
+                logger.info("Generating global visualizations...")
                 plot_global_structure(graph_matrix, blankets, vis_dir / 'global')
                 plot_global_dynamics(node_values, blankets, vis_dir / 'global')
                 plot_evolution_analysis(evolution_results, vis_dir / 'global')
@@ -190,13 +223,15 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
                 )
                 
                 # Save all results
-                with open(blanket_dir / "markov_blanket_analysis.json", 'w') as f:
+                results_file = blanket_dir / "markov_blanket_analysis.json"
+                with open(results_file, 'w') as f:
                     json.dump(convert_to_serializable({
                         'node_results': node_results,
                         'evolution_results': evolution_results,
                         'relationship_results': relationship_results,
                         'parameters': params
                     }), f, indent=2)
+                logger.info(f"Saved analysis results to {results_file}")
                     
                 logger.info(f"Analysis complete for {sim_file}")
                 

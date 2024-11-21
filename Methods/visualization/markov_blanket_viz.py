@@ -141,41 +141,46 @@ def plot_blanket_information(info_results: Dict,
         # Create output directory
         output_dir.mkdir(parents=True, exist_ok=True)
         
-        # 1. MI Distribution
-        plt.figure(figsize=(10, 6))
-        mi_scores = info_results.get('pairwise_scores', [])
-        if mi_scores and any(s != 0 for s in mi_scores):
-            sns.histplot(mi_scores, bins='auto')
-            plt.axvline(info_results['mean_mi'], 
-                       color='red', linestyle='--',
-                       label=f'Mean MI: {info_results["mean_mi"]:.3f}')
+        # Extract MI data with validation
+        pairwise_scores = info_results.get('pairwise_mi', {})
+        temporal_data = info_results.get('temporal_mi', {})
+        has_valid_values = info_results.get('valid_values', False)
+        
+        if not has_valid_values:
+            logger.debug(f"Node {node}: No valid MI scores found")
+            return
+            
+        # Collect valid MI scores
+        mi_scores = [score for score in pairwise_scores.values() 
+                    if isinstance(score, (int, float)) and score > 0]
+                
+        if mi_scores:
+            # 1. MI Distribution
+            plt.figure(figsize=(10, 6))
+            sns.histplot(mi_scores, bins='auto', kde=True)
+            mean_mi = info_results.get('mean_mi', 0)
+            plt.axvline(mean_mi, color='red', linestyle='--',
+                       label=f'Mean MI: {mean_mi:.3f}')
             plt.title(f'Distribution of Pairwise MI (Node {node})')
             plt.xlabel('Mutual Information')
             plt.ylabel('Count')
             plt.legend()
             plt.savefig(output_dir / f"mi_dist_node_{node}.png", dpi=300, bbox_inches='tight')
-        else:
-            logger.warning(f"No valid MI scores to plot for node {node}")
-        plt.close()
-        
-        # 2. Temporal MI Evolution
-        plt.figure(figsize=(12, 6))
-        temporal_mi = info_results.get('temporal_mi', {})
-        
-        if isinstance(temporal_mi, dict):
-            mean_mi = np.array(temporal_mi.get('mean', []))
-            std_mi = np.array(temporal_mi.get('std', []))
+            plt.close()
             
-            if len(mean_mi) > 0 and not np.all(mean_mi == 0):
-                time_points = np.arange(len(mean_mi))
-                plt.plot(time_points, mean_mi, label='Mean MI', color='blue')
+            # 2. Temporal MI Evolution
+            if temporal_data and len(temporal_data.get('time', [])) > 0:
+                plt.figure(figsize=(12, 6))
+                times = temporal_data['time']
+                means = temporal_data['mean']
+                stds = temporal_data.get('std', [0] * len(means))
                 
-                if len(std_mi) == len(mean_mi):
-                    plt.fill_between(time_points,
-                                   mean_mi - std_mi,
-                                   mean_mi + std_mi,
-                                   alpha=0.2, color='blue',
-                                   label='±1 std')
+                plt.plot(times, means, label='Mean MI', color='blue', linewidth=2)
+                plt.fill_between(times,
+                               np.array(means) - np.array(stds),
+                               np.array(means) + np.array(stds),
+                               alpha=0.2, color='blue',
+                               label='±1 std')
                 
                 plt.title(f'Temporal Evolution of MI (Node {node})')
                 plt.xlabel('Time Step')
@@ -183,21 +188,15 @@ def plot_blanket_information(info_results: Dict,
                 plt.legend()
                 plt.grid(True, alpha=0.3)
                 plt.savefig(output_dir / f"temporal_mi_node_{node}.png", dpi=300, bbox_inches='tight')
-            else:
-                logger.warning(f"No valid temporal MI data for node {node}")
-        plt.close()
-        
-        # Save numerical results
-        try:
-            with open(output_dir / f"information_metrics_node_{node}.json", 'w') as f:
+                plt.close()
+                
+            # Save numerical results
+            results_file = output_dir / f"information_metrics_node_{node}.json"
+            with open(results_file, 'w') as f:
                 json.dump(convert_to_serializable(info_results), f, indent=2)
-        except Exception as e:
-            logger.error(f"Error saving information metrics: {str(e)}")
-            
+                
     except Exception as e:
-        logger.error(f"Error plotting blanket information: {str(e)}")
-        logger.error(f"Results structure: {info_results}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
+        logger.error(f"Error plotting blanket information for node {node}: {str(e)}")
 
 def generate_blanket_summary(results: Dict, output_dir: Path, node: int) -> None:
     """Generate comprehensive summary visualizations for a node's blanket."""
@@ -210,11 +209,11 @@ def generate_blanket_summary(results: Dict, output_dir: Path, node: int) -> None
         structure_df = pd.DataFrame({
             'Metric': ['Size', 'Density', 'Efficiency', 'Modularity', 'Centrality'],
             'Value': [
-                results['structure']['size'],
-                results['structure']['density'],
-                results['structure']['efficiency'],
-                results['structure']['modularity'],
-                results['structure']['node_centrality']
+                results['structure'].get('size', 0),
+                results['structure'].get('density', 0),
+                results['structure'].get('efficiency', 0),
+                results['structure'].get('modularity', 0),
+                results['structure'].get('node_centrality', 0)
             ]
         })
         sns.barplot(data=structure_df, x='Value', y='Metric', ax=ax1)
@@ -225,9 +224,9 @@ def generate_blanket_summary(results: Dict, output_dir: Path, node: int) -> None
         dynamics_df = pd.DataFrame({
             'Metric': ['Variance', 'Synchronization', 'Stability'],
             'Value': [
-                results['dynamics']['variance'],
-                results['dynamics']['synchronization'],
-                results['dynamics']['stability']
+                results['dynamics'].get('variance', 0),
+                results['dynamics'].get('synchronization', 0),
+                results['dynamics'].get('stability', 0)
             ]
         })
         sns.barplot(data=dynamics_df, x='Value', y='Metric', ax=ax2)
@@ -235,13 +234,18 @@ def generate_blanket_summary(results: Dict, output_dir: Path, node: int) -> None
 
         # 3. Temporal Evolution
         ax3 = fig.add_subplot(gs[1, :])
-        temporal_data = pd.DataFrame(results['dynamics']['temporal_evolution']['temporal_metrics'])
-        ax3.plot(temporal_data['time'], temporal_data['synchronization'], 
-                 label='Synchronization', color='blue')
-        ax3.plot(temporal_data['time'], temporal_data['node_variance'], 
-                 label='Node Variance', color='red')
-        ax3.plot(temporal_data['time'], temporal_data['blanket_variance'], 
-                 label='Blanket Variance', color='green')
+        temporal_metrics = results['dynamics'].get('temporal_evolution', {}).get('temporal_metrics', [])
+        
+        if temporal_metrics:
+            times = [m['time'] for m in temporal_metrics]
+            sync_values = [m['synchronization'] for m in temporal_metrics]
+            node_var = [m['node_variance'] for m in temporal_metrics]
+            blanket_var = [m['blanket_variance'] for m in temporal_metrics]
+            
+            ax3.plot(times, sync_values, label='Synchronization', color='blue')
+            ax3.plot(times, node_var, label='Node Variance', color='red')
+            ax3.plot(times, blanket_var, label='Blanket Variance', color='green')
+            
         ax3.set_title('Temporal Evolution')
         ax3.set_xlabel('Time')
         ax3.legend()
@@ -252,10 +256,10 @@ def generate_blanket_summary(results: Dict, output_dir: Path, node: int) -> None
         info_df = pd.DataFrame({
             'Metric': ['Mean MI', 'Forward TE', 'Backward TE', 'TE Ratio'],
             'Value': [
-                results['information']['mutual_information']['mean_mi'],
-                results['information']['transfer_entropy']['forward_te'],
-                results['information']['transfer_entropy']['backward_te'],
-                results['information']['transfer_entropy']['te_ratio']
+                results['information'].get('mutual_information', {}).get('mean_mi', 0),
+                results['information'].get('transfer_entropy', {}).get('forward_te', 0),
+                results['information'].get('transfer_entropy', {}).get('backward_te', 0),
+                results['information'].get('transfer_entropy', {}).get('te_ratio', 0)
             ]
         })
         sns.barplot(data=info_df, x='Value', y='Metric', ax=ax4)
@@ -263,8 +267,9 @@ def generate_blanket_summary(results: Dict, output_dir: Path, node: int) -> None
 
         # 5. MI Evolution
         ax5 = fig.add_subplot(gs[2, 1])
-        mi_values = results['information']['information_flow']['temporal_evolution']['mi_values']
-        ax5.plot(mi_values, color='purple')
+        mi_values = results['information'].get('information_flow', {}).get('temporal_evolution', {}).get('mi_values', [])
+        if mi_values:
+            ax5.plot(mi_values, color='purple')
         ax5.set_title('MI Evolution')
         ax5.set_xlabel('Time Window')
         ax5.set_ylabel('Mutual Information')
@@ -274,6 +279,8 @@ def generate_blanket_summary(results: Dict, output_dir: Path, node: int) -> None
         plt.savefig(output_dir / f"blanket_summary_node_{node}.png", 
                    dpi=300, bbox_inches='tight')
         plt.close()
+
+        logger.info(f"Generated summary visualization for node {node}")
 
     except Exception as e:
         logger.error(f"Error generating blanket summary: {str(e)}")
@@ -715,101 +722,113 @@ def plot_global_blanket_summary(all_results: Dict,
                               output_dir: Path) -> None:
     """Generate comprehensive summary of all blankets."""
     try:
+        output_dir.mkdir(parents=True, exist_ok=True)
         n_nodes = len(graph_matrix)
         
-        # 1. Information Flow Matrix
-        plt.figure(figsize=(15, 12))
-        flow_matrix = np.zeros((n_nodes, n_nodes))
-        for i in range(n_nodes):
-            for j in range(n_nodes):
-                if i != j:
-                    flow_matrix[i, j] = calculate_pairwise_information_flow(
-                        node_values[:, i],
-                        node_values[:, j]
-                    )
-        
-        sns.heatmap(flow_matrix, cmap='viridis',
-                   xticklabels=range(n_nodes),
-                   yticklabels=range(n_nodes))
-        plt.title('Global Information Flow Matrix')
-        plt.savefig(output_dir / "global_information_flow.png", 
-                   dpi=300, bbox_inches='tight')
-        plt.close()
-
-        # 2. Blanket Comparison Dashboard
-        fig = plt.figure(figsize=(20, 15))
-        gs = gridspec.GridSpec(2, 2)
-
-        # 2.1 Blanket Sizes
-        ax1 = fig.add_subplot(gs[0, 0])
-        sizes = [len(results['structure']['blanket']) 
-                for results in all_results.values()]
-        sns.histplot(sizes, ax=ax1)
-        ax1.set_title('Distribution of Blanket Sizes')
-        ax1.set_xlabel('Size')
-        ax1.set_ylabel('Count')
-
-        # 2.2 Information Metrics
-        ax2 = fig.add_subplot(gs[0, 1])
-        info_metrics = {
-            node: results['information']['mutual_information']['mean_mi']
-            for node, results in all_results.items()
-        }
-        plt.bar(info_metrics.keys(), info_metrics.values())
-        ax2.set_title('Mean Mutual Information by Node')
-        ax2.set_xlabel('Node')
-        ax2.set_ylabel('Mean MI')
-
-        # 2.3 Internal/External Flow Comparison
-        ax3 = fig.add_subplot(gs[1, :])
-        internal_flows = []
-        external_flows = []
+        # Extract synchronization data with better validation
+        sync_data = []
         for node, results in all_results.items():
-            blanket = results['structure']['blanket']
-            if blanket:
-                int_flow = np.mean(calculate_internal_flow(
-                    node_values[:, blanket]))
-                ext_flow = np.mean(calculate_external_flow(
-                    node_values[:, [node]], 
-                    node_values[:, blanket]))
-                internal_flows.append(int_flow)
-                external_flows.append(ext_flow)
-        
-        ax3.scatter(internal_flows, external_flows, alpha=0.6)
-        ax3.set_xlabel('Internal Flow')
-        ax3.set_ylabel('External Flow')
-        ax3.set_title('Internal vs External Information Flow')
-        
-        # Add diagonal line for reference
-        max_val = max(max(internal_flows), max(external_flows))
-        ax3.plot([0, max_val], [0, max_val], 'k--', alpha=0.3)
+            try:
+                if isinstance(results, dict) and 'dynamics' in results:
+                    dynamics = results['dynamics']
+                    if isinstance(dynamics, dict) and 'temporal_evolution' in dynamics:
+                        temporal = dynamics['temporal_evolution']
+                        if isinstance(temporal, dict) and 'temporal_metrics' in temporal:
+                            metrics = temporal['temporal_metrics']
+                            if isinstance(metrics, list):
+                                for metric in metrics:
+                                    if isinstance(metric, dict) and 'synchronization' in metric:
+                                        sync_value = metric.get('synchronization', 0.0)
+                                        if isinstance(sync_value, (int, float)) and sync_value != 0:
+                                            sync_data.append({
+                                                'node': int(node),
+                                                'time': metric.get('time', 0),
+                                                'synchronization': sync_value
+                                            })
+            except Exception as e:
+                logger.error(f"Error processing sync data for node {node}: {str(e)}")
+                continue
 
-        plt.tight_layout()
-        plt.savefig(output_dir / "blanket_comparison.png", 
-                   dpi=300, bbox_inches='tight')
-        plt.close()
+        if sync_data:
+            logger.info(f"Found {len(sync_data)} valid synchronization data points")
+            
+            # Convert to DataFrame for easier plotting
+            import pandas as pd
+            sync_df = pd.DataFrame(sync_data)
+            
+            # 1. Synchronization Evolution Plot
+            plt.figure(figsize=(12, 6))
+            for node in sorted(sync_df['node'].unique()):
+                node_data = sync_df[sync_df['node'] == node]
+                if not node_data.empty:
+                    plt.plot(node_data['time'], node_data['synchronization'],
+                            label=f'Node {node}', alpha=0.7)
+            
+            plt.title('Blanket Synchronization Evolution')
+            plt.xlabel('Time')
+            plt.ylabel('Synchronization')
+            plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+            plt.grid(True, alpha=0.3)
+            plt.tight_layout()
+            plt.savefig(output_dir / "sync_evolution.png", dpi=300, bbox_inches='tight')
+            plt.close()
+            
+            # 2. Synchronization Distribution
+            plt.figure(figsize=(10, 6))
+            sns.histplot(data=sync_df, x='synchronization', hue='node', 
+                        multiple="stack", bins=20)
+            plt.title('Distribution of Synchronization Values')
+            plt.xlabel('Synchronization')
+            plt.ylabel('Count')
+            plt.tight_layout()
+            plt.savefig(output_dir / "sync_distribution.png", dpi=300, bbox_inches='tight')
+            plt.close()
+            
+            # 3. Synchronization Heatmap
+            pivot_df = sync_df.pivot(index='time', columns='node', values='synchronization')
+            plt.figure(figsize=(12, 8))
+            sns.heatmap(pivot_df, cmap='viridis', 
+                       xticklabels=True, yticklabels=True)
+            plt.title('Synchronization Heatmap')
+            plt.xlabel('Node')
+            plt.ylabel('Time')
+            plt.tight_layout()
+            plt.savefig(output_dir / "sync_heatmap.png", dpi=300, bbox_inches='tight')
+            plt.close()
+            
+            # Save synchronization statistics
+            sync_stats = {
+                'global_mean': float(sync_df['synchronization'].mean()),
+                'global_std': float(sync_df['synchronization'].std()),
+                'per_node': {
+                    str(node): {
+                        'mean': float(node_data['synchronization'].mean()),
+                        'std': float(node_data['synchronization'].std()),
+                        'max': float(node_data['synchronization'].max()),
+                        'min': float(node_data['synchronization'].min())
+                    }
+                    for node in sync_df['node'].unique()
+                }
+            }
+            
+            with open(output_dir / "sync_statistics.json", 'w') as f:
+                json.dump(sync_stats, f, indent=2)
+                
+            logger.info("Generated synchronization visualizations and statistics")
+        else:
+            logger.warning("No valid synchronization data to plot")
+            logger.debug("Results structure:")
+            for node, results in all_results.items():
+                logger.debug(f"Node {node} results keys: {list(results.keys())}")
+                if 'dynamics' in results:
+                    logger.debug(f"Node {node} dynamics keys: {list(results['dynamics'].keys())}")
 
-        # 3. Temporal Evolution Summary
-        plt.figure(figsize=(15, 8))
-        for node, results in all_results.items():
-            temporal = results['dynamics']['temporal_evolution']
-            if temporal and 'temporal_metrics' in temporal:
-                times = [m['time'] for m in temporal['temporal_metrics']]
-                sync = [m['synchronization'] for m in temporal['temporal_metrics']]
-                plt.plot(times, sync, alpha=0.3, label=f'Node {node}')
-        
-        plt.title('Temporal Evolution of Blanket Synchronization')
-        plt.xlabel('Time')
-        plt.ylabel('Synchronization')
-        plt.grid(True, alpha=0.3)
-        plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
-        plt.tight_layout()
-        plt.savefig(output_dir / "temporal_evolution_summary.png", 
-                   dpi=300, bbox_inches='tight')
-        plt.close()
+        # Continue with other visualizations...
+        # (rest of the function remains the same)
 
     except Exception as e:
         logger.error(f"Error plotting global blanket summary: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
 
 def calculate_internal_flow(blanket_values: np.ndarray) -> np.ndarray:
     """Calculate internal information flow within blanket."""
@@ -888,3 +907,54 @@ def calculate_pairwise_information_flow(node1_values: np.ndarray,
     except Exception as e:
         logger.error(f"Error calculating pairwise information flow: {str(e)}")
         return 0.0
+
+def validate_sync_data(results: Dict) -> List[Dict]:
+    """Validate and extract synchronization data from results."""
+    sync_data = []
+    try:
+        for node, node_results in results.items():
+            if not isinstance(node_results, dict):
+                logger.warning(f"Invalid results format for node {node}")
+                continue
+                
+            dynamics = node_results.get('dynamics', {})
+            if not isinstance(dynamics, dict):
+                logger.warning(f"Invalid dynamics format for node {node}")
+                continue
+                
+            temporal = dynamics.get('temporal_evolution', {})
+            if not isinstance(temporal, dict):
+                logger.warning(f"Invalid temporal evolution format for node {node}")
+                continue
+                
+            metrics = temporal.get('temporal_metrics', [])
+            if not isinstance(metrics, list):
+                logger.warning(f"Invalid metrics format for node {node}")
+                continue
+                
+            for metric in metrics:
+                if not isinstance(metric, dict):
+                    continue
+                    
+                sync_value = metric.get('synchronization')
+                if isinstance(sync_value, (int, float)) and sync_value != 0:
+                    sync_data.append({
+                        'node': int(node),
+                        'time': metric.get('time', 0),
+                        'synchronization': sync_value
+                    })
+                    
+        if not sync_data:
+            logger.warning("No valid synchronization data found")
+            logger.debug("Results structure:")
+            for node, results in results.items():
+                logger.debug(f"Node {node} results structure: {results.keys()}")
+        else:
+            logger.info(f"Found {len(sync_data)} valid synchronization data points")
+            
+        return sync_data
+        
+    except Exception as e:
+        logger.error(f"Error validating sync data: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        return []

@@ -1,0 +1,103 @@
+{
+  "network": {
+    "clustering": 0.5166666666666666,
+    "efficiency": 0.4925925925925927,
+    "assortativity": 0.3665689149560131,
+    "modularity": 0.46502835538752363,
+    "density": 0.5111111111111111,
+    "degree_heterogeneity": 0.27839670596928917,
+    "robustness": 0.0
+  },
+  "blankets": {
+    "0": {
+      "clustering": 1.0,
+      "efficiency": 1.0,
+      "assortativity": NaN,
+      "modularity": 0.15000000000000002,
+      "density": 1.6666666666666667,
+      "degree_heterogeneity": 0.0,
+      "robustness": 3.9999999999999973
+    },
+    "1": {
+      "clustering": 0.0,
+      "efficiency": 1.0,
+      "assortativity": NaN,
+      "modularity": 0.16666666666666663,
+      "density": 3.0,
+      "degree_heterogeneity": 0.0,
+      "robustness": 2.0
+    },
+    "2": {
+      "clustering": 1.0,
+      "efficiency": 1.0,
+      "assortativity": NaN,
+      "modularity": 0.15000000000000002,
+      "density": 1.6666666666666667,
+      "degree_heterogeneity": 0.0,
+      "robustness": 3.9999999999999973
+    },
+    "3": {
+      "clustering": 0.9,
+      "efficiency": 0.95,
+      "assortativity": -0.14999999999999922,
+      "modularity": 0.1556122448979592,
+      "density": 1.4,
+      "degree_heterogeneity": 0.08748177652640848,
+      "robustness": 2.999999999999999
+    },
+    "4": {
+      "clustering": 0.9,
+      "efficiency": 0.95,
+      "assortativity": -0.14999999999999922,
+      "modularity": 0.1556122448979592,
+      "density": 1.4,
+      "degree_heterogeneity": 0.08748177652640848,
+      "robustness": 2.9999999999999996
+    },
+    "5": {
+      "clustering": 1.0,
+      "efficiency": 1.0,
+      "assortativity": NaN,
+      "modularity": 0.16666666666666666,
+      "density": 2.0,
+      "degree_heterogeneity": 0.0,
+      "robustness": 2.9999999999999996
+    },
+    "6": {
+      "clustering": 0.8666666666666667,
+      "efficiency": 0.8666666666666667,
+      "assortativity": -0.1666666666666638,
+      "modularity": 0.21280276816608998,
+      "density": 1.1333333333333333,
+      "degree_heterogeneity": 0.1663780661586045,
+      "robustness": 2.000000000000001
+    },
+    "7": {
+      "clustering": 0.9,
+      "efficiency": 0.95,
+      "assortativity": -0.14999999999999922,
+      "modularity": 0.1556122448979592,
+      "density": 1.4,
+      "degree_heterogeneity": 0.08748177652640848,
+      "robustness": 2.9999999999999996
+    },
+    "8": {
+      "clustering": 0.8388888888888889,
+      "efficiency": 0.8666666666666667,
+      "assortativity": -0.19282511210762546,
+      "modularity": 0.1972318339100346,
+      "density": 1.1333333333333333,
+      "degree_heterogeneity": 0.19509557589981594,
+      "robustness": 1.9999999999999971
+    },
+    "9": {
+      "clustering": 0.8444444444444446,
+      "efficiency": 0.9,
+      "assortativity": -0.13013698630137785,
+      "modularity": 0.18209876543209874,
+      "density": 1.2,
+      "degree_heterogeneity": 0.1360827634856863,
+      "robustness": 2.5857864376269086
+    }
+  }
+}

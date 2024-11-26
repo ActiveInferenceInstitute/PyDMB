@@ -745,4 +745,92 @@ def calculate_sample_entropy(data: np.ndarray, m: int = 2, r: float = 0.2) -> fl
         
     except Exception as e:
         logger.error(f"Error calculating sample entropy: {str(e)}")
-        return float('inf') 
+        return float('inf')
+
+def calculate_selectability_derivative(delta_F: float, T: float, C: float, beta: float, gamma: float) -> float:
+    """Calculate selectability derivative with respect to free energy changes.
+    
+    Implements equation:
+    dS/d(ΔF) = -(β/T)exp(-ΔF/T)C^γ
+    """
+    try:
+        return -beta/T * np.exp(-delta_F/T) * np.power(C, gamma)
+    except Exception as e:
+        logger.error(f"Error calculating selectability derivative: {str(e)}")
+        return 0.0
+
+def calculate_optimal_selectability(F: float, T: float, C: float, beta: float, gamma: float) -> float:
+    """Calculate optimal selectability.
+    
+    S_optimal(t) = β exp(-F(t)/T)C^γ
+    """
+    try:
+        return beta * np.exp(-F/T) * np.power(C, gamma)
+    except Exception as e:
+        logger.error(f"Error calculating optimal selectability: {str(e)}")
+        return 0.0
+
+def calculate_selectability_evolution(S_current: float, 
+                                   F: float, 
+                                   T: float, 
+                                   C: float,
+                                   beta: float = 1.0,
+                                   gamma: float = 1.0,
+                                   eta: float = 0.1,
+                                   sigma: float = 0.01,
+                                   dt: float = 0.1) -> float:
+    """Calculate temporal evolution of selectability.
+    
+    Implements equation:
+    dS/dt = η(S_optimal(t) - S(t)) + σ(t)ξ(t)
+    """
+    try:
+        # Calculate optimal selectability
+        S_optimal = calculate_optimal_selectability(F, T, C, beta, gamma)
+        
+        # Generate Gaussian white noise
+        xi = np.random.normal(0, 1)
+        
+        # Calculate change in selectability
+        dS = eta * (S_optimal - S_current) + sigma * xi
+        
+        # Update selectability with time step
+        S_new = S_current + dS * dt
+        
+        # Apply constraints
+        S_max = beta * np.power(C, gamma)  # Maximum achievable selectability
+        S_new = np.clip(S_new, 0, S_max)  # Enforce bounds
+        
+        return float(S_new)
+        
+    except Exception as e:
+        logger.error(f"Error calculating selectability evolution: {str(e)}")
+        return S_current
+
+def calculate_steady_state_distribution(S: np.ndarray, 
+                                     S_optimal: np.ndarray,
+                                     eta: float,
+                                     sigma: float) -> np.ndarray:
+    """Calculate steady-state distribution of selectability.
+    
+    P(S) ∝ exp(-U(S)/D)
+    where U(S) = ∫ η(S - S_optimal(τ))dτ and D = σ²/2
+    """
+    try:
+        # Calculate effective potential U(S)
+        U = np.cumsum(eta * (S - S_optimal)) * (S[1] - S[0])
+        
+        # Calculate effective diffusion coefficient
+        D = sigma**2 / 2
+        
+        # Calculate steady-state distribution
+        P = np.exp(-U/D)
+        
+        # Normalize
+        P = P / np.sum(P)
+        
+        return P
+        
+    except Exception as e:
+        logger.error(f"Error calculating steady-state distribution: {str(e)}")
+        return np.zeros_like(S) 

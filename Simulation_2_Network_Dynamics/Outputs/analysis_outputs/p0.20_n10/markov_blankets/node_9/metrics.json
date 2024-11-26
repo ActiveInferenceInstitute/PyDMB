@@ -1,0 +1,23 @@
+{
+  "mutual_information": {
+    "node_internal": 1.1575247683871923,
+    "node_external": 0.5346307727229028,
+    "internal_external": 0.761609568840981
+  },
+  "transfer_entropy": {
+    "internal_to_node": 0.0,
+    "external_to_node": 0.0,
+    "node_to_internal": 0.0
+  },
+  "information_flow": {
+    "node_to_internal": 0.0,
+    "internal_to_node": 0.0,
+    "node_to_external": 0.0,
+    "external_to_node": 0.0,
+    "internal_to_external": 0.0,
+    "external_to_internal": 0.0,
+    "net_node_internal": 0.0,
+    "net_node_external": 0.0,
+    "net_internal_external": 0.0
+  }
+}

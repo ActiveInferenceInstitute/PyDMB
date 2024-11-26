@@ -4,28 +4,25 @@ import sys
 from pathlib import Path
 import numpy as np
 import logging
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from tqdm import tqdm
-import warnings
-import time
 import json
 import traceback
 import matplotlib.pyplot as plt
-from matplotlib.animation import FuncAnimation, PillowWriter
 import networkx as nx
-from typing import Dict, Tuple, List
+from typing import Dict, Tuple
 
 # Add project root to path
 project_root = Path(__file__).resolve().parent.parent
 sys.path.append(str(project_root))
 
-from Methods.network_methods import process_p_value, save_simulation_results
-from Methods.selectability_methods import calculate_selectability_dynamics
+from Methods.network_methods import (
+    calculate_synchronization,
+    calculate_network_metrics,
+    process_p_value
+)
 from Methods.config import SimulationConfig
-from Methods.utilities import visualize_burn_in_phases
 from Methods.visualization.network_viz import (
     plot_network_structure,
-    plot_network_dynamics,
     create_network_animation,
     plot_network_metrics,
     plot_network_synchronization
@@ -50,8 +47,8 @@ SIM_CONFIG = SimulationConfig(
 )
 
 # Simulation parameters
-NODE_COUNTS = [15]
-CONNECT_FRAC = [.3]
+NODE_COUNTS = [10]
+CONNECT_FRAC = [.2]
 SEED = 2024
 NUM_THREADS = 8
 
@@ -100,8 +97,10 @@ def generate_network_visualizations(node_values: np.ndarray,
         
         # 4. Network Metrics Over Time
         logger.info("Generating network metrics visualization")
+        sync_metrics = calculate_synchronization(node_values)
         plot_network_metrics(node_values, graph_matrix,
-                           metrics_dir / "network_metrics.png")
+                           metrics_dir / "network_metrics.png",
+                           sync_metrics['temporal_evolution'])
         logger.info("Network metrics visualization saved")
         
         # 5. Node State Evolution
@@ -119,50 +118,29 @@ def generate_network_visualizations(node_values: np.ndarray,
         
         # 6. Network Summary Statistics
         logger.info("Calculating network summary statistics")
-        summary_stats = {
-            'network': {
-                'density': float(nx.density(G)),
-                'clustering': float(nx.average_clustering(G)),
-                'efficiency': float(nx.global_efficiency(G))
-            },
-            'dynamics': {
-                'mean_sync': float(calculate_mean_sync(node_values)),
-                'state_variance': float(np.var(node_values)),
-                'temporal_stability': float(1.0 - np.std(np.diff(np.mean(node_values, axis=1))))
-            }
-        }
+        summary_stats = calculate_network_metrics(node_values, graph_matrix)
         
         with open(metrics_dir / "network_summary.json", 'w') as f:
             json.dump(summary_stats, f, indent=2)
         logger.info("Network summary statistics saved")
-            
+        
+        # Add synchronization plot
+        sync_values = calculate_synchronization(node_values)
+        plt.figure(figsize=(10, 6))
+        plt.plot(sync_values['temporal_evolution'], label='Network Synchronization')
+        plt.title('Network Synchronization Over Time')
+        plt.xlabel('Time Step')
+        plt.ylabel('Synchronization')
+        plt.grid(True, alpha=0.3)
+        plt.legend()
+        plt.savefig(metrics_dir / "synchronization.png", dpi=300, bbox_inches='tight')
+        plt.close()
+        
         logger.info(f"All visualizations generated successfully in {vis_dir}")
         
     except Exception as e:
         logger.error(f"Error generating network visualizations: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
-
-def calculate_mean_sync(node_values: np.ndarray) -> float:
-    """Calculate mean synchronization across all timesteps."""
-    try:
-        sync_values = []
-        for t in range(len(node_values)):
-            # Calculate correlation matrix for this timestep
-            corr_matrix = np.corrcoef(node_values[t].reshape(-1, 1).T)
-            
-            # If we have more than one node, calculate mean of off-diagonal elements
-            if corr_matrix.size > 1:
-                # Create mask for off-diagonal elements
-                mask = ~np.eye(corr_matrix.shape[0], dtype=bool)
-                sync_values.append(np.mean(np.abs(corr_matrix[mask])))
-            else:
-                sync_values.append(0.0)
-                
-        return float(np.mean(sync_values)) if sync_values else 0.0
-        
-    except Exception as e:
-        logger.error(f"Error calculating mean synchronization: {str(e)}")
-        return 0.0
 
 def simulate_network(p: float, n: int) -> Tuple[np.ndarray, np.ndarray, Dict]:
     """Run network simulation with given parameters."""
@@ -185,7 +163,7 @@ def simulate_network(p: float, n: int) -> Tuple[np.ndarray, np.ndarray, Dict]:
                 if len(neighbors) > 0:
                     neighbor_influence = np.mean(node_values[t-1, neighbors])
                     node_values[t, i] = 0.8 * node_values[t-1, i] + 0.2 * neighbor_influence
-                    node_values[t, i] += np.random.normal(0, 0.01)
+                    node_values[t, i] += np.random.normal(0, 0.05)
                     node_values[t, i] = np.clip(node_values[t, i], 0, 1)
                     
         logger.info("Dynamics simulation completed")

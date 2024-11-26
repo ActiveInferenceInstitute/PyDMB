@@ -6,9 +6,10 @@ import matplotlib.animation as animation
 from matplotlib.animation import PillowWriter
 from pathlib import Path
 import logging
-from typing import Optional
+from typing import Optional, List
 import seaborn as sns
 import traceback
+from Methods.network_methods import calculate_synchronization  # Updated import path
 
 logger = logging.getLogger(__name__)
 
@@ -217,75 +218,96 @@ def create_network_animation(node_values: np.ndarray,
         logger.error(f"Error creating network animation: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
 
-def plot_network_metrics(node_values: np.ndarray,
+def plot_network_metrics(node_values: np.ndarray, 
                         graph_matrix: np.ndarray,
-                        output_path: Path) -> None:
-    """Plot network metrics over time."""
-    try:
-        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 10))
-        
-        # 1. Global Network Metrics
-        mean_state = np.mean(node_values, axis=1)
-        sync_values = [np.mean(np.abs(np.corrcoef(node_values[t]))) 
-                      for t in range(len(node_values))]
-        var_values = [np.var(node_values[t]) for t in range(len(node_values))]
-        
-        ax1.plot(mean_state, label='Mean State', color='blue')
-        ax1.plot(sync_values, label='Synchronization', color='red')
-        ax1.plot(var_values, label='Variance', color='green')
-        ax1.set_title('Global Network Metrics')
-        ax1.set_xlabel('Time Step')
-        ax1.set_ylabel('Metric Value')
-        ax1.grid(True, alpha=0.3)
-        ax1.legend()
-        
-        # 2. Node-level Metrics
-        node_vars = [np.var(node_values[:, i]) for i in range(node_values.shape[1])]
-        node_degrees = np.sum(graph_matrix, axis=1)
-        
-        ax2.scatter(node_degrees, node_vars, alpha=0.6)
-        ax2.set_title('Node Variance vs Degree')
-        ax2.set_xlabel('Node Degree')
-        ax2.set_ylabel('Node Variance')
-        ax2.grid(True, alpha=0.3)
-        
-        plt.tight_layout()
-        plt.savefig(output_path, dpi=300, bbox_inches='tight')
-        plt.close()
-        
-    except Exception as e:
-        logger.error(f"Error plotting network metrics: {str(e)}")
+                        output_path: Path,
+                        sync_values: List[float]) -> None:
+    """Plot network metrics over time including synchronization."""
+    plt.figure(figsize=(12, 8))
+    
+    # Plot 1: Synchronization
+    plt.subplot(2, 1, 1)
+    window_size = min(50, len(node_values) // 4)
+    time_points = np.arange(0, len(sync_values)) * (window_size // 2)
+    plt.plot(time_points, sync_values, 'r-', label='Synchronization')
+    plt.title('Network Synchronization')
+    plt.xlabel('Time Step')
+    plt.ylabel('Synchronization')
+    plt.grid(True, alpha=0.3)
+    plt.legend()
+    
+    # Plot 2: Average Node State
+    plt.subplot(2, 1, 2)
+    mean_state = np.mean(node_values, axis=1)
+    plt.plot(mean_state, 'b-', label='Average State')
+    plt.title('Average Network State')
+    plt.xlabel('Time Step')
+    plt.ylabel('State Value')
+    plt.grid(True, alpha=0.3)
+    plt.legend()
+    
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=300, bbox_inches='tight')
+    plt.close()
 
-def plot_network_synchronization(node_values: np.ndarray,
-                               output_path: Path) -> None:
-    """Plot network synchronization analysis."""
-    try:
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 6))
-        
-        # 1. Pairwise Correlations Heatmap
-        corr_matrix = np.corrcoef(node_values.T)
-        sns.heatmap(corr_matrix, ax=ax1, cmap='coolwarm',
-                   vmin=-1, vmax=1, center=0)
-        ax1.set_title('Pairwise Node Correlations')
-        
-        # 2. Synchronization Over Time
-        window_size = min(20, len(node_values) // 10)
-        sync_values = []
-        
-        for t in range(window_size, len(node_values)):
-            window = node_values[t-window_size:t]
-            sync = np.mean(np.abs(np.corrcoef(window.T)))
-            sync_values.append(sync)
-            
-        ax2.plot(range(window_size, len(node_values)), sync_values)
-        ax2.set_title('Network Synchronization')
-        ax2.set_xlabel('Time Step')
-        ax2.set_ylabel('Synchronization')
-        ax2.grid(True, alpha=0.3)
-        
-        plt.tight_layout()
-        plt.savefig(output_path, dpi=300, bbox_inches='tight')
-        plt.close()
-        
-    except Exception as e:
-        logger.error(f"Error plotting network synchronization: {str(e)}") 
+def plot_network_synchronization(time_series: np.ndarray, output_path: Path) -> None:
+    """
+    Create comprehensive visualization of network synchronization metrics.
+    
+    Args:
+        time_series: Node states over time (shape: n_timesteps x n_nodes)
+        output_path: Path to save the visualization
+    """
+    sync_metrics = calculate_synchronization(time_series)
+    
+    # Create figure with subplots
+    fig = plt.figure(figsize=(15, 10))
+    gs = plt.GridSpec(2, 2, figure=fig)
+    
+    # 1. Temporal evolution of synchronization
+    ax1 = fig.add_subplot(gs[0, :])
+    temporal_evolution = sync_metrics['temporal_evolution']
+    window_size = min(50, time_series.shape[0] // 4)
+    time_points = np.arange(0, len(temporal_evolution)) * (window_size // 2)
+    ax1.plot(time_points, temporal_evolution, 'b-', label='Synchronization (R)')
+    ax1.set_title('Temporal Evolution of Network Synchronization')
+    ax1.set_xlabel('Time Step')
+    ax1.set_ylabel('Synchronization (R)')
+    ax1.grid(True, alpha=0.3)
+    ax1.legend()
+    
+    # 2. Node state trajectories
+    ax2 = fig.add_subplot(gs[1, 0])
+    for i in range(time_series.shape[1]):
+        ax2.plot(time_series[:, i], alpha=0.5)
+    ax2.set_title('Node State Trajectories')
+    ax2.set_xlabel('Time Step')
+    ax2.set_ylabel('State')
+    ax2.grid(True, alpha=0.3)
+    
+    # 3. Synchronization metrics summary
+    ax3 = fig.add_subplot(gs[1, 1])
+    metrics = {
+        'Global Sync': sync_metrics['global_sync'],
+        'Pairwise Sync': sync_metrics['pairwise_sync'],
+        'Phase Coherence': sync_metrics['phase_coherence'],
+        'Temporal Stability': sync_metrics['temporal_stability']
+    }
+    
+    colors = plt.cm.viridis(np.linspace(0, 1, len(metrics)))
+    bars = ax3.bar(range(len(metrics)), list(metrics.values()), color=colors)
+    ax3.set_xticks(range(len(metrics)))
+    ax3.set_xticklabels(list(metrics.keys()), rotation=45)
+    ax3.set_title('Synchronization Metrics Summary')
+    ax3.set_ylim(0, 1)
+    
+    # Add value labels on bars
+    for bar in bars:
+        height = bar.get_height()
+        ax3.text(bar.get_x() + bar.get_width()/2., height,
+                f'{height:.2f}',
+                ha='center', va='bottom')
+    
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=300, bbox_inches='tight')
+    plt.close() 

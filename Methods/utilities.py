@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import logging
 import time
-from typing import List, Tuple, Dict
+from typing import List, Tuple, Dict, Optional, Any
 import traceback
 import json
 from Methods.config import SimulationConfig
@@ -596,3 +596,66 @@ def extract_params(file_path: Path) -> Tuple[float, int]:
     except Exception as e:
         logger.error(f"Error extracting parameters from {file_path}: {str(e)}")
         raise
+
+def load_simulation_data(file_path: Path) -> Dict[str, Any]:
+    """
+    Load simulation data from a JSON file.
+    
+    Args:
+        file_path (Path): Path to the simulation results JSON file
+        
+    Returns:
+        Dict containing:
+            - graph_matrix: Network adjacency matrix
+            - node_values: Time series of node states
+            - params: Simulation parameters
+    """
+    try:
+        with open(file_path, 'r') as f:
+            data = json.load(f)
+            
+        # Convert lists to numpy arrays
+        data['graph_matrix'] = np.array(data['graph_matrix'])
+        data['node_values'] = np.array(data['node_values'])
+        
+        logger.info(f"Successfully loaded data from {file_path}")
+        logger.info(f"Network size: {len(data['graph_matrix'])}")
+        logger.info(f"Time steps: {len(data['node_values'])}")
+        
+        return data
+        
+    except Exception as e:
+        logger.error(f"Error loading simulation data from {file_path}: {str(e)}")
+        raise
+
+def visualize_burn_in_phases(time_series: np.ndarray, 
+                           burn_in_steps: int,
+                           output_path: Path) -> None:
+    """Visualize network dynamics with burn-in phase highlighted."""
+    try:
+        import matplotlib.pyplot as plt
+        
+        plt.figure(figsize=(12, 6))
+        
+        # Plot all trajectories
+        for i in range(time_series.shape[1]):
+            plt.plot(time_series[:, i], alpha=0.3)
+            
+        # Add vertical line for burn-in
+        plt.axvline(x=burn_in_steps, color='r', linestyle='--', 
+                   label='Burn-in threshold')
+        
+        plt.title('Network Dynamics with Burn-in Phase')
+        plt.xlabel('Time Step')
+        plt.ylabel('Node State')
+        plt.legend()
+        plt.grid(True, alpha=0.3)
+        
+        # Save plot
+        plt.savefig(output_path, dpi=300, bbox_inches='tight')
+        plt.close()
+        
+        logger.info(f"Burn-in visualization saved to {output_path}")
+        
+    except Exception as e:
+        logger.error(f"Error visualizing burn-in phases: {str(e)}")

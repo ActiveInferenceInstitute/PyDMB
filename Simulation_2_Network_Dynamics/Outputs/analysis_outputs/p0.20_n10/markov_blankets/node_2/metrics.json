@@ -1,8 +1,8 @@
 {
   "mutual_information": {
-    "node_internal": 1.660637074838175,
-    "node_external": 0.7133521465689647,
-    "internal_external": 0.8359395400461935
+    "node_internal": 3.1993467404273463,
+    "node_external": 0.5145498851720174,
+    "internal_external": 0.5145498851720174
   },
   "transfer_entropy": {
     "internal_to_node": 0.0,

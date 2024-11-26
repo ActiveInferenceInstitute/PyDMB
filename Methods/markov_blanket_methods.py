@@ -3,6 +3,7 @@ import networkx as nx
 import logging
 from typing import Dict, List, Tuple, Set
 from .information_theory.time_series import calculate_mi_timeseries
+import traceback
 
 logger = logging.getLogger(__name__)
 
@@ -10,14 +11,14 @@ logger = logging.getLogger(__name__)
 Markov Blanket Analysis Methods
 
 This module implements methods for identifying and analyzing Markov blankets in dynamical networks.
-A Markov blanket for a node X consists of:
-- Parents (direct causal influences on X)
-- Children (nodes directly influenced by X)
-- Parents of children (other nodes that influence X's children)
+A Markov blanket consists of three distinct sets:
+1. Internal - The focal node being analyzed
+2. Blanket - Direct contacts of the internal node and co-parents of these contacts
+3. External - All remaining nodes not in Internal or Blanket sets
 
 Key concepts:
-- Markov blanket: The minimal set of nodes that makes a target node conditionally independent of all other nodes
-- Statistical independence: P(X|MB,Y) = P(X|MB) where MB is the Markov blanket and Y is any other node
+- Markov blanket: The set of nodes that makes a target node conditionally independent of all other nodes
+- Statistical independence: P(X|MB,Y) = P(X|MB) where MB is the Markov blanket and Y is any external node
 - Information flow: Measured through transfer entropy and mutual information metrics
 
 Mathematical foundations:
@@ -29,13 +30,10 @@ class MarkovBlanket:
     """
     Identifies and analyzes Markov blankets in network structures.
     
-    A Markov blanket for node X contains:
-    1. Parents (P): Nodes with direct edges to X
-    2. Children (C): Nodes that X has direct edges to
-    3. Spouses (S): Parents of X's children (excluding X)
-    
-    Mathematical definition:
-    MB(X) = P(X) ∪ C(X) ∪ S(X)
+    For each node X, we identify three distinct sets:
+    1. Internal: The focal node X itself
+    2. Blanket: Direct contacts of X and co-parents of these contacts
+    3. External: All other nodes not in Internal or Blanket sets
     
     Args:
         adjacency_matrix (np.ndarray): Binary matrix where entry (i,j) indicates edge i→j
@@ -50,36 +48,66 @@ class MarkovBlanket:
         self.adjacency_matrix = np.array(adjacency_matrix)
         self.graph = nx.from_numpy_array(self.adjacency_matrix)
         self.n_nodes = len(adjacency_matrix)
-        self._blankets = {}  # Initialize empty dict instead of None
-        self._initialize_blankets()  # Pre-compute all blankets
+        self._blankets = {}
+        self._initialize_blankets()
         logger.info("MarkovBlanket instance created.")
         
     def _initialize_blankets(self):
-        """Pre-compute all blankets."""
+        """Pre-compute all blankets for each node."""
         try:
             for node in range(self.n_nodes):
-                neighbors = set(np.where(self.adjacency_matrix[node] > 0)[0])
-                internal = neighbors | {node}  # Include self in internal
+                # 1. Internal set - just the focal node
+                internal = {node}
                 
-                # Get external nodes (neighbors of neighbors)
-                external = set()
-                for neighbor in neighbors:
-                    external.update(np.where(self.adjacency_matrix[neighbor] > 0)[0])
+                # 2. Blanket set
+                # First get direct contacts
+                direct_contacts = set(np.where(self.adjacency_matrix[node] > 0)[0])
                 
-                # Remove internal nodes from external set
-                external -= internal
+                # Then get co-parents of these contacts
+                coparents = set()
+                for contact in direct_contacts:
+                    # Get all nodes that connect to this contact
+                    coparents.update(np.where(self.adjacency_matrix[:, contact] > 0)[0])
+                
+                # Combine direct contacts and coparents to form blanket
+                blanket = direct_contacts | coparents
+                
+                # Remove internal node from blanket if present
+                blanket -= internal
+                
+                # 3. External set - all remaining nodes
+                all_nodes = set(range(self.n_nodes))
+                external = all_nodes - internal - blanket
+                
+                # Validate the partition
+                total_nodes = len(internal) + len(blanket) + len(external)
+                if total_nodes != self.n_nodes:
+                    logger.error(f"Node {node}: Invalid partition - total nodes {total_nodes} != {self.n_nodes}")
+                
+                # Check for any overlaps (should never happen with this implementation)
+                if len(internal & blanket) > 0 or len(internal & external) > 0 or len(blanket & external) > 0:
+                    logger.error(f"Node {node}: Overlap detected between sets")
                 
                 self._blankets[node] = {
                     'internal': internal,
+                    'blanket': blanket,
                     'external': external
                 }
                 
+                # Log partition sizes for verification
+                logger.info(f"Node {node} partition - "
+                          f"Internal: {len(internal)}, "
+                          f"Blanket: {len(blanket)}, "
+                          f"External: {len(external)}, "
+                          f"Total: {total_nodes}")
+                
         except Exception as e:
             logger.error(f"Error initializing blankets: {str(e)}")
+            logger.error(f"Traceback: {traceback.format_exc()}")
             
     def get_blanket(self, node: int) -> Dict[str, set]:
-        """Get pre-computed blanket for node."""
-        return self._blankets.get(node, {'internal': {node}, 'external': set()})
+        """Get pre-computed partition (internal, blanket, external) for node."""
+        return self._blankets.get(node, {'internal': {node}, 'blanket': set(), 'external': set()})
     
     def get_blanket_metrics(self, node: int) -> Dict:
         """Get comprehensive metrics for a node's blanket."""

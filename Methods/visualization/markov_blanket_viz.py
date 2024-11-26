@@ -20,12 +20,12 @@ def plot_blanket_structure(graph: nx.Graph,
                           blanket: Dict[str, set],
                           results: Dict,
                           output_dir: Path) -> None:
-    """Plot structure of a node's Markov blanket.
+    """Plot structure of a node's Markov blanket partition.
     
     Args:
         graph: NetworkX graph of the system
         node: Target node index
-        blanket: Dictionary containing internal and external blanket nodes
+        blanket: Dictionary containing internal (focal), blanket, and external sets
         results: Dictionary of analysis results
         output_dir: Directory to save visualization
     """
@@ -34,26 +34,25 @@ def plot_blanket_structure(graph: nx.Graph,
         structure_dir = output_dir / "structure"
         structure_dir.mkdir(parents=True, exist_ok=True)
         
-        # Create subgraph with only relevant nodes
-        nodes_to_include = {node} | blanket['internal'] | blanket['external']
+        # Create subgraph with all nodes
+        nodes_to_include = blanket['internal'] | blanket['blanket'] | blanket['external']
         subgraph = graph.subgraph(nodes_to_include)
         
         plt.figure(figsize=(10, 10))
         pos = nx.spring_layout(subgraph, k=1.5)
         
         # Draw different node types with different colors
-        # 1. Internal (focal node)
+        # 1. Internal (focal) node
         nx.draw_networkx_nodes(subgraph, pos,
-                             nodelist=[node],
+                             nodelist=list(blanket['internal']),
                              node_color='red',
                              node_size=700,
-                             label='Internal (Focal Node)')
+                             label='Internal (Focal)')
         
-        # 2. Blanket nodes (connections and co-parents)
-        blanket_nodes = [n for n in blanket['internal'] if n != node]
-        if blanket_nodes:
+        # 2. Blanket nodes
+        if blanket['blanket']:
             nx.draw_networkx_nodes(subgraph, pos,
-                                 nodelist=blanket_nodes,
+                                 nodelist=list(blanket['blanket']),
                                  node_color='lightblue',
                                  node_size=500,
                                  label='Blanket')
@@ -89,13 +88,62 @@ def plot_blanket_dynamics(node_values: np.ndarray,
     Args:
         node_values: Time series data for all nodes
         node: Target node index
-        blanket: Dictionary containing internal and external blanket nodes
+        blanket: Dictionary containing internal (focal), blanket, and external sets
         filename: Name of the output file to save the plot
     """
-    plt.figure(figsize=(12, 6))
-    # ... plotting code ...
-    plt.savefig(filename, dpi=300, bbox_inches='tight')
-    plt.close()
+    try:
+        plt.figure(figsize=(12, 6))
+        
+        # Plot focal node dynamics
+        time_points = np.arange(len(node_values))
+        plt.plot(time_points, node_values[:, node], 
+                'r-', label=f'Node {node} (Internal)', 
+                linewidth=2, alpha=0.8)
+        
+        # Plot blanket nodes
+        blanket_nodes = list(blanket['blanket'])
+        if blanket_nodes:
+            blanket_mean = np.mean(node_values[:, blanket_nodes], axis=1)
+            blanket_std = np.std(node_values[:, blanket_nodes], axis=1)
+            
+            plt.plot(time_points, blanket_mean, 
+                    'b-', label='Blanket (Mean)', 
+                    linewidth=2, alpha=0.8)
+            plt.fill_between(time_points, 
+                           blanket_mean - blanket_std,
+                           blanket_mean + blanket_std,
+                           color='blue', alpha=0.2,
+                           label='Blanket (Std)')
+        
+        # Plot external nodes
+        external_nodes = list(blanket['external'])
+        if external_nodes:
+            external_mean = np.mean(node_values[:, external_nodes], axis=1)
+            external_std = np.std(node_values[:, external_nodes], axis=1)
+            
+            plt.plot(time_points, external_mean, 
+                    'g-', label='External (Mean)', 
+                    linewidth=2, alpha=0.8)
+            plt.fill_between(time_points, 
+                           external_mean - external_std,
+                           external_mean + external_std,
+                           color='green', alpha=0.2,
+                           label='External (Std)')
+        
+        plt.title(f'Markov Blanket Dynamics for Node {node}')
+        plt.xlabel('Time')
+        plt.ylabel('Node State')
+        plt.grid(True, alpha=0.3)
+        plt.legend()
+        plt.tight_layout()
+        
+        # Save the plot
+        plt.savefig(filename, dpi=300, bbox_inches='tight')
+        plt.close()
+        
+    except Exception as e:
+        logger.error(f"Error plotting blanket dynamics: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
 
 def plot_blanket_information(info_results: Dict, 
                            output_dir: Path, 
@@ -512,51 +560,120 @@ def plot_all_blanket_structures(network: nx.Graph,
         logger.error(f"Error plotting all blanket structures: {str(e)}")
 
 def plot_global_structure(network: nx.Graph,
-                         blankets: Dict[int, Dict[str, set]],
-                         output_dir: Path) -> None:
-    """Plot global structure showing all Markov blankets.
+                        blankets: Dict[int, Dict[str, set]],
+                        output_dir: Path) -> None:
+    """Create comprehensive visualization of global network structure with Markov Blankets.
     
     Args:
         network: NetworkX graph of the system
-        blankets: Dictionary mapping nodes to their blanket structures
-        output_dir: Directory to save visualization
+        blankets: Dictionary of Markov Blanket structures for each node
+        output_dir: Directory to save visualizations
     """
     try:
-        # Convert NetworkX graph to adjacency matrix if needed
-        graph_matrix = nx.to_numpy_array(network)
+        n_nodes = len(network)
         
-        # Create figure
-        plt.figure(figsize=(12, 8))
+        # Create figure with subplots
+        fig = plt.figure(figsize=(20, 15))
+        gs = gridspec.GridSpec(2, 2, figure=fig)
         
-        # Plot connectivity matrix
-        plt.imshow(graph_matrix, cmap='viridis')
-        plt.colorbar(label='Connection strength')
+        # 1. Adjacency Matrix with Blanket Structure (top left)
+        ax1 = fig.add_subplot(gs[0, 0])
+        adjacency_matrix = nx.to_numpy_array(network)
         
-        # Highlight blanket structures
-        for node, blanket in blankets.items():
-            internal = list(blanket['internal'])
-            external = list(blanket['external'])
-            
-            # Plot internal connections
-            for i in internal:
-                plt.plot([node, i], [i, node], 'r--', alpha=0.5)
-                
-            # Plot external connections
-            for e in external:
-                plt.plot([node, e], [e, node], 'b:', alpha=0.5)
+        # Create blanket structure matrix
+        blanket_matrix = np.zeros((n_nodes, n_nodes))
+        for node in range(n_nodes):
+            # Mark Internal (diagonal)
+            blanket_matrix[node, node] = 1
+            # Mark Blanket nodes
+            for b in blankets[node]['blanket']:
+                blanket_matrix[node, b] = 0.6
+            # External nodes remain 0
         
-        plt.title('Global Network Structure with Markov Blankets')
-        plt.xlabel('Node Index')
-        plt.ylabel('Node Index')
+        # Plot adjacency matrix with blanket structure
+        im1 = ax1.imshow(blanket_matrix, cmap='YlOrRd', aspect='auto')
+        ax1.set_title('Global Blanket Structure')
+        ax1.set_xlabel('Node Index')
+        ax1.set_ylabel('Node Index')
         
-        # Save plot
-        output_path = output_dir / "global_structure.png"
-        plt.savefig(output_path)
+        # Add colorbar
+        cbar1 = plt.colorbar(im1, ax=ax1)
+        cbar1.set_ticks([0, 0.6, 1])
+        cbar1.set_ticklabels(['External', 'Blanket', 'Internal'])
+        
+        # 2. Network Graph with Blanket Sizes (top right)
+        ax2 = fig.add_subplot(gs[0, 1])
+        pos = nx.spring_layout(network, k=1.5)
+        
+        # Node sizes based on blanket size
+        node_sizes = [len(blankets[n]['blanket'])*300 for n in range(n_nodes)]
+        
+        nx.draw_networkx_nodes(network, pos, 
+                             node_color='lightblue',
+                             node_size=node_sizes,
+                             alpha=0.7,
+                             ax=ax2)
+        nx.draw_networkx_edges(network, pos, 
+                             alpha=0.2,
+                             ax=ax2)
+        
+        # Add node labels
+        labels = {n: f"{n}\n(B:{len(blankets[n]['blanket'])})" for n in range(n_nodes)}
+        nx.draw_networkx_labels(network, pos, labels, ax=ax2)
+        
+        ax2.set_title('Network Structure\n(Node size proportional to blanket size)')
+        ax2.axis('off')
+        
+        # 3. Blanket Size Distribution (bottom left)
+        ax3 = fig.add_subplot(gs[1, 0])
+        blanket_sizes = [len(blankets[n]['blanket']) for n in range(n_nodes)]
+        
+        # Create histogram
+        ax3.hist(blanket_sizes, bins=range(min(blanket_sizes), max(blanket_sizes) + 2, 1),
+                alpha=0.7, color='lightblue', edgecolor='black')
+        ax3.set_title('Distribution of Blanket Sizes')
+        ax3.set_xlabel('Number of Nodes in Blanket')
+        ax3.set_ylabel('Frequency')
+        
+        # 4. Partition Composition (bottom right)
+        ax4 = fig.add_subplot(gs[1, 1])
+        
+        # Calculate proportions for each node
+        compositions = []
+        for node in range(n_nodes):
+            total = n_nodes
+            blanket_size = len(blankets[node]['blanket'])
+            external_size = len(blankets[node]['external'])
+            compositions.append([1, blanket_size, external_size])  # [internal, blanket, external]
+        
+        compositions = np.array(compositions)
+        
+        # Create stacked bar plot
+        bottom = np.zeros(n_nodes)
+        colors = ['red', 'lightblue', 'lightgreen']
+        labels = ['Internal', 'Blanket', 'External']
+        
+        for i, (color, label) in enumerate(zip(colors, labels)):
+            ax4.bar(range(n_nodes), compositions[:, i], bottom=bottom,
+                   color=color, label=label, alpha=0.7)
+            bottom += compositions[:, i]
+        
+        ax4.set_title('Node-wise Partition Composition')
+        ax4.set_xlabel('Node Index')
+        ax4.set_ylabel('Number of Nodes')
+        ax4.legend()
+        
+        # Adjust layout and save
+        plt.tight_layout()
+        plt.savefig(output_dir / "global_structure.png", 
+                   dpi=300, bbox_inches='tight')
         plt.close()
         
+        logger.info("Generated global structure visualization")
+        
     except Exception as e:
-        logger.error(f"Error in plot_global_structure: {str(e)}")
-        raise
+        logger.error(f"Error plotting global structure: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
 
 def plot_global_dynamics(node_values: np.ndarray,
                         blankets: Dict[int, Dict[str, set]],

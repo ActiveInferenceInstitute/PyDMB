@@ -1,13 +1,13 @@
 \documentclass[12pt]{article}
-\usepackage[margin=1in]{geometry}  % Adjust margins
+\usepackage[margin=1in]{geometry} % Adjust margins
 \usepackage{authblk}
 \usepackage{amsfonts}
 \usepackage{amssymb}
 \usepackage{amsmath}
 \usepackage{graphicx}
 \usepackage[colorlinks=true, allcolors=blue]{hyperref}
-\usepackage{natbib}  % Add this for better citation handling
-\usepackage{amsthm}  % Add this for theorem environment
+\usepackage{natbib} % Add this for better citation handling
+\usepackage{amsthm} % Add this for theorem environment
 
 \setcounter{equation}{1}
 
@@ -59,7 +59,7 @@ By bridging the gap between theoretical models and practical interventions, we a
 
 The paper is structured as follows: Section 2 lays out the principles of embodied attunement and adaptation in CAS, with an emphasis on the FEP. Section 3 introduces the concept of DMBs, with its quantitative measure of system dysfunction. Section 4 explores the characterization of DMBs, while Section 5 details our approach to adaptive perturbation and recovery. The final section 6 concludes with a discussion of potential applications and future research directions.
 
-We connect Complex Systems Theory (CST) and the FEP to create a unified, scale-free formalism to model maladaptive states in CAS. This is intended to bring closer theoretical models and practical interventions in real-world systems. We seek to contribute to the growing body of literature on CAS  \cite{thurner2018introduction} and open new avenues for research and intervention across diverse fields, including neuroscience, ecology, and social sciences. We hope new tools and methods will be born from this work for restoring adaptability in complex systems.
+We connect Complex Systems Theory (CST) and the FEP to create a unified, scale-free formalism to model maladaptive states in CAS. This is intended to bring closer theoretical models and practical interventions in real-world systems. We seek to contribute to the growing body of literature on CAS \cite{thurner2018introduction} and open new avenues for research and intervention across diverse fields, including neuroscience, ecology, and social sciences. We hope new tools and methods will be born from this work for restoring adaptability in complex systems.
 
 \section{Embodied Attunement and Adaptation}
 \label{sec:embodied-attunement}
@@ -108,7 +108,7 @@ By understanding the relationship between environmental change, free energy, and
 
 However, systems can become mis-attuned, trapped in patterns that no longer serve their adaptation to the environment~\cite{white2023, miller2022a}. This manifests as a loss of adaptive flexibility, where the system becomes confined in local minima of its free energy landscape. Unlike healthy systems that maintain the ability to transition fluidly between states, these trapped states create energetic barriers that prevent appropriate responses to environmental changes~\cite{friston2023}. Such states represent a fundamental form of mis-attunement where the system's boundary (formalized as a Markov blanket) no longer effectively mediates the dynamic relationship between internal and external states~\cite{friston2016}. 
 
-The concept of 'stuckness,' as we will develop it in this paper, describes how systems lose their capacity for adaptive attunement when trapped in these local minima. This entrapment manifests both mathematically, in terms of the free energy landscape, and phenomenologically, in the system's reduced capacity to engage meaningfully with environmental variations. While healthy systems maintain the ability to explore multiple stable configurations, allowing for context-sensitive responses, dysfunctional systems become rigidly confined to particular states, unable to overcome the energetic barriers necessary for adaptive reorganization~\cite{miller2022a}. The next sections will formulate how to intervene upon the system to restore attunement, i.e. provide the impetus to explore new ways of being-in-the-world \cite{gatenby2017, bobba2020}. The crucial requirement lies in understanding how to intervene  in ways that enhance rather than disrupt the system's capacity for meaningful engagement with its environment \cite{hill2024resilience}.
+The concept of 'stuckness,' as we will develop it in this paper, describes how systems lose their capacity for adaptive attunement when trapped in these local minima. This entrapment manifests both mathematically, in terms of the free energy landscape, and phenomenologically, in the system's reduced capacity to engage meaningfully with environmental variations. While healthy systems maintain the ability to explore multiple stable configurations, allowing for context-sensitive responses, dysfunctional systems become rigidly confined to particular states, unable to overcome the energetic barriers necessary for adaptive reorganization~\cite{miller2022a}. The next sections will formulate how to intervene upon the system to restore attunement, i.e. provide the impetus to explore new ways of being-in-the-world \cite{gatenby2017, bobba2020}. The crucial requirement lies in understanding how to intervene in ways that enhance rather than disrupt the system's capacity for meaningful engagement with its environment \cite{hill2024resilience}.
 
 Through this lens, we introduce the concept of Dysfunctional Markov Blankets (DMBs) as a formal way to understand states of mis-attunement in complex systems. When a system's boundary becomes dysfunctional, it loses its ability to maintain meaningful dialogue with the environment \cite{miller2022a, albarracin2024}. The challenge we address in this paper is how to identify these states of mis-attunement and design interventions that can restore the system's capacity for dynamic, embodied engagement with its world \cite{montgomery2023}. The FEP provides us with the mathematical tools to understand when this attunement breaks down, while keeping sight of the fundamentally embodied nature of adaptive behavior.
 
@@ -117,7 +117,7 @@ Before formalizing DMBs mathematically, we must first understand how systems bec
 \section{Stuck States formalized as Dysfunctional Markov Blankets}
 \label{sec:stuck-states}
 
-Building on our understanding of embodied attunement, we now formalize the concept of dysfunction in complex adaptive systems through the lens of free energy landscapes. Just as a living system maintains its integrity through continuous dialogue with its environment, disruption of this dialogue manifests as entrapment in local minima of the free energy landscape. These local minima represent configurations where the system has found a temporarily stable but ultimately maladaptive pattern of interaction with its environment~\cite{Friston2016, miller2022a}.
+Building on the concept of embodied attunement, we now formalize the concept of dysfunction in complex adaptive systems through the lens of free energy landscapes. Just as a living system maintains its integrity through continuous dialogue with its environment, disruption of this dialogue manifests as entrapment in local minima of the free energy landscape. These local minima represent configurations where the system has found a temporarily stable but ultimately maladaptive pattern of interaction with its environment~\cite{Friston2016, miller2022a}.
 
 A "stuck state" can be found in the real world for example in biological and cognitive systems. In neural systems, stuck states are observed in conditions like chronic pain, where maladaptive priors persist despite sensory evidence that no longer supports the presence of a threat or injury. Similarly, in depression, cognitive priors that emphasize negativity and hopelessness may dominate perception and decision-making, leading to a persistent inability to update internal models despite external changes. In ecological systems, stuck states can manifest in feedback loops that prevent recovery, such as nutrient imbalances in soil ecosystems that inhibit plant growth despite interventions. 
 
@@ -186,7 +186,7 @@ While increasing selectability is essential for adaptation in changing environme
 
 Exploration involves searching for new, potentially better configurations by sampling from the system's state space. This strategy is crucial for discovering novel solutions and adapting to changing conditions. However, excessive exploration can be costly in terms of time and resources, and it may prevent the system from capitalizing on the benefits of already discovered good states.
 
-Exploitation, on the other hand, involves leveraging and refining the known good states to maximize their utility. This strategy allows the system to take advantage of the information it has already acquired and optimize its performance in the current environment. However, over-exploitation can lead to the system becoming stuck in suboptimal states and failing to adapt when the environment changes.
+Exploitation, on the other hand, involves leveraging and refining the known good states to maximize their utility (equivalently their pragmatic value, or constraint satisfaction). This strategy allows the system to take advantage of the information it has already acquired and optimize its performance in the current environment. However, over-exploitation can lead to the system becoming stuck in suboptimal states and failing to adapt when the environment changes.
 
 To navigate this trade-off, we introduce a parameter β that balances exploration and exploitation in the selectability framework. The optimal selectability at time t can be defined as:
 
@@ -382,9 +382,9 @@ Depression exemplifies how complex systems can become trapped in dysfunctional s
 
 This dysfunctional state manifests through:
 \begin{itemize}
-    \item Low selectability (S(t)) indicating restricted state exploration
-    \item High dysfunction index $\psi(t)$ showing compromised information processing
-    \item Rigid boundaries preventing environmental adaptation
+ \item Low selectability (S(t)) indicating restricted state exploration
+ \item High dysfunction index $\psi(t)$ showing compromised information processing
+ \item Rigid boundaries preventing environmental adaptation
 \end{itemize}
 
 The dysfunction index quantifies this state:
@@ -392,7 +392,7 @@ The dysfunction index quantifies this state:
 \psi(t) = \frac{I(X(t); S \setminus (X(t) \cup B(t)))}{H(X(t))}
 \end{equation}
 
-\subsection{4.2 Quantifying Recovery: A Progress Framework}
+\subsection{Quantifying Recovery: A Progress Framework}
 
 Recovery can be tracked through our selectability-enhanced adaptive perturbation framework:
 \begin{equation}
@@ -527,7 +527,7 @@ The versatility of our selectability-enhanced approach is demonstrated through i
 
 Through this work, we have not only provided a theoretical framework for understanding dysfunction in complex systems but also developed practical tools for intervention and recovery that explicitly consider the role of selectability in adaptation. As complex adaptive systems continue to face increasing challenges across scales, from cellular pathologies to ecological disruptions, the DMB framework offers a principled approach to understanding and addressing these critical issues while promoting the fundamental capacity for adaptive response. By emphasizing selectability alongside traditional measures of system function, our framework provides new avenues for designing interventions that not only restore system health but also enhance long-term adaptive capability.
 
-\bibliographystyle{plainnat}  
+\bibliographystyle{plainnat} 
 \bibliography{references1} 
 
 \appendix
@@ -809,32 +809,32 @@ A(t) = \int_0^T \exp\left(-\frac{\|x_t - x^*_t\|^2}{2\sigma^2}\right) f(B(X_t))d
 2. Non-adaptive Metric:
 \begin{equation}
 \label{eq:nonadaptive-metric}
-   NA(t) = \int_0^T (1 - \delta(x_t - x^*_t)) \cdot f(B(X_t))dt
+ NA(t) = \int_0^T (1 - \delta(x_t - x^*_t)) \cdot f(B(X_t))dt
 \end{equation}
 
 \subsubsection{Derivation of the Recovery Metric}
 To better contextualize the recovery metric, we provide its step-by-step derivation:
 
-\textbf{Starting Assumptions:}  
+\textbf{Starting Assumptions:} 
 The recovery metric is designed to quantify the system's capacity to minimize free energy while maintaining selectability. From the foundational relationship:
 \begin{equation}
 S(t) = -\frac{\partial F}{\partial t},
 \end{equation}
 we define selectability \( S(t) \) as the negative time derivative of free energy \( F \).
 
-\textbf{Differential Formulation:}  
+\textbf{Differential Formulation:} 
 The change in selectability over time can be expressed as:
 \begin{equation}
 \Delta S(\tau) = S(\tau) - S(t_0).
 \end{equation}
 
-\textbf{Integration to Obtain Recovery Metric:}  
+\textbf{Integration to Obtain Recovery Metric:} 
 Integrating \( \Delta S(\tau) \) over the time interval \([t_0, t]\) yields:
 \begin{equation}
 R(t) = \int_{t_0}^{t} \Delta S(\tau) \, d\tau.
 \end{equation}
 
-\textbf{Simplification:}  
+\textbf{Simplification:} 
 Assuming a constant baseline \( S(t_0) \) during the observation period:
 \begin{equation}
 R(t) = \int_{t_0}^{t} S(\tau) \, d\tau - S(t_0)(t - t_0).
@@ -848,15 +848,15 @@ The design of optimal perturbations combines traditional state-space interventio
 
 \begin{equation}
 \label{eq:optimal-perturbation}
-   u(t) = -K(t)\nabla F(x(t)) - \gamma(t)H(x(t))
+ u(t) = -K(t)\nabla F(x(t)) - \gamma(t)H(x(t))
 \end{equation}
 
 This formulation balances:
 \begin{itemize}
-   \item Traditional perturbation term $-K(t)\nabla F(x(t))$
-   \item Landscape modification term $\gamma(t)H(x(t))$
-   \item Adaptive gain matrix $K(t)$
-   \item Landscape modification rate $\gamma(t)$
+ \item Traditional perturbation term $-K(t)\nabla F(x(t))$
+ \item Landscape modification term $\gamma(t)H(x(t))$
+ \item Adaptive gain matrix $K(t)$
+ \item Landscape modification rate $\gamma(t)$
 \end{itemize}
 
 \subsubsection{Adaptive Gain Dynamics}
@@ -864,20 +864,20 @@ The adaptive gain matrix $K(t)$ evolves according to:
 
 \begin{equation}
 \label{eq:gain-dynamics}
-   \frac{dK}{dt} = \alpha(1-R(t))K(t)
+ \frac{dK}{dt} = \alpha(1-R(t))K(t)
 \end{equation}
 
 With solution:
 \begin{equation}
 \label{eq:gain-solution}
-   K(t) = K_0 \exp\{\alpha\int(1-R(\tau))d\tau\}
+ K(t) = K_0 \exp\{\alpha\int(1-R(\tau))d\tau\}
 \end{equation}
 
 where:
 \begin{itemize}
-   \item $K_0$ is the initial gain
-   \item $\alpha$ is the learning rate
-   \item $R(t)$ is the recovery metric
+ \item $K_0$ is the initial gain
+ \item $\alpha$ is the learning rate
+ \item $R(t)$ is the recovery metric
 \end{itemize}
 
 \subsubsection{Landscape Modification Rate}
@@ -885,14 +885,14 @@ The landscape modification rate $\gamma(t)$ adapts based on local landscape curv
 
 \begin{equation}
 \label{eq:modification-rate}
-   \gamma(t) = \gamma_0(1 - \exp(-\beta\|H(x(t))\|))
+ \gamma(t) = \gamma_0(1 - \exp(-\beta\|H(x(t))\|))
 \end{equation}
 
 where:
 \begin{itemize}
-   \item $\gamma_0$ is the maximum modification rate
-   \item $\beta$ controls sensitivity to landscape curvature
-   \item $\|H(x(t))\|$ measures local landscape curvature
+ \item $\gamma_0$ is the maximum modification rate
+ \item $\beta$ controls sensitivity to landscape curvature
+ \item $\|H(x(t))\|$ measures local landscape curvature
 \end{itemize}
 
 \subsubsection{Recovery Assessment}
@@ -900,14 +900,14 @@ The overall recovery metric combines dysfunction reduction with landscape modifi
 
 \begin{equation}
 \label{eq:recovery-metric}
-   R(t) = (1 - \psi(t))\cdot(1 - \lambda_{\text{max}}(H(x(t)))/\lambda_0)
+ R(t) = (1 - \psi(t))\cdot(1 - \lambda_{\text{max}}(H(x(t)))/\lambda_0)
 \end{equation}
 
 where:
 \begin{itemize}
-   \item $\psi(t)$ is the dysfunction index
-   \item $\lambda_{\text{max}}(H(x(t)))$ is the maximum local curvature
-   \item $\lambda_0$ is a reference curvature scale
+ \item $\psi(t)$ is the dysfunction index
+ \item $\lambda_{\text{max}}(H(x(t)))$ is the maximum local curvature
+ \item $\lambda_0$ is a reference curvature scale
 \end{itemize}
 
 \subsubsection{Minimum Intervention Requirements}
@@ -915,14 +915,14 @@ The minimum intervention magnitude needed for recovery considers both state tran
 
 \begin{equation}
 \label{eq:min-intervention}
-   \|u_{\text{min}}\| \approx \min_{x\in M} \{\|F(x) - F(x_s)\| + \eta\|H(x)\|\}
+ \|u_{\text{min}}\| \approx \min_{x\in M} \{\|F(x) - F(x_s)\| + \eta\|H(x)\|\}
 \end{equation}
 
 where:
 \begin{itemize}
-   \item $x_s$ is the stuck state
-   \item $M$ is the target multistable region
-   \item $\eta$ weights the relative importance of landscape modification
+ \item $x_s$ is the stuck state
+ \item $M$ is the target multistable region
+ \item $\eta$ weights the relative importance of landscape modification
 \end{itemize}
 
 
@@ -959,7 +959,7 @@ The process of calibrating $F_{adaptive}$ may require iterative refinement, comb
 Measurement challenges, such as accurately estimating the recognition density and generative model, handling noise in real-world data, and ensuring computational feasibility for complex systems, must also be addressed. This may involve the development of robust estimation techniques, denoising methods, and efficient computational algorithms.
 Finally, scale dependencies should be considered when applying these formulations across different system scales. This may require the adaptation of metrics and normalization procedures to ensure meaningful comparisons between systems of different sizes and complexities.
 By carefully considering these implementation factors, we can ensure that the DMB framework is applied effectively and provides accurate insights into the system's health and dysfunction.
-  
+ 
 \subsubsection{Multistability Criterion}
 \label{app:multistability}
 
@@ -972,14 +972,14 @@ A multistable region M is defined where the Hessian matrix of free energy F(x) h
 
 \begin{equation}
 \label{eq:multistability-criterion}
-   ∇^2F(x) \text{ has multiple negative eigenvalues } ∀x ∈ M
+ ∇^2F(x) \text{ has multiple negative eigenvalues } ∀x ∈ M
 \end{equation}
 
 This condition ensures that:
 \begin{itemize}
-   \item Multiple locally stable states exist
-   \item Each stable state corresponds to a local minimum in the free energy landscape
-   \item Transitions between states are possible under appropriate perturbations
+ \item Multiple locally stable states exist
+ \item Each stable state corresponds to a local minimum in the free energy landscape
+ \item Transitions between states are possible under appropriate perturbations
 \end{itemize}
 
 \subsubsection{Stability Analysis}
@@ -988,18 +988,18 @@ For a given state x, stability is characterized by examining the eigenvalues λi
 
 \begin{equation}
 \label{eq:stability-analysis}
-   H(x) = ∇^2F(x) = \begin{bmatrix} 
-   \frac{∂^2F}{∂x_1^2} & \frac{∂^2F}{∂x_1∂x_2} & \cdots \\
-   \frac{∂^2F}{∂x_2∂x_1} & \frac{∂^2F}{∂x_2^2} & \cdots \\
-   \vdots & \vdots & \ddots
-   \end{bmatrix}
+ H(x) = ∇^2F(x) = \begin{bmatrix} 
+ \frac{∂^2F}{∂x_1^2} & \frac{∂^2F}{∂x_1∂x_2} & \cdots \\
+ \frac{∂^2F}{∂x_2∂x_1} & \frac{∂^2F}{∂x_2^2} & \cdots \\
+ \vdots & \vdots & \ddots
+ \end{bmatrix}
 \end{equation}
 
 A state is:
 \begin{itemize}
-   \item Stable if all λi < 0
-   \item Unstable if any λi > 0
-   \item At bifurcation if any λi = 0
+ \item Stable if all λi < 0
+ \item Unstable if any λi > 0
+ \item At bifurcation if any λi = 0
 \end{itemize}
 
 \subsubsectio
@@ -1137,13 +1137,13 @@ At the heart of DMB analysis is the quantification of information flow. We imple
 \caption{Mutual Information Calculation}
 \begin{algorithmic}[1]
 \Procedure{MutualInformation}{$X$, $Y$, $k$}
-    \State $N \gets \text{length}(X)$
-    \State $\text{joint\_space} \gets \text{concatenate}(X, Y)$
-    \State $\text{distances} \gets \text{kNearestNeighbors}(\text{joint\_space}, k)$
-    \State $n_x \gets \text{countPointsWithin}(X, \text{distances})$
-    \State $n_y \gets \text{countPointsWithin}(Y, \text{distances})$
-    \State $MI \gets \psi(k) - \text{mean}(\psi(n_x + 1) + \psi(n_y + 1)) + \psi(N)$
-    \State \Return $\max(0, MI)$
+ \State $N \gets \text{length}(X)$
+ \State $\text{joint\_space} \gets \text{concatenate}(X, Y)$
+ \State $\text{distances} \gets \text{kNearestNeighbors}(\text{joint\_space}, k)$
+ \State $n_x \gets \text{countPointsWithin}(X, \text{distances})$
+ \State $n_y \gets \text{countPointsWithin}(Y, \text{distances})$
+ \State $MI \gets \psi(k) - \text{mean}(\psi(n_x + 1) + \psi(n_y + 1)) + \psi(N)$
+ \State \Return $\max(0, MI)$
 \EndProcedure
 \end{algorithmic}
 \end{algorithm}
@@ -1176,6 +1176,13 @@ where $K(t)$ is an adaptive gain matrix updated based on the recovery metric $R(
 \frac{dK}{dt} = \alpha(1 - R(t))K(t)
 \end{equation}
 
+
+
+
+
+
+
+
 \section{Simulation Study}
 \label{app:simulation}
 
@@ -1207,9 +1214,9 @@ Key features of PyDMB include:
 We employ a comprehensive testing suite using the pytest framework, including:
 
 \begin{itemize}
-    \item Unit tests for individual functions
-    \item Integration tests for the full DMB analysis pipeline
-    \item Benchmarking tests for computational efficiency
+ \item Unit tests for individual functions
+ \item Integration tests for the full DMB analysis pipeline
+ \item Benchmarking tests for computational efficiency
 \end{itemize}
 
 \subsection{User Interface and Visualization}
@@ -1218,9 +1225,9 @@ We employ a comprehensive testing suite using the pytest framework, including:
 To ensure reproducibility, we use:
 
 \begin{itemize}
-    \item Git for version control
-    \item Docker for creating reproducible environments
-    \item Jupyter Notebooks for interactive analysis and documentation
+ \item Git for version control
+ \item Docker for creating reproducible environments
+ \item Jupyter Notebooks for interactive analysis and documentation
 \end{itemize}
 
 All code and data are available at \url{https://github.com/activeinferenceinstitute/pydmb}.
@@ -1231,10 +1238,3 @@ We encourage the scientific community to engage with PyDMB's development, contri
 
 
 \end{document}
-
-
-
-
-
-
-

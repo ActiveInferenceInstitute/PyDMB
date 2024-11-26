@@ -8,24 +8,23 @@ import traceback
 from tqdm import tqdm
 import matplotlib.pyplot as plt
 import seaborn as sns
-import networkx as nx
-from typing import Dict
+from typing import Dict, List, Tuple
+from scipy.stats import pearsonr, spearmanr, friedmanchisquare, wilcoxon
+import pandas as pd
 
 # Add project root to path
 project_root = Path(__file__).resolve().parent.parent
 sys.path.append(str(project_root))
 
-from Methods.data_loading import load_and_validate_data, extract_simulation_params
-from Methods.information_theory.time_series import (
-    calculate_mi_timeseries,
-    calculate_mi_relationships
+from Methods.utilities import load_simulation_data
+from Methods.information_theory.estimators import (
+    kraskov_estimator,
+    gaussian_estimator,
+    calculate_mutual_information,
+    calculate_transfer_entropy,
+    compare_estimators,
+    preprocess_data
 )
-from Methods.information_theory.visualization import (
-    generate_mi_visualizations,
-    plot_faceted_mi_timeseries
-)
-from Methods.analysis_utils import convert_to_serializable
-from Methods.information_theory.analysis import compare_mi_measures
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -35,162 +34,576 @@ logger = logging.getLogger(__name__)
 INPUT_DIR = Path(__file__).parent / "Outputs" / "simulation_outputs"
 OUTPUT_DIR = Path(__file__).parent / "Outputs" / "analysis_outputs"
 
-def analyze_network_information(node_values: np.ndarray, 
-                             graph_matrix: np.ndarray,
-                             output_dir: Path) -> dict:
-    """Analyze network information content and relationships."""
+def analyze_estimator_performance(x: np.ndarray, y: np.ndarray, 
+                                n_bootstraps: int = 100) -> Dict:
+    """Analyze performance and consistency of different MI estimators."""
     try:
         results = {
-            'mutual_information': {},  # Store raw MI scores
-            'temporal_analysis': {},   # Store temporal evolution
-            'structural_analysis': {}, # Store structural relationships
-            'global_metrics': {}       # Store global metrics
+            'point_estimates': compare_estimators(x, y),
+            'bootstrap_results': [],
+            'computation_time': {}
         }
         
-        # Get number of nodes and timesteps
-        n_timesteps, n_nodes = node_values.shape
-        logger.info(f"Analyzing {n_nodes} nodes over {n_timesteps} timesteps")
+        # Bootstrap analysis
+        n_samples = len(x)
+        for _ in range(n_bootstraps):
+            idx = np.random.choice(n_samples, n_samples, replace=True)
+            x_boot, y_boot = x[idx], y[idx]
+            boot_results = compare_estimators(x_boot, y_boot)
+            results['bootstrap_results'].append(boot_results)
         
-        # Calculate appropriate window size
-        min_window = 20  # Minimum samples needed for KSG estimation
-        window_size = min(n_timesteps // 4, max(min_window, n_timesteps // 10))
-        logger.info(f"Using window size: {window_size}")
+        # Calculate bootstrap statistics
+        boot_values = {
+            estimator: [r[estimator] for r in results['bootstrap_results']]
+            for estimator in ['kraskov', 'gaussian', 'binned']
+        }
         
-        # Pre-process node values
-        processed_values = {}
-        for i in range(n_nodes):
-            node_data = node_values[:, i]
-            std_i = np.std(node_data)
-            if std_i < 1e-10:
-                logger.debug(f"Node {i} has constant signal (std={std_i:.2e})")
-                continue
-            processed_values[i] = (node_data - np.mean(node_data)) / std_i
+        results['bootstrap_stats'] = {
+            estimator: {
+                'mean': float(np.mean(values)),
+                'std': float(np.std(values)),
+                'ci_lower': float(np.percentile(values, 2.5)),
+                'ci_upper': float(np.percentile(values, 97.5))
+            }
+            for estimator, values in boot_values.items()
+        }
+        
+        # Statistical tests
+        try:
+            # Friedman test for overall difference
+            friedman_stat, friedman_p = friedmanchisquare(
+                boot_values['kraskov'],
+                boot_values['gaussian'],
+                boot_values['binned']
+            )
             
-        logger.info(f"Processed {len(processed_values)}/{n_nodes} nodes with sufficient variance")
-        
-        # Calculate pairwise MI
-        methods_used = ['gaussian', 'kraskov']  # Removed 'binned' as it's less reliable
-        logger.info(f"Using MI estimation methods: {methods_used}")
-        
-        # Store MI results with proper structure for visualization
-        mi_data = {}  # Create separate MI data structure
-        for i in range(n_nodes):
-            if i not in processed_values:
-                continue
+            results['statistical_tests'] = {
+                'friedman_test': {
+                    'statistic': float(friedman_stat),
+                    'p_value': float(friedman_p)
+                },
+                'pairwise_tests': {}
+            }
+            
+            # Pairwise Wilcoxon tests with safety checks
+            pairs = [
+                ('kraskov', 'gaussian'),
+                ('kraskov', 'binned'),
+                ('gaussian', 'binned')
+            ]
+            
+            for est1, est2 in pairs:
+                x_vals = boot_values[est1]
+                y_vals = boot_values[est2]
                 
-            for j in range(i+1, n_nodes):
-                if j not in processed_values:
-                    continue
+                # Check if distributions are identical
+                if np.allclose(x_vals, y_vals, rtol=1e-10, atol=1e-10):
+                    results['statistical_tests']['pairwise_tests'][f'{est1}_vs_{est2}'] = {
+                        'statistic': 0.0,
+                        'p_value': 1.0,
+                        'note': 'identical distributions'
+                    }
+                else:
+                    # Add small noise to break ties if needed
+                    if len(set(x_vals)) < len(x_vals) or len(set(y_vals)) < len(y_vals):
+                        x_vals = np.array(x_vals) + np.random.normal(0, 1e-10, len(x_vals))
+                        y_vals = np.array(y_vals) + np.random.normal(0, 1e-10, len(y_vals))
                     
-                pair_key = f"{i}-{j}"
-                pair_data = np.column_stack([
-                    processed_values[i],
-                    processed_values[j]
-                ])
-                
-                # Calculate MI for each method
-                mi_results = {}
-                for method in methods_used:
                     try:
-                        mi_values = []
-                        for t in range(window_size, n_timesteps, window_size//2):
-                            window_data = pair_data[t-window_size:t]
-                            mi = calculate_mi_timeseries(window_data, method=method)
-                            if isinstance(mi, np.ndarray):
-                                mi_values.append(float(np.mean(mi)))
-                            else:
-                                mi_values.append(float(mi))
-                                
-                        # Store valid values
-                        valid_values = [v for v in mi_values 
-                                      if not np.isnan(v) and not np.isinf(v) and v > 0]
-                        
-                        if valid_values:
-                            mi_results[method] = np.array(valid_values)
-                            logger.debug(f"Method {method}, pair {pair_key}: "
-                                       f"mean={np.mean(valid_values):.3f}, "
-                                       f"std={np.std(valid_values):.3f}, "
-                                       f"n_valid={len(valid_values)}")
-                            
+                        stat, p_value = wilcoxon(x_vals, y_vals)
+                        results['statistical_tests']['pairwise_tests'][f'{est1}_vs_{est2}'] = {
+                            'statistic': float(stat),
+                            'p_value': float(p_value)
+                        }
                     except Exception as e:
-                        logger.debug(f"Error calculating {method} MI for pair {pair_key}: {str(e)}")
-                        continue
-                        
-                if mi_results:
-                    results['mutual_information'][pair_key] = mi_results
-                    mi_data[pair_key] = mi_results  # Store in separate structure
-                    
-        n_pairs = len(results['mutual_information'])
-        logger.info(f"Calculated MI for {n_pairs} node pairs")
+                        results['statistical_tests']['pairwise_tests'][f'{est1}_vs_{est2}'] = {
+                            'statistic': 0.0,
+                            'p_value': 1.0,
+                            'note': f'test failed: {str(e)}'
+                        }
         
-        # Log method-specific statistics
-        for method in methods_used:
-            method_values = []
-            for pair_results in results['mutual_information'].values():
-                if method in pair_results:
-                    if isinstance(pair_results[method], np.ndarray):
-                        method_values.extend(pair_results[method].flatten())
-                    else:
-                        method_values.append(pair_results[method])
-            
-            if method_values:
-                logger.info(f"{method} estimator statistics:")
-                logger.info(f"  Mean MI: {np.mean(method_values):.3f}")
-                logger.info(f"  Std MI: {np.std(method_values):.3f}")
-                logger.info(f"  Range: [{np.min(method_values):.3f}, {np.max(method_values):.3f}]")
-                logger.info(f"  Valid pairs: {len(method_values)}")
+        except Exception as e:
+            results['statistical_tests'] = {
+                'error': f'Statistical tests failed: {str(e)}'
+            }
         
-        # 2. Temporal Analysis
-        logger.info("Calculating temporal MI relationships")
-        temporal_results = calculate_mi_relationships(node_values, window_size)
-        results['temporal_analysis'][f'window_{window_size}'] = temporal_results
-        logger.info(f"Completed temporal analysis with {len(temporal_results)} relationships")
+        return results
         
-        # 3. Structural Analysis
-        logger.info("Analyzing structural relationships")
-        G = nx.from_numpy_array(graph_matrix)
-        structural_results = {
-            'degree_mi_correlation': analyze_degree_mi_correlation(G, results['mutual_information']),
-            'clustering_mi_correlation': analyze_clustering_mi_correlation(G, results['mutual_information']),
-            'path_length_mi_relationship': analyze_path_length_mi_relationship(G, results['mutual_information'])
+    except Exception as e:
+        logger.error(f"Error in estimator performance analysis: {str(e)}")
+        return {
+            'point_estimates': compare_estimators(x, y),
+            'error': str(e)
         }
-        results['structural_analysis'] = structural_results
-        logger.info("Completed structural analysis")
+
+def analyze_node_information(node_values: np.ndarray, node: int) -> Dict:
+    """Analyze comprehensive information metrics for a single node."""
+    try:
+        n_nodes = node_values.shape[1]
+        node_series = node_values[:, node]
         
-        # 4. Global Metrics
-        logger.info("Calculating global metrics")
-        results['global_metrics'] = calculate_global_metrics(results['mutual_information'], G)
-        logger.info("Completed global metrics calculation")
+        # Calculate pairwise relationships with all other nodes
+        pairwise_metrics = {}
+        for other in range(n_nodes):
+            if other != node:
+                other_series = node_values[:, other]
+                
+                # Detailed estimator analysis
+                estimator_analysis = analyze_estimator_performance(
+                    node_series, 
+                    other_series,
+                    n_bootstraps=50  # Reduced for performance
+                )
+                
+                # Calculate correlations
+                pearson_corr, p_value = pearsonr(node_series, other_series)
+                spearman_corr, sp_p_value = spearmanr(node_series, other_series)
+                
+                # Calculate directional information flow
+                te_to_other = calculate_transfer_entropy(node_series, other_series)
+                te_from_other = calculate_transfer_entropy(other_series, node_series)
+                
+                pairwise_metrics[str(other)] = {
+                    'estimator_analysis': estimator_analysis,
+                    'correlations': {
+                        'pearson': float(pearson_corr),
+                        'pearson_p_value': float(p_value),
+                        'spearman': float(spearman_corr),
+                        'spearman_p_value': float(sp_p_value)
+                    },
+                    'transfer_entropy': {
+                        'to_other': float(te_to_other),
+                        'from_other': float(te_from_other),
+                        'net_flow': float(te_to_other - te_from_other)
+                    }
+                }
         
-        # 5. Compare MI measures
-        logger.info("Comparing MI measures")
-        mi_comparison = compare_mi_measures(results['mutual_information'], output_dir)
-        results['mi_comparison'] = mi_comparison
-        logger.info("Completed MI measure comparison")
+        # Calculate temporal information metrics
+        temporal_metrics = analyze_temporal_information(node_values, node)
         
-        # Generate visualizations
-        logger.info("Generating visualizations")
-        generate_information_visualizations(results, output_dir)
-        logger.info("Completed visualization generation")
+        # Calculate global node metrics
+        global_metrics = calculate_global_metrics(pairwise_metrics)
         
-        # Save MI data separately
-        mi_output_dir = output_dir / "visualizations" / "mutual_information"
-        mi_output_dir.mkdir(parents=True, exist_ok=True)
+        return {
+            'pairwise_metrics': pairwise_metrics,
+            'temporal_metrics': temporal_metrics,
+            'global_metrics': global_metrics
+        }
         
-        if mi_data:
-            with open(mi_output_dir / "mi_data.json", 'w') as f:
-                json.dump(convert_to_serializable(mi_data), f, indent=2)
-            logger.info(f"Saved MI data to {mi_output_dir / 'mi_data.json'}")
-        else:
-            logger.warning("No valid MI data to save")
+    except Exception as e:
+        logger.error(f"Error analyzing node {node} information: {str(e)}")
+        return {}
+
+def calculate_global_metrics(pairwise_metrics: Dict) -> Dict:
+    """Calculate global metrics from pairwise relationships."""
+    try:
+        estimator_means = {
+            estimator: np.mean([
+                m['estimator_analysis']['point_estimates'][estimator]
+                for m in pairwise_metrics.values()
+            ])
+            for estimator in ['kraskov', 'gaussian', 'binned']
+        }
+        
+        estimator_stds = {
+            estimator: np.std([
+                m['estimator_analysis']['point_estimates'][estimator]
+                for m in pairwise_metrics.values()
+            ])
+            for estimator in ['kraskov', 'gaussian', 'binned']
+        }
+        
+        return {
+            'estimator_means': estimator_means,
+            'estimator_stds': estimator_stds,
+            'mean_te_out': np.mean([
+                m['transfer_entropy']['to_other']
+                for m in pairwise_metrics.values()
+            ]),
+            'mean_te_in': np.mean([
+                m['transfer_entropy']['from_other']
+                for m in pairwise_metrics.values()
+            ]),
+            'net_information_flow': np.mean([
+                m['transfer_entropy']['net_flow']
+                for m in pairwise_metrics.values()
+            ])
+        }
+        
+    except Exception as e:
+        logger.error(f"Error calculating global metrics: {str(e)}")
+        return {}
+
+def analyze_temporal_information(node_values: np.ndarray, node: int, 
+                               window_size: int = 20) -> Dict:
+    """Analyze temporal evolution of information metrics."""
+    try:
+        n_windows = len(node_values) - window_size + 1
+        temporal_metrics = []
+        
+        for t in range(0, n_windows, window_size//2):
+            window = node_values[t:t+window_size]
+            window_metrics = {
+                'time': t,
+                'entropy': calculate_entropy(window[:, node]),
+                'mutual_info': {},
+                'transfer_entropy': {}
+            }
             
-        # Generate MI visualizations with the correct data structure
-        generate_mi_visualizations(
-            {'mutual_information': mi_data},  # Pass correct structure
-            output_dir / "visualizations" / "mutual_information",
-            title_prefix="Network "
-        )
+            # Calculate MI with other nodes in window
+            for other in range(window.shape[1]):
+                if other != node:
+                    # Compare different estimators
+                    mi_comparison = compare_estimators(
+                        window[:, node], 
+                        window[:, other]
+                    )
+                    window_metrics['mutual_info'][str(other)] = mi_comparison
+                    
+                    # Calculate TE
+                    window_metrics['transfer_entropy'][str(other)] = {
+                        'to_other': calculate_transfer_entropy(
+                            window[:, node], window[:, other]
+                        ),
+                        'from_other': calculate_transfer_entropy(
+                            window[:, other], window[:, node]
+                        )
+                    }
+            
+            temporal_metrics.append(window_metrics)
+            
+        return {'temporal_evolution': temporal_metrics}
         
+    except Exception as e:
+        logger.error(f"Error analyzing temporal information: {str(e)}")
+        return {}
+
+def calculate_entropy(data: np.ndarray, bins: int = 10) -> float:
+    """Calculate Shannon entropy of data."""
+    try:
+        hist, _ = np.histogram(data, bins=bins)
+        probs = hist / len(data)
+        probs = probs[probs > 0]  # Remove zero probabilities
+        return -np.sum(probs * np.log2(probs))
+    except Exception as e:
+        logger.error(f"Error calculating entropy: {str(e)}")
+        return 0.0
+
+def calculate_network_metrics(results: Dict) -> Dict:
+    """Calculate network-level information metrics."""
+    try:
+        n_nodes = len(results)
+        
+        # Initialize matrices for different metrics
+        mi_matrix = np.zeros((n_nodes, n_nodes))
+        te_matrix = np.zeros((n_nodes, n_nodes))
+        pearson_matrix = np.zeros((n_nodes, n_nodes))
+        
+        # Fill matrices
+        for node in range(n_nodes):
+            node_results = results[str(node)]
+            for other_node, metrics in node_results['pairwise_metrics'].items():
+                other = int(other_node)
+                # Get MI from point estimates
+                mi_matrix[node, other] = metrics['estimator_analysis']['point_estimates']['kraskov']
+                te_matrix[node, other] = metrics['transfer_entropy']['to_other']
+                pearson_matrix[node, other] = metrics['correlations']['pearson']
+        
+        # Calculate network metrics
+        network_metrics = {
+            'global_mi': {
+                'mean': float(np.mean(mi_matrix[mi_matrix > 0])),
+                'std': float(np.std(mi_matrix[mi_matrix > 0])),
+                'max': float(np.max(mi_matrix))
+            },
+            'global_te': {
+                'mean': float(np.mean(te_matrix[te_matrix > 0])),
+                'std': float(np.std(te_matrix[te_matrix > 0])),
+                'max': float(np.max(te_matrix))
+            },
+            'global_correlation': {
+                'mean': float(np.mean(np.abs(pearson_matrix[pearson_matrix != 0]))),
+                'std': float(np.std(pearson_matrix[pearson_matrix != 0])),
+                'max': float(np.max(np.abs(pearson_matrix)))
+            },
+            'matrices': {
+                'mutual_information': mi_matrix.tolist(),
+                'transfer_entropy': te_matrix.tolist(),
+                'correlation': pearson_matrix.tolist()
+            }
+        }
+        
+        return network_metrics
+        
+    except Exception as e:
+        logger.error(f"Error calculating network metrics: {str(e)}")
+        return {}
+
+def generate_network_visualizations(results: Dict, output_dir: Path) -> None:
+    """Generate network-level visualizations."""
+    try:
+        # Create output directory
+        output_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Calculate network metrics
+        network_metrics = calculate_network_metrics(results)
+        
+        if not network_metrics:
+            return
+            
+        # 1. Network Heatmaps
+        metrics_to_plot = {
+            'mutual_information': 'Mutual Information',
+            'transfer_entropy': 'Transfer Entropy',
+            'correlation': 'Pearson Correlation'
+        }
+        
+        for metric_key, metric_name in metrics_to_plot.items():
+            plt.figure(figsize=(10, 8))
+            matrix = np.array(network_metrics['matrices'][metric_key])
+            sns.heatmap(matrix, 
+                       cmap='coolwarm' if metric_key == 'correlation' else 'viridis',
+                       center=0 if metric_key == 'correlation' else None,
+                       annot=True, fmt='.2f')
+            plt.title(f'Network {metric_name}')
+            plt.xlabel('Node')
+            plt.ylabel('Node')
+            plt.tight_layout()
+            plt.savefig(output_dir / f'network_{metric_key}_heatmap.png', dpi=300)
+            plt.close()
+        
+        # 2. Distribution Plots
+        plt.figure(figsize=(15, 5))
+        
+        for i, (metric_key, metric_name) in enumerate(metrics_to_plot.items(), 1):
+            plt.subplot(1, 3, i)
+            matrix = np.array(network_metrics['matrices'][metric_key])
+            values = matrix[matrix != 0].flatten()  # Exclude zero values
+            sns.histplot(values, kde=True)
+            plt.title(f'{metric_name} Distribution')
+            plt.xlabel(metric_name)
+        
+        plt.tight_layout()
+        plt.savefig(output_dir / 'network_distributions.png', dpi=300)
+        plt.close()
+        
+        # 3. Network Summary Statistics
+        plt.figure(figsize=(12, 6))
+        metrics = ['global_mi', 'global_te', 'global_correlation']
+        metric_names = ['Mutual Information', 'Transfer Entropy', 'Correlation']
+        
+        for i, (metric, name) in enumerate(zip(metrics, metric_names)):
+            stats = network_metrics[metric]
+            plt.subplot(1, 3, i+1)
+            plt.bar(['Mean', 'Std', 'Max'], 
+                   [stats['mean'], stats['std'], stats['max']])
+            plt.title(f'Global {name}')
+            plt.xticks(rotation=45)
+        
+        plt.tight_layout()
+        plt.savefig(output_dir / 'network_summary_stats.png', dpi=300)
+        plt.close()
+        
+        logger.info(f"Generated network visualizations in {output_dir}")
+        
+    except Exception as e:
+        logger.error(f"Error generating network visualizations: {str(e)}")
+
+def generate_node_visualizations(results: Dict, node: int, output_dir: Path) -> None:
+    """Generate comprehensive visualizations for node-level analysis."""
+    try:
+        # Create node-specific directory
+        node_dir = output_dir / f"node_{node}"
+        node_dir.mkdir(parents=True, exist_ok=True)
+        
+        # 1. MI Estimator Comparison with Bootstrap
+        plt.figure(figsize=(12, 8))
+        estimator_data = []
+        
+        for other_node, metrics in results['pairwise_metrics'].items():
+            analysis = metrics['estimator_analysis']
+            for estimator in ['kraskov', 'gaussian', 'binned']:
+                stats = analysis['bootstrap_stats'][estimator]
+                estimator_data.append({
+                    'Other Node': int(other_node),
+                    'Estimator': estimator,
+                    'MI': stats['mean'],
+                    'CI_lower': stats['ci_lower'],
+                    'CI_upper': stats['ci_upper']
+                })
+        
+        df = pd.DataFrame(estimator_data)
+        
+        # Main plot with error bars instead of boxplot
+        plt.figure(figsize=(12, 6))
+        for i, estimator in enumerate(['kraskov', 'gaussian', 'binned']):
+            est_data = df[df['Estimator'] == estimator]
+            means = est_data['MI'].values
+            ci_lower = est_data['CI_lower'].values
+            ci_upper = est_data['CI_upper'].values
+            
+            # Plot means
+            plt.scatter([i] * len(means), means, label=estimator)
+            # Plot confidence intervals
+            plt.vlines([i] * len(means), ci_lower, ci_upper, alpha=0.5)
+        
+        plt.xticks(range(3), ['kraskov', 'gaussian', 'binned'])
+        plt.title(f'MI Estimator Comparison with Bootstrap CIs (Node {node})')
+        plt.xlabel('Estimator')
+        plt.ylabel('Mutual Information')
+        plt.legend()
+        plt.savefig(node_dir / "mi_estimator_comparison.png", dpi=300, bbox_inches='tight')
+        plt.close()
+        
+        # 2. Information Flow Network
+        plt.figure(figsize=(10, 10))
+        n_others = len(results['pairwise_metrics'])
+        te_matrix = np.zeros((n_others + 1, n_others + 1))
+        
+        for other_node, metrics in results['pairwise_metrics'].items():
+            other_idx = int(other_node)
+            te_matrix[node, other_idx] = metrics['transfer_entropy']['to_other']
+            te_matrix[other_idx, node] = metrics['transfer_entropy']['from_other']
+        
+        # Create heatmap with proper dimensions
+        sns.heatmap(te_matrix, cmap='coolwarm', center=0,
+                   xticklabels=range(te_matrix.shape[0]),
+                   yticklabels=range(te_matrix.shape[0]))
+        plt.title(f'Transfer Entropy Network (Node {node})')
+        plt.savefig(node_dir / "transfer_entropy_network.png", dpi=300, bbox_inches='tight')
+        plt.close()
+        
+        # 3. Temporal Evolution
+        if 'temporal_metrics' in results and results['temporal_metrics'].get('temporal_evolution'):
+            temporal_data = results['temporal_metrics']['temporal_evolution']
+            plt.figure(figsize=(12, 8))
+            times = np.array([d['time'] for d in temporal_data])
+            
+            # Plot entropy
+            plt.subplot(2, 1, 1)
+            entropy = np.array([d['entropy'] for d in temporal_data])
+            plt.plot(times, entropy, label='Entropy', color='black')
+            plt.title(f'Temporal Information Evolution (Node {node})')
+            plt.ylabel('Entropy')
+            plt.legend()
+            plt.grid(True, alpha=0.3)
+            
+            # Plot MI estimates
+            plt.subplot(2, 1, 2)
+            for estimator in ['kraskov', 'gaussian', 'binned']:
+                mean_mi = []
+                for t_data in temporal_data:
+                    if 'mutual_info' in t_data:
+                        mi_values = [m.get(estimator, 0.0) for m in t_data['mutual_info'].values()]
+                        mean_mi.append(np.mean(mi_values) if mi_values else 0.0)
+                if mean_mi:
+                    mean_mi = np.array(mean_mi)
+                    valid_times = times[:len(mean_mi)]
+                    plt.plot(valid_times, mean_mi, label=f'{estimator} MI')
+            
+            plt.xlabel('Time Window')
+            plt.ylabel('Mutual Information')
+            plt.legend()
+            plt.grid(True, alpha=0.3)
+            plt.tight_layout()
+            plt.savefig(node_dir / "temporal_evolution.png", dpi=300, bbox_inches='tight')
+            plt.close()
+        
+        # 4. MI Distribution
+        plt.figure(figsize=(10, 6))
+        has_variation = False
+        for estimator in ['kraskov', 'gaussian', 'binned']:
+            mi_values = [metrics['estimator_analysis']['point_estimates'][estimator] 
+                        for metrics in results['pairwise_metrics'].values()]
+            mi_values = np.array(mi_values)
+            
+            if len(mi_values) > 0:
+                if np.std(mi_values) > 1e-10:  # Check if there's meaningful variation
+                    sns.kdeplot(data=mi_values, label=estimator, warn_singular=False)
+                    has_variation = True
+                else:
+                    # For zero variance, plot a single vertical line
+                    mean_val = np.mean(mi_values)
+                    plt.axvline(x=mean_val, label=f'{estimator} (constant={mean_val:.3f})',
+                              linestyle='--', alpha=0.7)
+        
+        if not has_variation:
+            plt.title(f'MI Values Across Estimators (Node {node})\nAll estimators show constant values')
+        else:
+            plt.title(f'MI Distribution Across Estimators (Node {node})')
+        
+        plt.xlabel('Mutual Information')
+        plt.ylabel('Density')
+        plt.legend()
+        plt.grid(True, alpha=0.3)
+        plt.savefig(node_dir / "mi_distribution.png", dpi=300, bbox_inches='tight')
+        plt.close()
+        
+        logger.info(f"Generated visualizations for node {node}")
+        
+    except Exception as e:
+        logger.error(f"Error generating node visualizations: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
+
+def analyze_network_information(node_values: np.ndarray, 
+                              graph_matrix: np.ndarray,
+                              output_dirs: Dict[str, Path]) -> Dict:
+    """Analyze network information metrics and generate visualizations."""
+    try:
+        logger.info("Starting network information analysis")
+        results = {}
+        
+        # Convert inputs to numpy arrays if needed
+        node_values = np.array(node_values)
+        graph_matrix = np.array(graph_matrix)
+        n_nodes = node_values.shape[1]
+        
+        # Analyze each node
+        for node in tqdm(range(n_nodes), desc="Analyzing nodes"):
+            # Get node analysis results
+            node_result = analyze_node_information(node_values, node)
+            results[str(node)] = node_result
+            
+            # Generate node-specific visualizations
+            generate_node_visualizations(
+                node_result, 
+                node, 
+                output_dirs['visualizations'] / f"node_{node}"
+            )
+        
+        # Generate network-level visualizations
+        generate_network_visualizations(results, output_dirs['visualizations'])
+        
+        # Save results
+        with open(output_dirs['results'] / "analysis_results.json", 'w') as f:
+            json.dump(results, f, indent=2)
+            
+        # Save estimator comparison results
+        estimator_results = {}
+        for node in range(n_nodes):
+            node_data = node_values[:, node]
+            for other in range(node + 1, n_nodes):
+                other_data = node_values[:, other]
+                pair_key = f"node_{node}_to_{other}"
+                estimator_results[pair_key] = analyze_estimator_performance(
+                    node_data, 
+                    other_data
+                )
+        
+        with open(output_dirs['estimators'] / "estimator_comparison.json", 'w') as f:
+            json.dump(estimator_results, f, indent=2)
+            
+        # Save temporal analysis
+        temporal_results = {}
+        for node in range(n_nodes):
+            temporal_results[f"node_{node}"] = analyze_temporal_information(
+                node_values, 
+                node
+            )
+            
+        with open(output_dirs['temporal'] / "temporal_analysis.json", 'w') as f:
+            json.dump(temporal_results, f, indent=2)
+            
         return results
         
     except Exception as e:
@@ -198,521 +611,102 @@ def analyze_network_information(node_values: np.ndarray,
         logger.error(f"Traceback: {traceback.format_exc()}")
         return {}
 
-def analyze_degree_mi_correlation(G: nx.Graph, mi_results: dict) -> dict:
-    """Analyze correlation between node degrees and MI."""
-    try:
-        degrees = dict(G.degree())
-        mi_values = {}
+def create_output_dirs(base_dir: Path, param_str: str) -> Dict[str, Path]:
+    """Create and return output directory structure."""
+    # Create parameter-specific directory under analysis_outputs
+    param_dir = base_dir / param_str
+    param_dir.mkdir(parents=True, exist_ok=True)
+    
+    # Create information analysis directory
+    info_dir = param_dir / "information"
+    info_dir.mkdir(parents=True, exist_ok=True)
+    
+    # Create subdirectories
+    dirs = {
+        'base': info_dir,
+        'results': info_dir / "results",
+        'visualizations': info_dir / "visualizations",
+        'estimators': info_dir / "estimators",
+        'temporal': info_dir / "temporal"
+    }
+    
+    for d in dirs.values():
+        d.mkdir(parents=True, exist_ok=True)
         
-        for pair, methods in mi_results.items():
-            i, j = map(int, pair.split('-'))
-            for method, mi in methods.items():
-                if method not in mi_values:
-                    mi_values[method] = []
-                if isinstance(mi, np.ndarray):
-                    mi = np.mean(mi)
-                mi_values[method].append((degrees[i] + degrees[j])/2)
-                
-        correlations = {}
-        for method, values in mi_values.items():
-            if values:
-                correlations[method] = float(np.corrcoef(values, 
-                    [np.mean(list(methods.values())) for methods in mi_results.values()])[0,1])
-                
-        return correlations
-        
-    except Exception as e:
-        logger.error(f"Error analyzing degree-MI correlation: {str(e)}")
-        return {}
+    return dirs
 
-def analyze_clustering_mi_correlation(G: nx.Graph, mi_results: dict) -> dict:
-    """Analyze correlation between clustering coefficients and MI."""
+def extract_params_from_filename(filename: str) -> Dict[str, float]:
+    """Extract p and n parameters from simulation results filename."""
+    # Expected format: simulation_results_p0.30_n5.json
     try:
-        clustering = nx.clustering(G)
-        mi_values = {}
+        # Extract p value
+        p_start = filename.find('_p') + 2
+        p_end = filename.find('_n')
+        p_val = float(filename[p_start:p_end])
         
-        for pair, methods in mi_results.items():
-            i, j = map(int, pair.split('-'))
-            for method, mi in methods.items():
-                if method not in mi_values:
-                    mi_values[method] = []
-                if isinstance(mi, np.ndarray):
-                    mi = np.mean(mi)
-                mi_values[method].append((clustering[i] + clustering[j])/2)
-                
-        correlations = {}
-        for method, values in mi_values.items():
-            if values:
-                correlations[method] = float(np.corrcoef(values, 
-                    [np.mean(list(methods.values())) for methods in mi_results.values()])[0,1])
-                
-        return correlations
+        # Extract n value
+        n_start = filename.find('_n') + 2
+        n_end = filename.find('.json')
+        n_val = float(filename[n_start:n_end])
         
+        return {'p': p_val, 'n': n_val}
     except Exception as e:
-        logger.error(f"Error analyzing clustering-MI correlation: {str(e)}")
-        return {}
-
-def analyze_path_length_mi_relationship(G: nx.Graph, mi_results: dict) -> dict:
-    """Analyze relationship between path lengths and MI."""
-    try:
-        # Initialize results structure
-        mi_by_distance = {}
-        
-        # Get available methods from results
-        methods_used = set()
-        for pair_results in mi_results.values():
-            methods_used.update(pair_results.keys())
-            
-        for method in methods_used:
-            mi_by_distance[method] = {}
-            
-        # Calculate shortest paths
-        for pair, methods in mi_results.items():
-            try:
-                i, j = map(int, pair.split('-'))
-                try:
-                    distance = nx.shortest_path_length(G, i, j)
-                except nx.NetworkXNoPath:
-                    logger.debug(f"No path between {i} and {j}")
-                    continue
-                    
-                for method, mi in methods.items():
-                    if method not in mi_by_distance:
-                        continue
-                        
-                    if distance not in mi_by_distance[method]:
-                        mi_by_distance[method][distance] = []
-                        
-                    if isinstance(mi, np.ndarray):
-                        mi_by_distance[method][distance].append(float(np.mean(mi)))
-                    else:
-                        mi_by_distance[method][distance].append(float(mi))
-                        
-            except Exception as e:
-                logger.debug(f"Error processing pair {pair}: {str(e)}")
-                continue
-                
-        # Calculate statistics for each distance
-        results = {}
-        for method in methods_used:
-            results[method] = {}
-            for distance, values in mi_by_distance[method].items():
-                if values:
-                    results[method][distance] = {
-                        'mean': float(np.mean(values)),
-                        'std': float(np.std(values)),
-                        'n_pairs': len(values)
-                    }
-                    
-        return results
-        
-    except Exception as e:
-        logger.error(f"Error analyzing path length-MI relationship: {str(e)}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
-        return {}
-
-def calculate_global_metrics(mi_results: dict, G: nx.Graph) -> dict:
-    """Calculate global network information metrics."""
-    try:
-        metrics = {}
-        
-        # Calculate global MI statistics for each method
-        for method in ['kraskov', 'gaussian']:  # Removed 'binned'
-            method_values = []
-            for pair_results in mi_results.values():
-                if method in pair_results:
-                    mi = pair_results[method]
-                    if isinstance(mi, np.ndarray):
-                        method_values.extend(mi.flatten())
-                    else:
-                        method_values.append(float(mi))
-                        
-            if method_values:
-                metrics[method] = {
-                    'mean': float(np.mean(method_values)),
-                    'std': float(np.std(method_values)),
-                    'max': float(np.max(method_values)),
-                    'min': float(np.min(method_values)),
-                    'n_values': len(method_values)
-                }
-                logger.info(f"Global metrics for {method}:")
-                logger.info(f"  Mean: {metrics[method]['mean']:.3f}")
-                logger.info(f"  Std: {metrics[method]['std']:.3f}")
-                logger.info(f"  Range: [{metrics[method]['min']:.3f}, {metrics[method]['max']:.3f}]")
-                logger.info(f"  Valid values: {metrics[method]['n_values']}")
-            else:
-                logger.warning(f"No valid values for {method} method")
-            
-        # Add network-level metrics
-        metrics['network'] = {
-            'density': float(nx.density(G)),
-            'avg_clustering': float(nx.average_clustering(G)),
-            'efficiency': float(nx.global_efficiency(G))
-        }
-        
-        return metrics
-        
-    except Exception as e:
-        logger.error(f"Error calculating global metrics: {str(e)}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
-        return {}
-
-def generate_information_visualizations(results: dict, output_dir: Path) -> None:
-    """Generate comprehensive information visualizations."""
-    try:
-        # Create visualization directory
-        vis_dir = output_dir / "visualizations"
-        vis_dir.mkdir(parents=True, exist_ok=True)
-        logger.info(f"Creating visualization directory: {vis_dir}")
-        
-        # Extract MI data
-        mi_data = results.get('mutual_information', {})
-        if not mi_data:
-            logger.warning("No mutual information data found")
-            return
-            
-        # Get available methods from results
-        methods_found = set()
-        for pair_scores in mi_data.values():
-            methods_found.update(pair_scores.keys())
-            
-        logger.info(f"Found MI methods: {methods_found}")
-        
-        # Process each method's data
-        for method in methods_found:
-            # Collect valid scores for this method
-            valid_scores = []
-            temporal_data = []  # Store temporal evolution data
-            
-            for pair_key, pair_scores in mi_data.items():
-                if method in pair_scores:
-                    scores = pair_scores[method]
-                    if isinstance(scores, (list, np.ndarray)):
-                        valid_data = np.array([s for s in scores.flatten() 
-                                             if not np.isnan(s) and not np.isinf(s) and s > 0])
-                        if len(valid_data) > 0:
-                            valid_scores.append(valid_data)
-                            temporal_data.append(scores)  # Keep original time series
-                            
-            if not valid_scores:
-                logger.warning(f"No valid scores found for {method} estimator")
-                continue
-                
-            logger.info(f"Processing {len(valid_scores)} valid score sets for {method}")
-            
-            # 1. Distribution Plot
-            plt.figure(figsize=(10, 6))
-            all_scores = np.concatenate(valid_scores)
-            sns.histplot(all_scores, bins='auto', kde=True)
-            plt.title(f'MI Distribution ({method})')
-            plt.xlabel('Mutual Information')
-            plt.ylabel('Count')
-            plt.savefig(vis_dir / f"mi_distribution_{method}.png", dpi=300, bbox_inches='tight')
-            plt.close()
-            logger.info(f"Generated distribution plot for {method}")
-            
-            # 2. Temporal Evolution Plot
-            if temporal_data:
-                plt.figure(figsize=(12, 6))
-                # Ensure all time series have same length
-                min_length = min(len(ts) for ts in temporal_data)
-                aligned_series = np.array([ts[:min_length] for ts in temporal_data])
-                
-                # Calculate statistics
-                mean_scores = np.mean(aligned_series, axis=0)
-                std_scores = np.std(aligned_series, axis=0)
-                time_points = np.arange(min_length)
-                
-                plt.plot(time_points, mean_scores, label=f'Mean MI', color='blue', linewidth=2)
-                plt.fill_between(time_points,
-                               mean_scores - std_scores,
-                               mean_scores + std_scores,
-                               alpha=0.2, color='blue',
-                               label='±1 std')
-                
-                plt.title(f'MI Time Evolution ({method})')
-                plt.xlabel('Time Window')
-                plt.ylabel('Mutual Information')
-                plt.grid(True, alpha=0.3)
-                plt.legend()
-                plt.savefig(vis_dir / f"temporal_evolution_{method}.png", dpi=300, bbox_inches='tight')
-                plt.close()
-                logger.info(f"Generated temporal evolution plot for {method}")
-                
-        # Method Correlations Plot (only for active methods)
-        if len(methods_found) > 1:
-            plt.figure(figsize=(8, 6))
-            methods_list = sorted(methods_found)
-            corr_matrix = np.eye(len(methods_list))
-            
-            for i, m1 in enumerate(methods_list):
-                for j, m2 in enumerate(methods_list):
-                    if i != j:
-                        scores1 = []
-                        scores2 = []
-                        for pair_scores in mi_data.values():
-                            if m1 in pair_scores and m2 in pair_scores:
-                                s1 = np.mean(pair_scores[m1])
-                                s2 = np.mean(pair_scores[m2])
-                                if not (np.isnan(s1) or np.isnan(s2)):
-                                    scores1.append(s1)
-                                    scores2.append(s2)
-                                    
-                        if scores1 and scores2:
-                            corr = np.corrcoef(scores1, scores2)[0, 1]
-                            corr_matrix[i, j] = corr
-                            corr_matrix[j, i] = corr
-                            
-            sns.heatmap(corr_matrix,
-                       xticklabels=methods_list,
-                       yticklabels=methods_list,
-                       annot=True,
-                       cmap='coolwarm',
-                       vmin=-1, vmax=1,
-                       center=0)
-            plt.title('Correlation between MI Methods')
-            plt.tight_layout()
-            plt.savefig(vis_dir / "method_correlations.png", dpi=300, bbox_inches='tight')
-            plt.close()
-            logger.info("Generated method correlations plot")
-            
-        # Save MI data to mutual_information directory
-        mi_dir = vis_dir / "mutual_information"
-        mi_dir.mkdir(exist_ok=True)
-        
-        # Save processed MI data
-        processed_data = {
-            'methods': list(methods_found),
-            'summary_statistics': {},
-            'temporal_evolution': {}
-        }
-        
-        for method in methods_found:
-            method_data = {
-                pair_key: pair_scores[method]
-                for pair_key, pair_scores in mi_data.items()
-                if method in pair_scores
-            }
-            
-            # Save method-specific data
-            with open(mi_dir / f"{method}_data.json", 'w') as f:
-                json.dump(convert_to_serializable(method_data), f, indent=2)
-                
-        logger.info(f"Generated information visualizations in {vis_dir}")
-        
-    except Exception as e:
-        logger.error(f"Error generating information visualizations: {str(e)}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
-        logger.error(f"Results structure: {list(results.keys())}")
-
-def compare_mi_measures(mi_results: dict, output_dir: Path) -> dict:
-    """Compare different MI estimation methods."""
-    try:
-        # Extract MI values for each method
-        methods = ['kraskov', 'gaussian', 'binned']
-        mi_by_method = {method: [] for method in methods}
-        
-        # Collect values, ensuring proper handling of arrays
-        for pair_results in mi_results.values():
-            for method in methods:
-                if method in pair_results:
-                    value = pair_results[method]
-                    if isinstance(value, np.ndarray):
-                        mi_by_method[method].append(float(np.mean(value)))
-                    elif isinstance(value, (int, float)):
-                        mi_by_method[method].append(float(value))
-        
-        # Calculate correlations between methods
-        correlations = {}
-        for m1 in methods:
-            for m2 in methods:
-                if m1 < m2:  # Only calculate each pair once
-                    if mi_by_method[m1] and mi_by_method[m2]:  # Check if we have values
-                        corr = np.corrcoef(mi_by_method[m1], mi_by_method[m2])[0,1]
-                        correlations[f"{m1}_vs_{m2}"] = float(corr)
-        
-        # Generate comparison visualizations
-        vis_dir = output_dir / "mi_comparison"
-        vis_dir.mkdir(parents=True, exist_ok=True)
-        
-        # 1. Method Distributions
-        plt.figure(figsize=(10, 6))
-        for method in methods:
-            if mi_by_method[method]:  # Only plot if we have values
-                sns.kdeplot(mi_by_method[method], label=method)
-        plt.title('Distribution of MI Values by Method')
-        plt.xlabel('Mutual Information')
-        plt.ylabel('Density')
-        plt.legend()
-        plt.savefig(vis_dir / "method_distributions.png", dpi=300, bbox_inches='tight')
-        plt.close()
-        
-        # 2. Method Correlations
-        plt.figure(figsize=(8, 6))
-        corr_matrix = np.zeros((len(methods), len(methods)))
-        for i, m1 in enumerate(methods):
-            for j, m2 in enumerate(methods):
-                if i != j:
-                    key = f"{min(m1, m2)}_vs_{max(m1, m2)}"
-                    if key in correlations:
-                        corr_matrix[i, j] = correlations[key]
-                        corr_matrix[j, i] = correlations[key]
-                else:
-                    corr_matrix[i, j] = 1.0
-                    
-        sns.heatmap(corr_matrix, 
-                   xticklabels=methods,
-                   yticklabels=methods,
-                   annot=True,
-                   cmap='coolwarm',
-                   vmin=-1, vmax=1,
-                   center=0)
-        plt.title('Correlation between MI Methods')
-        plt.savefig(vis_dir / "method_correlations.png", dpi=300, bbox_inches='tight')
-        plt.close()
-        
-        # 3. Temporal Evolution
-        plt.figure(figsize=(12, 6))
-        for method in methods:
-            if mi_by_method[method]:
-                plt.plot(np.mean(mi_by_method[method]), label=method)
-        plt.title('Temporal Evolution of MI by Method')
-        plt.xlabel('Time Window')
-        plt.ylabel('Mean MI')
-        plt.legend()
-        plt.grid(True, alpha=0.3)
-        plt.savefig(vis_dir / "temporal_evolution.png", dpi=300, bbox_inches='tight')
-        plt.close()
-        
-        return {
-            'correlations': correlations,
-            'statistics': {
-                method: {
-                    'mean': float(np.mean(values)) if values else 0.0,
-                    'std': float(np.std(values)) if values else 0.0,
-                    'min': float(np.min(values)) if values else 0.0,
-                    'max': float(np.max(values)) if values else 0.0
-                }
-                for method, values in mi_by_method.items()
-            }
-        }
-        
-    except Exception as e:
-        logger.error(f"Error comparing MI measures: {str(e)}")
-        return {}
-
-def calculate_mi_relationships(node_values: np.ndarray, window_size: int) -> dict:
-    """Calculate MI relationships between nodes over time."""
-    try:
-        n_nodes = node_values.shape[1]
-        relationships = {}
-        
-        for i in range(n_nodes):
-            for j in range(i+1, n_nodes):
-                pair_data = np.column_stack([
-                    node_values[:, i],
-                    node_values[:, j]
-                ])
-                
-                # Calculate MI using different methods
-                mi_values = {}
-                for method in ['gaussian', 'binned', 'kraskov']:
-                    try:
-                        mi = calculate_mi_timeseries(
-                            pair_data,
-                            window_size=window_size,
-                            method=method
-                        )
-                        if isinstance(mi, np.ndarray):
-                            mi_values[method] = float(np.mean(mi))
-                        else:
-                            mi_values[method] = float(mi)
-                    except Exception as e:
-                        logger.debug(f"Error calculating {method} MI for pair {i}-{j}: {str(e)}")
-                        mi_values[method] = 0.0
-                        
-                relationships[f"{i}-{j}"] = mi_values
-                
-        return relationships
-        
-    except Exception as e:
-        logger.error(f"Error calculating MI relationships: {str(e)}")
-        return {}
+        logger.error(f"Error extracting parameters from filename: {str(e)}")
+        return {'p': 0, 'n': 0}
 
 def main():
-    """Main function to run network information analysis."""
+    """Main execution function."""
     try:
         logger.info("Starting Network Information Analysis")
         
+        # Create output directories
+        INPUT_DIR.mkdir(parents=True, exist_ok=True)
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        logger.info(f"Output directory created: {OUTPUT_DIR}")
         
-        # Get simulation files
+        # Find simulation files
         sim_files = list(INPUT_DIR.glob("simulation_results_*.json"))
-        logger.info(f"Found {len(sim_files)} simulation result files")
-        
-        # Initialize all_mi_scores with proper structure
-        all_mi_scores = {}
+        if not sim_files:
+            logger.error(f"No simulation files found in {INPUT_DIR}")
+            return
+            
+        logger.info(f"Found {len(sim_files)} simulation files")
         
         # Process each simulation file
-        for sim_file in tqdm(sim_files, desc="Analyzing simulations"):
-            try:
-                # Load and validate data
-                params = extract_simulation_params(sim_file)
-                p, n = params['p'], params['n']
-                
-                # Create output directory
-                sim_output_dir = OUTPUT_DIR / f"p{p:.2f}_n{n}"
-                info_dir = sim_output_dir / "information"
-                info_dir.mkdir(parents=True, exist_ok=True)
-                
-                # Load and process data
-                node_values, graph_matrix, data = load_and_validate_data(sim_file)
-                
-                # Run analysis
-                results = analyze_network_information(
-                    node_values,
-                    graph_matrix,
-                    info_dir
-                )
-                
-                # Store results and generate visualizations
-                if results and 'mutual_information' in results:
-                    # Store MI scores for faceted plot
-                    if p not in all_mi_scores:
-                        all_mi_scores[p] = {}
-                    all_mi_scores[p][n] = results['mutual_information']
-                    
-                    # Save results
-                    with open(info_dir / "information_analysis.json", 'w') as f:
-                        json.dump(convert_to_serializable(results), f, indent=2)
-                    logger.info(f"Results saved to {info_dir / 'information_analysis.json'}")
-                    
-                    logger.info(f"Successfully analyzed {sim_file}")
-                else:
-                    logger.error(f"Analysis failed to produce valid results for {sim_file}")
-                
-            except Exception as e:
-                logger.error(f"Error processing {sim_file}: {str(e)}")
-                logger.error(f"Traceback: {traceback.format_exc()}")
+        for sim_file in sim_files:
+            logger.info(f"\nProcessing {sim_file.name}")
+            
+            # Extract parameters from filename
+            params = extract_params_from_filename(sim_file.name)
+            param_str = f"p{params['p']:.2f}_n{int(params['n'])}"
+            
+            # Create output directories
+            output_dirs = create_output_dirs(OUTPUT_DIR, param_str)
+            logger.info(f"Created output directories under {output_dirs['base']}")
+            
+            # Load data
+            data = load_simulation_data(sim_file)
+            if not data:
+                logger.error(f"Failed to load data from {sim_file}")
                 continue
-        
-        # Generate faceted plot only if we have data
-        if all_mi_scores:
-            try:
-                faceted_plot_path = OUTPUT_DIR / "faceted_mi_timeseries.png"
-                plot_faceted_mi_timeseries(all_mi_scores, faceted_plot_path)
-                logger.info(f"Faceted MI timeseries plot saved in {faceted_plot_path}")
-            except Exception as e:
-                logger.error(f"Error generating faceted MI plot: {str(e)}")
-        else:
-            logger.warning("No valid MI scores to plot")
-        
-        logger.info("Analysis complete")
-        
+                
+            # Run analysis
+            results = analyze_network_information(
+                data['node_values'],
+                data['graph_matrix'],
+                output_dirs
+            )
+            
+            if results:
+                logger.info(f"Analysis completed for {sim_file.name}")
+                logger.info(f"Results saved to {output_dirs['base']}")
+            else:
+                logger.error(f"Analysis failed for {sim_file.name}")
+            
     except Exception as e:
-        logger.error(f"Fatal error in analysis: {str(e)}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
+        logger.error(f"Error in main execution: {str(e)}")
+        return 1
+    
+    return 0
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

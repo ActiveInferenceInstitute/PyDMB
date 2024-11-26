@@ -1,55 +1,29 @@
-"""Information theory analysis methods."""
-
-from ..data_structures import AnalysisResult
+"""Information theory module."""
 
 from .estimators import (
+    calculate_mutual_information,
     kraskov_estimator,
-    binned_estimator,
-    gaussian_estimator
+    preprocess_data
 )
 
 from .time_series import (
     calculate_mi_timeseries,
-    calculate_mi_relationships,
-    analyze_mi_dynamics,
-    analyze_mi_patterns
+    calculate_mi_relationships
 )
 
-from .visualization import (
-    plot_mi_timeseries,
-    plot_mi_heatmap,
-    plot_mi_network,
-    generate_mi_visualizations,
-    plot_faceted_mi_timeseries
+from .blanket_estimators import (
+    calculate_blanket_mi,
+    calculate_blanket_te,
+    calculate_blanket_flow
 )
-
-# Add required imports
-from scipy.stats import entropy
-import numpy as np
-from typing import Dict
-import logging
-
-logger = logging.getLogger(__name__)
 
 __all__ = [
-    # Data Structures
-    'AnalysisResult',
-    
-    # Estimators
+    'calculate_mutual_information',
     'kraskov_estimator',
-    'binned_estimator',
-    'gaussian_estimator',
-    
-    # Time Series Analysis
+    'preprocess_data',
     'calculate_mi_timeseries',
     'calculate_mi_relationships',
-    'analyze_mi_dynamics',
-    'analyze_mi_patterns',
-    
-    # Visualization
-    'plot_mi_timeseries',
-    'plot_mi_heatmap',
-    'plot_mi_network',
-    'generate_mi_visualizations',
-    'plot_faceted_mi_timeseries'
+    'calculate_blanket_mi',
+    'calculate_blanket_te',
+    'calculate_blanket_flow'
 ] 

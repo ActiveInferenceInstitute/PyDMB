@@ -10,6 +10,7 @@ from ..analysis_utils import convert_to_serializable
 from ..dysfunction_methods import analyze_dysfunction
 import traceback
 import json
+from Methods.information_theory.estimators import kraskov_estimator, gaussian_estimator
 
 logger = logging.getLogger(__name__)
 
@@ -20,44 +21,192 @@ def analyze_node_blanket(node: int,
                         output_dir: Path) -> Dict:
     """Analyze a single node's Markov blanket."""
     try:
-        # Create analysis subdirectories
-        for subdir in ['structure', 'dynamics', 'information']:
-            (output_dir / subdir).mkdir(parents=True, exist_ok=True)
-            
-        # 1. Structure Analysis
-        structure_results = {
-            'blanket': blanket,
+        # Initialize results structure
+        results = {
+            'node': node,
+            'blanket_size': len(blanket),
+            'blanket_members': blanket,
+            'structure': {},
+            'dynamics': {},
+            'information': {}
+        }
+        
+        # 1. Calculate structural metrics
+        G = nx.from_numpy_array(graph_matrix)
+        blanket_subgraph = G.subgraph(blanket)
+        
+        results['structure'] = {
             'size': len(blanket),
-            'density': calculate_blanket_density(blanket, graph_matrix),
-            'efficiency': calculate_blanket_efficiency(blanket, graph_matrix),
-            'modularity': calculate_blanket_modularity(blanket, graph_matrix),
+            'density': nx.density(blanket_subgraph),
+            'efficiency': nx.global_efficiency(blanket_subgraph) if len(blanket) > 1 else 0,
+            'modularity': calculate_modularity(blanket_subgraph) if len(blanket) > 1 else 0,
             'node_centrality': calculate_node_centrality(node, graph_matrix)
         }
         
-        # 2. Dynamics Analysis
-        dynamics_results = {
-            'variance': calculate_blanket_variance(node_values, node, blanket),
-            'synchronization': calculate_blanket_synchronization(node_values, node, blanket),
-            'stability': calculate_blanket_stability(node_values, node, blanket),
-            'temporal_evolution': analyze_temporal_evolution(node_values, node, blanket)
+        # 2. Calculate dynamics metrics
+        node_ts = node_values[:, node]
+        blanket_ts = node_values[:, blanket]
+        
+        # Basic dynamics metrics
+        results['dynamics'] = {
+            'variance': float(np.var(node_ts)),
+            'synchronization': calculate_synchronization(node_ts, blanket_ts),
+            'stability': calculate_stability(node_ts, blanket_ts)
         }
         
-        # 3. Information Analysis
-        info_results = {
-            'mutual_information': calculate_blanket_mi(node_values, node, blanket),
-            'transfer_entropy': calculate_blanket_te(node_values, node, blanket),
-            'information_flow': analyze_information_flow(node_values, node, blanket)
-        }
+        # Add temporal metrics
+        temporal_metrics = calculate_temporal_metrics(node_values, node, blanket)
+        results['dynamics']['temporal_metrics'] = temporal_metrics
         
-        return {
-            'structure': structure_results,
-            'dynamics': dynamics_results,
-            'information': info_results
-        }
+        # 3. Calculate information metrics
+        info_results = calculate_blanket_information(node, blanket, node_values)
+        results['information'] = info_results
+        
+        if 'sync_stats' in info_results:
+            logger.info(f"Node {node} synchronization - "
+                       f"mean: {info_results['sync_stats']['mean']:.3f}, "
+                       f"std: {info_results['sync_stats']['std']:.3f}")
+        
+        return results
         
     except Exception as e:
         logger.error(f"Error analyzing node {node} blanket: {str(e)}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
+        return {}
+
+def calculate_synchronization(node_ts: np.ndarray, blanket_ts: np.ndarray) -> float:
+    """Calculate synchronization between node and blanket."""
+    try:
+        # Calculate correlation between node and mean blanket activity
+        blanket_mean = np.mean(blanket_ts, axis=1)
+        correlation = np.corrcoef(node_ts, blanket_mean)[0, 1]
+        return float(np.abs(correlation))
+    except Exception as e:
+        logger.error(f"Error calculating synchronization: {str(e)}")
+        return 0.0
+
+def calculate_stability(node_ts: np.ndarray, blanket_ts: np.ndarray) -> float:
+    """Calculate stability metric for node and blanket."""
+    try:
+        # Calculate stability as inverse of temporal variance
+        node_variance = np.var(np.diff(node_ts))
+        blanket_variance = np.var(np.diff(np.mean(blanket_ts, axis=1)))
+        stability = 1.0 / (1.0 + node_variance + blanket_variance)
+        return float(stability)
+    except Exception as e:
+        logger.error(f"Error calculating stability: {str(e)}")
+        return 0.0
+
+def calculate_temporal_metrics(node_values: np.ndarray, 
+                             node: int, 
+                             blanket: List[int],
+                             window_size: int = 20) -> List[Dict]:
+    """Calculate temporal metrics for node and blanket."""
+    try:
+        temporal_metrics = []
+        n_windows = len(node_values) - window_size + 1
+        
+        for t in range(0, n_windows, window_size // 2):  # 50% overlap
+            window = node_values[t:t+window_size]
+            node_window = window[:, node]
+            blanket_window = window[:, blanket]
+            
+            # Calculate metrics for this window
+            metrics = {
+                'time': t,
+                'synchronization': calculate_synchronization(
+                    node_window, 
+                    blanket_window
+                ),
+                'node_variance': float(np.var(node_window)),
+                'blanket_variance': float(np.mean(np.var(blanket_window, axis=0)))
+            }
+            temporal_metrics.append(metrics)
+        
+        return temporal_metrics
+        
+    except Exception as e:
+        logger.error(f"Error calculating temporal metrics: {str(e)}")
+        return []
+
+def calculate_modularity(graph: nx.Graph) -> float:
+    """Calculate modularity of a graph."""
+    try:
+        if len(graph) <= 1:
+            return 0.0
+        communities = nx.community.greedy_modularity_communities(graph)
+        return float(nx.community.modularity(graph, communities))
+    except Exception as e:
+        logger.error(f"Error calculating modularity: {str(e)}")
+        return 0.0
+
+def calculate_node_centrality(node: int, graph_matrix: np.ndarray) -> float:
+    """Calculate eigenvector centrality of a node."""
+    try:
+        G = nx.from_numpy_array(graph_matrix)
+        centrality = nx.eigenvector_centrality_numpy(G)
+        return float(centrality[node])
+    except Exception as e:
+        logger.error(f"Error calculating node centrality: {str(e)}")
+        return 0.0
+
+def calculate_blanket_information(node: int, 
+                                blanket: List[int], 
+                                node_values: np.ndarray) -> Dict:
+    """Calculate information metrics for a Markov blanket using multiple estimators."""
+    try:
+        # Get node and blanket time series
+        node_ts = node_values[:, node]
+        blanket_ts = node_values[:, list(set(blanket) - {node})]
+        
+        # Calculate synchronization
+        n_timesteps = len(node_ts)
+        sync_values = np.zeros(n_timesteps)
+        
+        for t in range(n_timesteps):
+            # Calculate variance between node and blanket at this timestep
+            blanket_mean = np.mean(blanket_ts[t])
+            variance = np.var([node_ts[t], blanket_mean])
+            # Normalize to [0,1] range where 1 is perfect sync
+            sync_values[t] = 1.0 / (1.0 + variance)
+        
+        # Calculate MI using both estimators
+        window_size = min(50, len(node_ts) // 4)
+        n_windows = len(node_ts) - window_size + 1
+        
+        kraskov_mi = np.zeros(n_windows)
+        gaussian_mi = np.zeros(n_windows)
+        
+        for i in range(n_windows):
+            window_node = node_ts[i:i+window_size]
+            window_blanket = np.mean(blanket_ts[i:i+window_size], axis=1)
+            
+            kraskov_mi[i] = kraskov_estimator(window_node, window_blanket)
+            gaussian_mi[i] = gaussian_estimator(window_node, window_blanket)
+            
+        return {
+            'kraskov_mi': {
+                'temporal': kraskov_mi.tolist(),
+                'mean': float(np.mean(kraskov_mi)),
+                'std': float(np.std(kraskov_mi))
+            },
+            'gaussian_mi': {
+                'temporal': gaussian_mi.tolist(),
+                'mean': float(np.mean(gaussian_mi)),
+                'std': float(np.std(gaussian_mi))
+            },
+            'sync_values': sync_values.tolist(),
+            'sync_stats': {
+                'mean': float(np.mean(sync_values)),
+                'std': float(np.std(sync_values)),
+                'min': float(np.min(sync_values)),
+                'max': float(np.max(sync_values))
+            },
+            'window_size': window_size,
+            'n_samples': n_windows
+        }
+        
+    except Exception as e:
+        logger.error(f"Error calculating blanket information: {str(e)}")
         return {}
 
 def calculate_blanket_mi(node_values: np.ndarray,
@@ -480,3 +629,33 @@ def create_empty_flow_result() -> Dict:
             'information_stability': 0.0
         }
     }
+
+def analyze_blanket_dynamics(node_values: np.ndarray,
+                           node: int,
+                           blanket: List[int]) -> Dict:
+    """Analyze dynamics of a node and its Markov blanket."""
+    try:
+        # Calculate basic dynamics metrics
+        dynamics = {
+            'variance': float(np.var(node_values[:, node])),
+            'synchronization': float(np.mean([
+                np.corrcoef(node_values[:, node], 
+                          node_values[:, b])[0, 1] 
+                for b in blanket if b != node
+            ])),
+            'stability': float(np.mean([
+                np.abs(np.diff(node_values[:, b])).mean() 
+                for b in blanket
+            ]))
+        }
+        
+        # Add temporal evolution metrics
+        dynamics['temporal_metrics'] = calculate_temporal_metrics(
+            node_values, node, blanket
+        )
+        
+        return dynamics
+        
+    except Exception as e:
+        logger.error(f"Error in analyze_blanket_dynamics: {str(e)}")
+        return {}

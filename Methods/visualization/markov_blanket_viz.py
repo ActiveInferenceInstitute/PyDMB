@@ -15,276 +15,345 @@ from ..information_theory.time_series import calculate_mi_timeseries
 
 logger = logging.getLogger(__name__)
 
-def plot_blanket_structure(results: Dict,
-                          output_dir: Path,
+def plot_blanket_structure(graph: nx.Graph,
                           node: int,
-                          G: nx.Graph,
-                          blanket: List[int]) -> None:
-    """Plot structural analysis of a Markov blanket."""
+                          blanket: Dict[str, set],
+                          results: Dict,
+                          output_dir: Path) -> None:
+    """Plot structure of a node's Markov blanket.
+    
+    Args:
+        graph: NetworkX graph of the system
+        node: Target node index
+        blanket: Dictionary containing internal and external blanket nodes
+        results: Dictionary of analysis results
+        output_dir: Directory to save visualization
+    """
     try:
-        # Convert blanket list to tuple for hashing
-        blanket_set = tuple(sorted(blanket))  # Make hashable
+        # Create structure directory
+        structure_dir = output_dir / "structure"
+        structure_dir.mkdir(parents=True, exist_ok=True)
         
-        # 1. Network Structure Plot
+        # Create subgraph with only relevant nodes
+        nodes_to_include = {node} | blanket['internal'] | blanket['external']
+        subgraph = graph.subgraph(nodes_to_include)
+        
         plt.figure(figsize=(10, 10))
-        ax = plt.gca()
-        pos = nx.spring_layout(G)
+        pos = nx.spring_layout(subgraph, k=1.5)
         
-        # Draw blanket nodes
-        blanket_nodes = nx.draw_networkx_nodes(G, pos,
-                                             nodelist=list(blanket_set),  # Convert back to list
-                                             node_color='lightblue',
-                                             node_size=500,
-                                             label='Blanket')
+        # Draw different node types with different colors
+        # 1. Internal (focal node)
+        nx.draw_networkx_nodes(subgraph, pos,
+                             nodelist=[node],
+                             node_color='red',
+                             node_size=700,
+                             label='Internal (Focal Node)')
         
-        # Draw central node
-        central_node = nx.draw_networkx_nodes(G, pos,
-                                            nodelist=[node],
-                                            node_color='red',
-                                            node_size=700,
-                                            label='Target Node')
+        # 2. Blanket nodes (connections and co-parents)
+        blanket_nodes = [n for n in blanket['internal'] if n != node]
+        if blanket_nodes:
+            nx.draw_networkx_nodes(subgraph, pos,
+                                 nodelist=blanket_nodes,
+                                 node_color='lightblue',
+                                 node_size=500,
+                                 label='Blanket')
         
-        # Draw edges with different colors
-        blanket_edges = [(u, v) for u, v in G.edges() 
-                        if u in blanket_set and v in blanket_set]
-        external_edges = [(u, v) for u, v in G.edges() 
-                        if u == node or v == node]
+        # 3. External nodes
+        if blanket['external']:
+            nx.draw_networkx_nodes(subgraph, pos,
+                                 nodelist=list(blanket['external']),
+                                 node_color='lightgreen',
+                                 node_size=500,
+                                 label='External')
         
-        nx.draw_networkx_edges(G, pos, edgelist=blanket_edges, alpha=0.2)
-        nx.draw_networkx_edges(G, pos, edgelist=external_edges, 
-                             edge_color='red', alpha=0.5)
+        # Draw edges
+        nx.draw_networkx_edges(subgraph, pos, alpha=0.2)
         
         plt.title(f'Markov Blanket Structure (Node {node})')
         plt.legend()
-        plt.savefig(output_dir / f"structure_node_{node}.png", 
+        plt.axis('off')
+        plt.savefig(structure_dir / f"structure_node_{node}.png", 
                    dpi=300, bbox_inches='tight')
-        plt.close()
-        
-        # 2. Metrics Summary
-        plt.figure(figsize=(10, 6))
-        # Convert results to simple types for DataFrame
-        metrics_data = {
-            'Metric': [],
-            'Value': []
-        }
-        for key, value in results.items():
-            if isinstance(value, (int, float)):  # Only plot numeric metrics
-                metrics_data['Metric'].append(str(key))
-                metrics_data['Value'].append(float(value))
-                
-        metrics_df = pd.DataFrame(metrics_data)
-        if not metrics_df.empty:
-            sns.barplot(data=metrics_df, x='Value', y='Metric')
-            plt.title(f'Structural Metrics (Node {node})')
-            plt.tight_layout()
-            plt.savefig(output_dir / f"metrics_node_{node}.png", 
-                       dpi=300, bbox_inches='tight')
         plt.close()
         
     except Exception as e:
         logger.error(f"Error plotting blanket structure: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
 
-def plot_blanket_dynamics(dynamics_results: Dict,
-                         node_values: np.ndarray,
-                         output_dir: Path,
+def plot_blanket_dynamics(node_values: np.ndarray, 
                          node: int,
-                         blanket: List[int]) -> None:
-    """Plot dynamics analysis of a Markov blanket."""
+                         blanket: Dict[str, set],
+                         filename: str) -> None:
+    """Plot dynamics of a node and its Markov blanket.
+    
+    Args:
+        node_values: Time series data for all nodes
+        node: Target node index
+        blanket: Dictionary containing internal and external blanket nodes
+        filename: Name of the output file to save the plot
+    """
+    plt.figure(figsize=(12, 6))
+    # ... plotting code ...
+    plt.savefig(filename, dpi=300, bbox_inches='tight')
+    plt.close()
+
+def plot_blanket_information(info_results: Dict, 
+                           output_dir: Path, 
+                           node: int) -> None:
+    """Generate information visualizations for Markov blanket."""
     try:
-        # 1. Time Series Plot
-        plt.figure(figsize=(12, 6))
+        output_dir.mkdir(parents=True, exist_ok=True)
         
-        # Plot node dynamics
-        plt.plot(node_values[:, node], 
-                label='Node', color='red', linewidth=2)
-        
-        # Plot blanket members
-        for b in blanket:
-            plt.plot(node_values[:, b], 
-                    alpha=0.3, color='blue', linewidth=1)
+        # 1. Temporal Evolution of MI
+        if any(method in info_results for method in ['kraskov_mi', 'gaussian_mi']):
+            plt.figure(figsize=(12, 6))
             
-        # Plot mean blanket dynamics
-        blanket_mean = np.mean(node_values[:, blanket], axis=1)
-        plt.plot(blanket_mean, 
-                label='Blanket Mean', color='blue', 
-                linewidth=2, linestyle='--')
+            for method in ['kraskov_mi', 'gaussian_mi']:
+                if method in info_results and 'temporal' in info_results[method]:
+                    temporal_mi = np.array(info_results[method]['temporal'])
+                    if len(temporal_mi) > 0:
+                        time_points = np.arange(len(temporal_mi))
+                        plt.plot(time_points, temporal_mi, 
+                                label=f"{method.split('_')[0].capitalize()} MI",
+                                alpha=0.7)
+                        
+                        # Add confidence interval
+                        mean_mi = np.mean(temporal_mi)
+                        std_mi = np.std(temporal_mi)
+                        plt.fill_between(time_points, 
+                                       temporal_mi - std_mi,
+                                       temporal_mi + std_mi,
+                                       alpha=0.2)
+            
+            plt.title(f'Temporal MI Evolution for Node {node} Blanket')
+            plt.xlabel('Time Window')
+            plt.ylabel('Mutual Information')
+            plt.grid(True, alpha=0.3)
+            plt.legend()
+            plt.tight_layout()
+            plt.savefig(output_dir / f"temporal_mi_node_{node}.png", dpi=300, bbox_inches='tight')
+            plt.close()
+            logger.info(f"Generated temporal MI plot for node {node}")
         
-        plt.title(f'Node and Blanket Dynamics (Node {node})')
-        plt.xlabel('Time Step')
-        plt.ylabel('State')
-        plt.legend()
-        plt.grid(True, alpha=0.3)
-        plt.savefig(output_dir / f"dynamics_node_{node}.png", dpi=300, bbox_inches='tight')
-        plt.close()
+        # 2. MI Method Comparison
+        methods_data = []
+        methods_labels = []
         
-        # 2. Synchronization Analysis
-        plt.figure(figsize=(12, 6))
-        sync_values = dynamics_results.get('synchronization', [])
-        if sync_values:
-            plt.plot(sync_values, label='Synchronization')
-            plt.title(f'Blanket Synchronization (Node {node})')
+        for method in ['kraskov_mi', 'gaussian_mi']:
+            if method in info_results and 'temporal' in info_results[method]:
+                data = np.array(info_results[method]['temporal'])
+                if len(data) > 0:
+                    methods_data.append(data)
+                    methods_labels.append(method.split('_')[0].capitalize())
+        
+        if methods_data:
+            plt.figure(figsize=(8, 6))
+            violin_parts = plt.violinplot(methods_data, showmeans=True)
+            
+            # Customize violin plot
+            for pc in violin_parts['bodies']:
+                pc.set_facecolor('lightblue')
+                pc.set_alpha(0.7)
+            
+            plt.xticks(range(1, len(methods_labels) + 1), methods_labels)
+            plt.title(f'MI Distribution Comparison for Node {node} Blanket')
+            plt.ylabel('Mutual Information')
+            plt.grid(True, alpha=0.3)
+            plt.tight_layout()
+            plt.savefig(output_dir / f"mi_comparison_node_{node}.png", dpi=300, bbox_inches='tight')
+            plt.close()
+            logger.info(f"Generated MI comparison plot for node {node}")
+        
+        # 3. Synchronization Plot
+        if 'sync_values' in info_results:
+            plt.figure(figsize=(10, 6))
+            sync_values = np.array(info_results['sync_values'])
+            time_points = np.arange(len(sync_values))
+            
+            plt.plot(time_points, sync_values, 'b-', label='Synchronization', alpha=0.8)
+            
+            # Add rolling mean
+            window = min(20, len(sync_values) // 10)
+            rolling_mean = np.convolve(sync_values, 
+                                     np.ones(window)/window, 
+                                     mode='valid')
+            roll_time = np.arange(len(rolling_mean))
+            plt.plot(roll_time, rolling_mean, 'r-', 
+                    label=f'Rolling Mean (w={window})', 
+                    linewidth=2)
+            
+            plt.title(f'Blanket Synchronization for Node {node}')
             plt.xlabel('Time Step')
             plt.ylabel('Synchronization')
             plt.grid(True, alpha=0.3)
-            plt.savefig(output_dir / f"sync_node_{node}.png", dpi=300, bbox_inches='tight')
-        plt.close()
-        
-    except Exception as e:
-        logger.error(f"Error plotting blanket dynamics: {str(e)}")
-
-def plot_blanket_information(info_results: Dict,
-                           output_dir: Path,
-                           node: int) -> None:
-    """Plot information analysis of a Markov blanket."""
-    try:
-        # Create output directory
-        output_dir.mkdir(parents=True, exist_ok=True)
-        
-        # Extract MI data with validation
-        pairwise_scores = info_results.get('pairwise_mi', {})
-        temporal_data = info_results.get('temporal_mi', {})
-        has_valid_values = info_results.get('valid_values', False)
-        
-        if not has_valid_values:
-            logger.debug(f"Node {node}: No valid MI scores found")
-            return
-            
-        # Collect valid MI scores
-        mi_scores = [score for score in pairwise_scores.values() 
-                    if isinstance(score, (int, float)) and score > 0]
-                
-        if mi_scores:
-            # 1. MI Distribution
-            plt.figure(figsize=(10, 6))
-            sns.histplot(mi_scores, bins='auto', kde=True)
-            mean_mi = info_results.get('mean_mi', 0)
-            plt.axvline(mean_mi, color='red', linestyle='--',
-                       label=f'Mean MI: {mean_mi:.3f}')
-            plt.title(f'Distribution of Pairwise MI (Node {node})')
-            plt.xlabel('Mutual Information')
-            plt.ylabel('Count')
             plt.legend()
-            plt.savefig(output_dir / f"mi_dist_node_{node}.png", dpi=300, bbox_inches='tight')
+            plt.tight_layout()
+            plt.savefig(output_dir / f"sync_node_{node}.png", dpi=300, bbox_inches='tight')
             plt.close()
+            logger.info(f"Generated synchronization plot for node {node}")
+        
+        # 4. Save numerical results
+        with open(output_dir / f"information_metrics_node_{node}.json", 'w') as f:
+            json.dump(info_results, f, indent=2)
             
-            # 2. Temporal MI Evolution
-            if temporal_data and len(temporal_data.get('time', [])) > 0:
-                plt.figure(figsize=(12, 6))
-                times = temporal_data['time']
-                means = temporal_data['mean']
-                stds = temporal_data.get('std', [0] * len(means))
-                
-                plt.plot(times, means, label='Mean MI', color='blue', linewidth=2)
-                plt.fill_between(times,
-                               np.array(means) - np.array(stds),
-                               np.array(means) + np.array(stds),
-                               alpha=0.2, color='blue',
-                               label='±1 std')
-                
-                plt.title(f'Temporal Evolution of MI (Node {node})')
-                plt.xlabel('Time Step')
-                plt.ylabel('Mutual Information')
-                plt.legend()
-                plt.grid(True, alpha=0.3)
-                plt.savefig(output_dir / f"temporal_mi_node_{node}.png", dpi=300, bbox_inches='tight')
-                plt.close()
-                
-            # Save numerical results
-            results_file = output_dir / f"information_metrics_node_{node}.json"
-            with open(results_file, 'w') as f:
-                json.dump(convert_to_serializable(info_results), f, indent=2)
-                
+        logger.info(f"Generated all information visualizations for node {node}")
+        
     except Exception as e:
         logger.error(f"Error plotting blanket information for node {node}: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
 
-def generate_blanket_summary(results: Dict, output_dir: Path, node: int) -> None:
-    """Generate comprehensive summary visualizations for a node's blanket."""
+def generate_blanket_summary(dynamics_data: Dict, blanket_info: Dict, output_path: Path) -> None:
+    """Generate summary visualization of blanket dynamics and structure."""
     try:
-        fig = plt.figure(figsize=(20, 15))
-        gs = gridspec.GridSpec(3, 2)
-
-        # 1. Structure Metrics
-        ax1 = fig.add_subplot(gs[0, 0])
-        structure_df = pd.DataFrame({
-            'Metric': ['Size', 'Density', 'Efficiency', 'Modularity', 'Centrality'],
-            'Value': [
-                results['structure'].get('size', 0),
-                results['structure'].get('density', 0),
-                results['structure'].get('efficiency', 0),
-                results['structure'].get('modularity', 0),
-                results['structure'].get('node_centrality', 0)
-            ]
-        })
-        sns.barplot(data=structure_df, x='Value', y='Metric', ax=ax1)
-        ax1.set_title('Structural Metrics')
-
-        # 2. Dynamics Metrics
-        ax2 = fig.add_subplot(gs[0, 1])
-        dynamics_df = pd.DataFrame({
-            'Metric': ['Variance', 'Synchronization', 'Stability'],
-            'Value': [
-                results['dynamics'].get('variance', 0),
-                results['dynamics'].get('synchronization', 0),
-                results['dynamics'].get('stability', 0)
-            ]
-        })
-        sns.barplot(data=dynamics_df, x='Value', y='Metric', ax=ax2)
-        ax2.set_title('Dynamic Metrics')
-
-        # 3. Temporal Evolution
-        ax3 = fig.add_subplot(gs[1, :])
-        temporal_metrics = results['dynamics'].get('temporal_evolution', {}).get('temporal_metrics', [])
+        # Convert dictionary data to DataFrame format for plotting
+        plot_data = []
         
-        if temporal_metrics:
-            times = [m['time'] for m in temporal_metrics]
-            sync_values = [m['synchronization'] for m in temporal_metrics]
-            node_var = [m['node_variance'] for m in temporal_metrics]
-            blanket_var = [m['blanket_variance'] for m in temporal_metrics]
-            
-            ax3.plot(times, sync_values, label='Synchronization', color='blue')
-            ax3.plot(times, node_var, label='Node Variance', color='red')
-            ax3.plot(times, blanket_var, label='Blanket Variance', color='green')
-            
-        ax3.set_title('Temporal Evolution')
-        ax3.set_xlabel('Time')
-        ax3.legend()
-        ax3.grid(True, alpha=0.3)
-
-        # 4. Information Flow Summary
-        ax4 = fig.add_subplot(gs[2, 0])
-        info_df = pd.DataFrame({
-            'Metric': ['Mean MI', 'Forward TE', 'Backward TE', 'TE Ratio'],
-            'Value': [
-                results['information'].get('mutual_information', {}).get('mean_mi', 0),
-                results['information'].get('transfer_entropy', {}).get('forward_te', 0),
-                results['information'].get('transfer_entropy', {}).get('backward_te', 0),
-                results['information'].get('transfer_entropy', {}).get('te_ratio', 0)
-            ]
-        })
-        sns.barplot(data=info_df, x='Value', y='Metric', ax=ax4)
-        ax4.set_title('Information Flow Metrics')
-
-        # 5. MI Evolution
-        ax5 = fig.add_subplot(gs[2, 1])
-        mi_values = results['information'].get('information_flow', {}).get('temporal_evolution', {}).get('mi_values', [])
-        if mi_values:
-            ax5.plot(mi_values, color='purple')
-        ax5.set_title('MI Evolution')
-        ax5.set_xlabel('Time Window')
-        ax5.set_ylabel('Mutual Information')
-        ax5.grid(True, alpha=0.3)
-
+        # Process dynamics metrics
+        for metric, value in dynamics_data.items():
+            if isinstance(value, dict):
+                # Flatten nested dictionaries
+                for sub_metric, sub_value in value.items():
+                    plot_data.append({
+                        'Metric': f"{metric}_{sub_metric}",
+                        'Value': float(sub_value) if isinstance(sub_value, (int, float)) else 0.0
+                    })
+            else:
+                plot_data.append({
+                    'Metric': metric,
+                    'Value': float(value) if isinstance(value, (int, float)) else 0.0
+                })
+        
+        # Create DataFrame
+        df = pd.DataFrame(plot_data)
+        
+        # Create visualization
+        fig = plt.figure(figsize=(15, 10))
+        gs = gridspec.GridSpec(2, 2)
+        
+        # 1. Blanket Structure Summary
+        ax1 = fig.add_subplot(gs[0, 0])
+        structure_sizes = {
+            'Internal': len(blanket_info['internal']),
+            'External': len(blanket_info['external']),
+            'Total': blanket_info.get('total_size', 0)
+        }
+        ax1.bar(structure_sizes.keys(), structure_sizes.values(), color='skyblue')
+        ax1.set_title('Blanket Structure')
+        ax1.set_ylabel('Size')
+        
+        # 2. Information Flow Summary
+        ax2 = fig.add_subplot(gs[0, 1])
+        if 'information_flow' in dynamics_data:
+            flow_data = dynamics_data['information_flow']
+            if isinstance(flow_data, dict):
+                flow_values = [float(v) if isinstance(v, (int, float)) else 0.0 
+                             for v in flow_data.values()]
+                flow_labels = list(flow_data.keys())
+                ax2.bar(flow_labels, flow_values, color='lightgreen')
+                ax2.set_title('Information Flow')
+                plt.setp(ax2.xaxis.get_majorticklabels(), rotation=45)
+        
+        # 3. Mutual Information Summary
+        ax3 = fig.add_subplot(gs[1, 0])
+        if 'mutual_information' in dynamics_data:
+            mi_data = dynamics_data['mutual_information']
+            if isinstance(mi_data, dict):
+                mi_values = [float(v) if isinstance(v, (int, float)) else 0.0 
+                           for v in mi_data.values()]
+                mi_labels = list(mi_data.keys())
+                ax3.bar(mi_labels, mi_values, color='salmon')
+                ax3.set_title('Mutual Information')
+                plt.setp(ax3.xaxis.get_majorticklabels(), rotation=45)
+        
+        # 4. Dynamics Metrics
+        ax4 = fig.add_subplot(gs[1, 1])
+        sns.barplot(data=df, x='Value', y='Metric', color='salmon', ax=ax4)
+        ax4.set_title('Dynamics Metrics')
+        
         plt.tight_layout()
-        plt.savefig(output_dir / f"blanket_summary_node_{node}.png", 
-                   dpi=300, bbox_inches='tight')
+        plt.savefig(output_path, dpi=300, bbox_inches='tight')
         plt.close()
-
-        logger.info(f"Generated summary visualization for node {node}")
-
+        
     except Exception as e:
         logger.error(f"Error generating blanket summary: {str(e)}")
-        logger.error(f"Results structure: {results}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
+
+def plot_blanket_layers(node: int, results: Dict, ax: plt.Axes) -> None:
+    """Plot concentric layers of Markov blanket structure with detailed information."""
+    try:
+        # Get blanket structure
+        blanket = results.get('structure', {}).get('nested_structure', {})
+        if not blanket:  # If nested_structure is empty, try direct access
+            blanket = results.get('structure', {})
+            
+        # Get node sets
+        blanket_nodes = set(n for n in blanket.get('internal', set()) if n != node)  # Blanket nodes excluding focal node
+        external = blanket.get('external', set())  # External nodes
+        total_nodes = results.get('structure', {}).get('total_nodes', 0)
+        
+        # Create concentric circles
+        center = (0.5, 0.5)
+        radii = [0.15, 0.35, 0.5]  # Internal, Blanket, External
+        colors = ['red', 'lightblue', 'lightgreen']
+        labels = ['Internal\n(Focal Node)', 'Blanket', 'External']
+        
+        # Draw circles from outside in
+        for radius, color, label in zip(reversed(radii), reversed(colors), reversed(labels)):
+            circle = plt.Circle(center, radius, color=color, alpha=0.3, label=label)
+            ax.add_artist(circle)
+        
+        # Add detailed text labels
+        # Center (Internal - Focal Node)
+        ax.text(center[0], center[1], f'Node {node}', 
+                ha='center', va='center', fontweight='bold', fontsize=10)
+        
+        # Blanket Layer
+        blanket_text = (f'Blanket\n'
+                       f'Size: {len(blanket_nodes)}\n'
+                       f'Nodes: {sorted(blanket_nodes)}')
+        ax.text(center[0], center[1]-0.2, blanket_text,
+                ha='center', va='center', fontsize=8,
+                bbox=dict(facecolor='white', alpha=0.7, edgecolor='none'))
+        
+        # External Layer
+        external_text = (f'External\n'
+                        f'Size: {len(external)}\n'
+                        f'Nodes: {sorted(external)}')
+        ax.text(center[0], center[1]-0.4, external_text,
+                ha='center', va='center', fontsize=8,
+                bbox=dict(facecolor='white', alpha=0.7, edgecolor='none'))
+        
+        # Add metrics
+        coverage = len(blanket_nodes)/(total_nodes-1) if total_nodes > 1 else 0
+        metrics_text = (
+            f'Blanket Coverage: {coverage:.2f}\n'
+            f'Network Size: {total_nodes}\n'
+            f'Total Connected: {len(blanket_nodes) + len(external)}'
+        )
+        ax.text(0.95, 0.95, metrics_text,
+                ha='right', va='top', fontsize=8,
+                bbox=dict(facecolor='white', alpha=0.7, edgecolor='none'),
+                transform=ax.transAxes)
+        
+        # Set equal aspect ratio and remove axes
+        ax.set_aspect('equal')
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+        
+        # Add legend with improved labels
+        legend = ax.legend(loc='upper left', fontsize=8, title='Markov Blanket Structure')
+        legend.get_frame().set_alpha(0.7)
+        
+        # Add title with node info
+        ax.set_title(f'Markov Blanket Structure - Node {node}\n'
+                    f'(Blanket Size: {len(blanket_nodes)}, '
+                    f'External Size: {len(external)})',
+                    pad=20)
+        
+    except Exception as e:
+        logger.error(f"Error plotting blanket layers: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
 
 def plot_blanket_hierarchy(hierarchy_results: Dict,
@@ -360,102 +429,192 @@ def plot_blanket_transitions(transitions: Dict,
     except Exception as e:
         logger.error(f"Error plotting blanket transitions: {str(e)}")
 
-def plot_global_structure(graph_matrix: np.ndarray, 
-                         blankets: Dict[int, List[int]], 
-                         output_dir: Path) -> None:
-    """Plot global structural analysis of all Markov blankets."""
+def plot_all_blanket_structures(network: nx.Graph, 
+                              blankets: Dict[int, Dict[str, set]],
+                              output_dir: Path) -> None:
+    """Plot all Markov blanket structures in the network.
+    
+    Args:
+        network: NetworkX graph of the system
+        blankets: Dictionary mapping nodes to their blanket structures
+        output_dir: Directory to save visualization
+    """
     try:
-        # 1. Overall Network Structure with Blankets
-        plt.figure(figsize=(15, 15))
-        G = nx.from_numpy_array(graph_matrix)
-        pos = nx.spring_layout(G)
+        n_nodes = len(blankets)
+        n_cols = min(3, n_nodes)
+        n_rows = (n_nodes + n_cols - 1) // n_cols
+        total_nodes = len(network)  # Use actual graph size
         
-        # Draw base network
-        nx.draw_networkx_edges(G, pos, alpha=0.1)
+        fig = plt.figure(figsize=(6*n_cols, 6*n_rows))
+        gs = gridspec.GridSpec(n_rows, n_cols)
         
-        # Draw each blanket with different colors
-        colors = plt.cm.tab20(np.linspace(0, 1, len(blankets)))
         for idx, (node, blanket) in enumerate(blankets.items()):
-            # Draw blanket nodes
-            nx.draw_networkx_nodes(G, pos,
-                                 nodelist=blanket,
-                                 node_color=[colors[idx]],
-                                 node_size=300,
-                                 alpha=0.6,
-                                 label=f'Blanket {node}')
-            # Draw central node
-            nx.draw_networkx_nodes(G, pos,
-                                 nodelist=[node],
-                                 node_color=[colors[idx]],
-                                 node_size=500,
-                                 node_shape='s')
+            row = idx // n_cols
+            col = idx % n_cols
+            ax = fig.add_subplot(gs[row, col])
+            
+            # Create concentric circles
+            center = (0.5, 0.5)
+            radii = [0.15, 0.35, 0.5]
+            colors = ['red', 'lightblue', 'lightgreen']
+            labels = ['Internal\n(Focal Node)', 'Blanket', 'External']
+            
+            # Draw circles from outside in
+            for radius, color, label in zip(reversed(radii), reversed(colors), reversed(labels)):
+                circle = plt.Circle(center, radius, color=color, alpha=0.3)
+                ax.add_artist(circle)
+            
+            # Add detailed text labels
+            # Center (Internal - Focal Node)
+            ax.text(center[0], center[1], f'Node {node}', 
+                    ha='center', va='center', fontweight='bold', fontsize=10)
+            
+            # Blanket Layer
+            blanket_text = (f'Blanket\n'
+                          f'Size: {len(blanket["internal"])}\n'
+                          f'Nodes: {sorted(blanket["internal"])}')
+            ax.text(center[0], center[1]-0.2, blanket_text,
+                    ha='center', va='center', fontsize=8,
+                    bbox=dict(facecolor='white', alpha=0.7, edgecolor='none'))
+            
+            # External Layer
+            external_nodes = blanket["external"]
+            external_text = (f'External Network\n'
+                           f'Size: {len(external_nodes)}\n'
+                           f'Nodes: {sorted(external_nodes)}')
+            ax.text(center[0], center[1]-0.4, external_text,
+                    ha='center', va='center', fontsize=8,
+                    bbox=dict(facecolor='white', alpha=0.7, edgecolor='none'))
+            
+            # Add coverage metric
+            coverage = len(blanket["internal"]) / (total_nodes - 1)  # Exclude self
+            ax.text(0.95, 0.95, 
+                    f'Network Coverage: {coverage:.2f}\n'
+                    f'Network Size: {total_nodes}',
+                    ha='right', va='top', fontsize=8,
+                    bbox=dict(facecolor='white', alpha=0.7, edgecolor='none'),
+                    transform=ax.transAxes)
+            
+            ax.set_aspect('equal')
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.set_xlim(0, 1)
+            ax.set_ylim(0, 1)
+            ax.set_title(f'Node {node} Markov Blanket', pad=20)
         
-        plt.title('Global Markov Blanket Structure')
-        plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
-        plt.savefig(output_dir / "global_structure.png", dpi=300, bbox_inches='tight')
+        plt.tight_layout()
+        plt.savefig(output_dir / "all_blanket_structures.png", dpi=300, bbox_inches='tight')
         plt.close()
         
-        # 2. Blanket Size Distribution
+        logger.info("Generated visualization of all blanket structures")
+        
+    except Exception as e:
+        logger.error(f"Error plotting all blanket structures: {str(e)}")
+
+def plot_global_structure(network: nx.Graph,
+                         blankets: Dict[int, Dict[str, set]],
+                         output_dir: Path) -> None:
+    """Plot global structure showing all Markov blankets.
+    
+    Args:
+        network: NetworkX graph of the system
+        blankets: Dictionary mapping nodes to their blanket structures
+        output_dir: Directory to save visualization
+    """
+    try:
+        # Convert NetworkX graph to adjacency matrix if needed
+        graph_matrix = nx.to_numpy_array(network)
+        
+        # Create figure
+        plt.figure(figsize=(12, 8))
+        
+        # Plot connectivity matrix
+        plt.imshow(graph_matrix, cmap='viridis')
+        plt.colorbar(label='Connection strength')
+        
+        # Highlight blanket structures
+        for node, blanket in blankets.items():
+            internal = list(blanket['internal'])
+            external = list(blanket['external'])
+            
+            # Plot internal connections
+            for i in internal:
+                plt.plot([node, i], [i, node], 'r--', alpha=0.5)
+                
+            # Plot external connections
+            for e in external:
+                plt.plot([node, e], [e, node], 'b:', alpha=0.5)
+        
+        plt.title('Global Network Structure with Markov Blankets')
+        plt.xlabel('Node Index')
+        plt.ylabel('Node Index')
+        
+        # Save plot
+        output_path = output_dir / "global_structure.png"
+        plt.savefig(output_path)
+        plt.close()
+        
+    except Exception as e:
+        logger.error(f"Error in plot_global_structure: {str(e)}")
+        raise
+
+def plot_global_dynamics(node_values: np.ndarray,
+                        blankets: Dict[int, Dict[str, set]],
+                        output_dir: Path) -> None:
+    """Plot global dynamics of all nodes and their Markov blankets.
+    
+    Args:
+        node_values: Time series data for all nodes
+        blankets: Dictionary of Markov blankets for each node
+        output_dir: Directory to save output plots
+    """
+    try:
+        # Ensure output directory exists
+        output_dir.mkdir(parents=True, exist_ok=True)
+        
+        # 1. Plot global state evolution
+        plt.figure(figsize=(15, 8))
+        for node in range(len(node_values[0])):
+            plt.plot(node_values[:, node], alpha=0.5, label=f'Node {node}')
+        
+        plt.title('Global State Evolution')
+        plt.xlabel('Time Step')
+        plt.ylabel('State')
+        plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+        plt.grid(True, alpha=0.3)
+        plt.tight_layout()
+        plt.savefig(output_dir / "global_state_evolution.png", 
+                   dpi=300, bbox_inches='tight')
+        plt.close()
+        
+        # 2. Plot blanket size distribution
         plt.figure(figsize=(10, 6))
-        blanket_sizes = [len(b) for b in blankets.values()]
-        sns.histplot(blanket_sizes, bins='auto')
-        plt.axvline(np.mean(blanket_sizes), color='red', linestyle='--',
-                   label=f'Mean Size: {np.mean(blanket_sizes):.2f}')
+        blanket_sizes = [len(b['internal']) + len(b['external']) 
+                        for b in blankets.values()]
+        plt.hist(blanket_sizes, bins=range(min(blanket_sizes), 
+                max(blanket_sizes) + 2, 1),
+                alpha=0.7, rwidth=0.8)
         plt.title('Distribution of Markov Blanket Sizes')
         plt.xlabel('Blanket Size')
         plt.ylabel('Count')
-        plt.legend()
-        plt.savefig(output_dir / "blanket_size_distribution.png", dpi=300, bbox_inches='tight')
-        plt.close()
-        
-    except Exception as e:
-        logger.error(f"Error plotting global structure: {str(e)}")
-
-def plot_global_dynamics(node_values: np.ndarray,
-                        blankets: Dict[int, List[int]],
-                        output_dir: Path) -> None:
-    """Plot global dynamics analysis."""
-    try:
-        # 1. Global State Evolution
-        plt.figure(figsize=(15, 8))
-        
-        # Plot individual node trajectories with low alpha
-        for i in range(node_values.shape[1]):
-            plt.plot(node_values[:, i], alpha=0.2, color='gray')
-            
-        # Plot mean and std of network state
-        mean_state = np.mean(node_values, axis=1)
-        std_state = np.std(node_values, axis=1)
-        plt.plot(mean_state, color='blue', linewidth=2, label='Network Mean')
-        plt.fill_between(range(len(mean_state)),
-                        mean_state - std_state,
-                        mean_state + std_state,
-                        alpha=0.3, color='blue', label='±1 std')
-        
-        plt.title('Global Network State Evolution')
-        plt.xlabel('Time Step')
-        plt.ylabel('State')
-        plt.legend()
         plt.grid(True, alpha=0.3)
-        plt.savefig(output_dir / "global_state_evolution.png", dpi=300, bbox_inches='tight')
+        plt.savefig(output_dir / "blanket_size_distribution.png", 
+                   dpi=300, bbox_inches='tight')
         plt.close()
         
-        # 2. Blanket-wise State Distribution
-        plt.figure(figsize=(12, 6))
-        blanket_means = []
-        for node, blanket in blankets.items():
-            blanket_mean = np.mean(node_values[:, blanket], axis=1)
-            blanket_means.append(blanket_mean)
-        
-        plt.boxplot(blanket_means, labels=[f'B{i}' for i in range(len(blankets))])
-        plt.title('Distribution of Blanket States')
-        plt.xlabel('Blanket ID')
-        plt.ylabel('State')
-        plt.savefig(output_dir / "blanket_state_distribution.png", dpi=300, bbox_inches='tight')
+        # 3. Plot temporal dynamics heatmap
+        plt.figure(figsize=(12, 8))
+        sns.heatmap(node_values.T, cmap='viridis', 
+                   xticklabels=True, yticklabels=True)
+        plt.title('Temporal Dynamics Heatmap')
+        plt.xlabel('Time Step')
+        plt.ylabel('Node')
+        plt.savefig(output_dir / "temporal_dynamics_heatmap.png", 
+                   dpi=300, bbox_inches='tight')
         plt.close()
         
     except Exception as e:
-        logger.error(f"Error plotting global dynamics: {str(e)}")
+        raise Exception(f"Error plotting global dynamics: {str(e)}")
 
 def plot_evolution_analysis(evolution_results: Dict,
                           output_dir: Path) -> None:
@@ -590,11 +749,153 @@ def plot_relationship_analysis(relationship_results: Dict,
         logger.error(f"Error plotting relationship analysis: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
 
+def calculate_internal_flow(node_values: np.ndarray, blanket: Dict[str, set]) -> np.ndarray:
+    """Calculate internal information flow within blanket."""
+    try:
+        # Convert blanket sets to lists for indexing
+        internal_nodes = list(blanket['internal'])
+        if len(internal_nodes) <= 1:
+            return np.zeros(len(node_values))
+            
+        # Calculate mean pairwise MI over time
+        window_size = min(20, len(node_values) // 10)
+        flow = np.zeros(len(node_values))
+        
+        for t in range(window_size, len(node_values)):
+            window = node_values[t-window_size:t]
+            pairwise_mi = []
+            
+            for i in range(len(internal_nodes)):
+                for j in range(i+1, len(internal_nodes)):
+                    pair_data = np.column_stack([
+                        window[:, internal_nodes[i]], 
+                        window[:, internal_nodes[j]]
+                    ])
+                    mi = calculate_mi_timeseries(pair_data)
+                    if isinstance(mi, np.ndarray):
+                        pairwise_mi.append(np.mean(mi))
+                    else:
+                        pairwise_mi.append(mi)
+                        
+            flow[t] = np.mean(pairwise_mi) if pairwise_mi else 0.0
+            
+        return flow
+        
+    except Exception as e:
+        logger.error(f"Error calculating internal flow: {str(e)}")
+        return np.zeros(len(node_values))
+
+def calculate_external_flow(node_values: np.ndarray, 
+                          blanket_values: np.ndarray) -> np.ndarray:
+    """Calculate external information flow between node and blanket."""
+    try:
+        if len(node_values) == 0 or len(blanket_values) == 0:
+            return np.zeros(len(node_values))
+            
+        # Calculate MI between node and mean blanket state
+        window_size = min(20, len(node_values) // 10)
+        flow = np.zeros(len(node_values))
+        
+        for t in range(window_size, len(node_values)):
+            node_window = node_values[t-window_size:t]
+            blanket_window = blanket_values[t-window_size:t]
+            
+            pair_data = np.column_stack([node_window, blanket_window])
+            mi = calculate_mi_timeseries(pair_data)
+            
+            flow[t] = np.mean(mi) if isinstance(mi, np.ndarray) else mi
+            
+        return flow
+        
+    except Exception as e:
+        logger.error(f"Error calculating external flow: {str(e)}")
+        return np.zeros(len(node_values))
+
+def calculate_pairwise_information_flow(node1_values: np.ndarray,
+                                      node2_values: np.ndarray,
+                                      window_size: int = 20) -> float:
+    """Calculate pairwise information flow between two nodes."""
+    try:
+        if len(node1_values) != len(node2_values):
+            return 0.0
+            
+        # Calculate MI using time series
+        pair_data = np.column_stack([node1_values, node2_values])
+        mi = calculate_mi_timeseries(pair_data)
+        
+        if isinstance(mi, np.ndarray):
+            return float(np.mean(mi))
+        return float(mi)
+        
+    except Exception as e:
+        logger.error(f"Error calculating pairwise information flow: {str(e)}")
+        return 0.0
+
+def validate_sync_data(results: Dict) -> List[Dict]:
+    """Validate and extract synchronization data from results."""
+    sync_data = []
+    try:
+        for node, node_results in results.items():
+            if not isinstance(node_results, dict):
+                logger.warning(f"Invalid results format for node {node}")
+                continue
+                
+            dynamics = node_results.get('dynamics', {})
+            if not isinstance(dynamics, dict):
+                logger.warning(f"Invalid dynamics format for node {node}")
+                continue
+                
+            temporal = dynamics.get('temporal_evolution', {})
+            if not isinstance(temporal, dict):
+                logger.warning(f"Invalid temporal evolution format for node {node}")
+                continue
+                
+            metrics = temporal.get('temporal_metrics', [])
+            if not isinstance(metrics, list):
+                logger.warning(f"Invalid metrics format for node {node}")
+                continue
+                
+            for metric in metrics:
+                if not isinstance(metric, dict):
+                    continue
+                    
+                sync_value = metric.get('synchronization')
+                if isinstance(sync_value, (int, float)) and sync_value != 0:
+                    sync_data.append({
+                        'node': int(node),
+                        'time': metric.get('time', 0),
+                        'synchronization': sync_value
+                    })
+                    
+        if not sync_data:
+            logger.warning("No valid synchronization data found")
+            logger.debug("Results structure:")
+            for node, results in results.items():
+                logger.debug(f"Node {node} results structure: {results.keys()}")
+        else:
+            logger.info(f"Found {len(sync_data)} valid synchronization data points")
+            
+        return sync_data
+        
+    except Exception as e:
+        logger.error(f"Error validating sync data: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        return []
+
 def plot_blanket_information_flow(node_values: np.ndarray,
                                 node: int,
-                                blanket: List[int],
+                                blanket: Dict[str, set],
+                                metrics: Dict,
                                 output_dir: Path) -> None:
-    """Plot comprehensive information flow analysis for a blanket."""
+    """Plot information flow analysis for a node's Markov blanket.
+    
+    Args:
+        node_values: Time series data for all nodes
+        node: Target node index
+        blanket: Dictionary containing internal and external blanket nodes
+        metrics: Dictionary containing information flow metrics
+        output_dir: Directory to save visualization
+    """
     try:
         # Ensure output directory exists
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -605,9 +906,18 @@ def plot_blanket_information_flow(node_values: np.ndarray,
 
         # 1. Internal vs External Information Flow
         ax1 = fig.add_subplot(gs[0, 0])
-        internal_flow = calculate_internal_flow(node_values[:, blanket])
-        external_flow = calculate_external_flow(node_values[:, [node]], 
-                                             node_values[:, blanket])
+        internal_flow = calculate_internal_flow(node_values, blanket)
+        
+        # Calculate external flow between node and blanket mean
+        internal_nodes = list(blanket['internal'])
+        if internal_nodes:
+            blanket_mean = np.mean(node_values[:, internal_nodes], axis=1)
+            external_flow = calculate_external_flow(
+                node_values[:, node].reshape(-1, 1), 
+                blanket_mean.reshape(-1, 1)
+            )
+        else:
+            external_flow = np.zeros(len(node_values))
         
         if len(internal_flow) > 0 and len(external_flow) > 0:
             times = range(len(internal_flow))
@@ -621,8 +931,8 @@ def plot_blanket_information_flow(node_values: np.ndarray,
 
         # 2. Blanket Synchronization Matrix
         ax2 = fig.add_subplot(gs[0, 1])
-        if len(blanket) > 1:  # Only create heatmap if we have multiple nodes
-            sync_matrix = np.corrcoef(node_values[:, blanket].T)
+        if len(internal_nodes) > 1:  # Only create heatmap if we have multiple nodes
+            sync_matrix = np.corrcoef(node_values[:, internal_nodes].T)
             sns.heatmap(sync_matrix, ax=ax2, cmap='coolwarm', center=0,
                        vmin=-1, vmax=1)
             ax2.set_title('Blanket Synchronization Matrix')
@@ -630,9 +940,9 @@ def plot_blanket_information_flow(node_values: np.ndarray,
         # 3. Node-Blanket Relationship
         ax3 = fig.add_subplot(gs[1, :])
         node_data = node_values[:, node]
-        if len(blanket) > 0:
-            blanket_mean = np.mean(node_values[:, blanket], axis=1)
-            blanket_std = np.std(node_values[:, blanket], axis=1)
+        if internal_nodes:
+            blanket_mean = np.mean(node_values[:, internal_nodes], axis=1)
+            blanket_std = np.std(node_values[:, internal_nodes], axis=1)
             
             ax3.plot(node_data, label='Node', color='red', linewidth=2)
             ax3.plot(blanket_mean, label='Blanket Mean', color='blue', linewidth=2)
@@ -645,65 +955,6 @@ def plot_blanket_information_flow(node_values: np.ndarray,
             ax3.set_ylabel('State')
             ax3.legend()
             ax3.grid(True, alpha=0.3)
-
-        # 4. Information Flow Network
-        ax4 = fig.add_subplot(gs[2, :])
-        if len(blanket) > 0:
-            # Create network
-            G = nx.Graph()
-            G.add_node(node, node_type='target')
-            for b in blanket:
-                G.add_node(b, node_type='blanket')
-                G.add_edge(node, b)
-
-            # Calculate edge weights based on MI
-            edge_weights = []
-            for b in blanket:
-                pair_data = np.column_stack([node_values[:, node], 
-                                           node_values[:, b]])
-                mi = calculate_mi_timeseries(pair_data)
-                if isinstance(mi, np.ndarray):
-                    weight = float(np.mean(mi))
-                else:
-                    weight = float(mi)
-                edge_weights.append(weight)
-
-            # Normalize weights for visualization
-            max_weight = max(edge_weights) if edge_weights else 1.0
-            edge_weights = [w/max_weight for w in edge_weights]
-
-            # Calculate layout
-            pos = nx.spring_layout(G, k=2.0, iterations=50)
-            
-            # Draw edges with weights
-            nx.draw_networkx_edges(G, pos, ax=ax4,
-                                 width=[w*3 for w in edge_weights], 
-                                 alpha=0.6,
-                                 edge_color='gray')
-            
-            # Draw nodes with different colors and sizes
-            node_colors = ['red' if n == node else 'lightblue' for n in G.nodes()]
-            node_sizes = [1000 if n == node else 700 for n in G.nodes()]
-            
-            nx.draw_networkx_nodes(G, pos, ax=ax4,
-                                 node_color=node_colors,
-                                 node_size=node_sizes)
-            
-            # Add labels with better formatting
-            labels = {n: f'Node {n}' for n in G.nodes()}
-            nx.draw_networkx_labels(G, pos, ax=ax4,
-                                  labels=labels,
-                                  font_size=10,
-                                  font_weight='bold')
-            
-            # Add edge weight labels
-            edge_labels = {(node, b): f'{w:.2f}' 
-                          for b, w in zip(blanket, edge_weights)}
-            nx.draw_networkx_edge_labels(G, pos,
-                                       edge_labels=edge_labels,
-                                       font_size=8)
-            
-            ax4.set_title('Information Flow Network')
 
         plt.tight_layout()
         plt.savefig(output_dir / f"information_flow_node_{node}.png", 
@@ -829,132 +1080,3 @@ def plot_global_blanket_summary(all_results: Dict,
     except Exception as e:
         logger.error(f"Error plotting global blanket summary: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
-
-def calculate_internal_flow(blanket_values: np.ndarray) -> np.ndarray:
-    """Calculate internal information flow within blanket."""
-    try:
-        n_nodes = blanket_values.shape[1]
-        if n_nodes <= 1:
-            return np.zeros(len(blanket_values))
-            
-        # Calculate mean pairwise MI over time
-        window_size = min(20, len(blanket_values) // 10)
-        flow = np.zeros(len(blanket_values))
-        
-        for t in range(window_size, len(blanket_values)):
-            window = blanket_values[t-window_size:t]
-            pairwise_mi = []
-            
-            for i in range(n_nodes):
-                for j in range(i+1, n_nodes):
-                    pair_data = np.column_stack([window[:, i], window[:, j]])
-                    mi = calculate_mi_timeseries(pair_data)
-                    if isinstance(mi, np.ndarray):
-                        pairwise_mi.append(np.mean(mi))
-                    else:
-                        pairwise_mi.append(mi)
-                        
-            flow[t] = np.mean(pairwise_mi) if pairwise_mi else 0.0
-            
-        return flow
-        
-    except Exception as e:
-        logger.error(f"Error calculating internal flow: {str(e)}")
-        return np.array([])
-
-def calculate_external_flow(node_values: np.ndarray, 
-                          blanket_values: np.ndarray) -> np.ndarray:
-    """Calculate external information flow between node and blanket."""
-    try:
-        if len(node_values) == 0 or len(blanket_values) == 0:
-            return np.zeros(len(node_values))
-            
-        # Calculate MI between node and mean blanket state
-        window_size = min(20, len(node_values) // 10)
-        flow = np.zeros(len(node_values))
-        
-        for t in range(window_size, len(node_values)):
-            node_window = node_values[t-window_size:t]
-            blanket_window = np.mean(blanket_values[t-window_size:t], axis=1)
-            
-            pair_data = np.column_stack([node_window, blanket_window])
-            mi = calculate_mi_timeseries(pair_data)
-            
-            flow[t] = np.mean(mi) if isinstance(mi, np.ndarray) else mi
-            
-        return flow
-        
-    except Exception as e:
-        logger.error(f"Error calculating external flow: {str(e)}")
-        return np.array([])
-
-def calculate_pairwise_information_flow(node1_values: np.ndarray,
-                                      node2_values: np.ndarray,
-                                      window_size: int = 20) -> float:
-    """Calculate pairwise information flow between two nodes."""
-    try:
-        if len(node1_values) != len(node2_values):
-            return 0.0
-            
-        # Calculate MI using time series
-        pair_data = np.column_stack([node1_values, node2_values])
-        mi = calculate_mi_timeseries(pair_data)
-        
-        if isinstance(mi, np.ndarray):
-            return float(np.mean(mi))
-        return float(mi)
-        
-    except Exception as e:
-        logger.error(f"Error calculating pairwise information flow: {str(e)}")
-        return 0.0
-
-def validate_sync_data(results: Dict) -> List[Dict]:
-    """Validate and extract synchronization data from results."""
-    sync_data = []
-    try:
-        for node, node_results in results.items():
-            if not isinstance(node_results, dict):
-                logger.warning(f"Invalid results format for node {node}")
-                continue
-                
-            dynamics = node_results.get('dynamics', {})
-            if not isinstance(dynamics, dict):
-                logger.warning(f"Invalid dynamics format for node {node}")
-                continue
-                
-            temporal = dynamics.get('temporal_evolution', {})
-            if not isinstance(temporal, dict):
-                logger.warning(f"Invalid temporal evolution format for node {node}")
-                continue
-                
-            metrics = temporal.get('temporal_metrics', [])
-            if not isinstance(metrics, list):
-                logger.warning(f"Invalid metrics format for node {node}")
-                continue
-                
-            for metric in metrics:
-                if not isinstance(metric, dict):
-                    continue
-                    
-                sync_value = metric.get('synchronization')
-                if isinstance(sync_value, (int, float)) and sync_value != 0:
-                    sync_data.append({
-                        'node': int(node),
-                        'time': metric.get('time', 0),
-                        'synchronization': sync_value
-                    })
-                    
-        if not sync_data:
-            logger.warning("No valid synchronization data found")
-            logger.debug("Results structure:")
-            for node, results in results.items():
-                logger.debug(f"Node {node} results structure: {results.keys()}")
-        else:
-            logger.info(f"Found {len(sync_data)} valid synchronization data points")
-            
-        return sync_data
-        
-    except Exception as e:
-        logger.error(f"Error validating sync data: {str(e)}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
-        return []

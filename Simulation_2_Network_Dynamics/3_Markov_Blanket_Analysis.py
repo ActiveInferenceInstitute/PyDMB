@@ -5,41 +5,31 @@ import numpy as np
 import logging
 import json
 from tqdm import tqdm
-import time
 import traceback
 import networkx as nx
-import matplotlib.pyplot as plt
-import seaborn as sns
-from typing import Dict, List, Tuple
+from typing import Dict, Any, Union
 
 # Add project root to path
 project_root = Path(__file__).resolve().parent.parent
 sys.path.append(str(project_root))
 
-from Methods.markov_blanket_methods import MarkovBlanket
+from Methods.markov_blanket_methods import (
+    MarkovBlanket,
+    analyze_blanket_information
+)
 from Methods.visualization.markov_blanket_viz import (
     plot_blanket_structure,
     plot_blanket_dynamics,
-    plot_blanket_information,
-    generate_blanket_summary,
     plot_blanket_information_flow,
-    plot_global_blanket_summary,
-    plot_blanket_hierarchy,
-    plot_blanket_transitions,
     plot_global_structure,
-    plot_global_dynamics,
-    plot_evolution_analysis,
-    plot_relationship_analysis
+    plot_all_blanket_structures
 )
-from Methods.analysis.markov_blanket import (
-    analyze_node_blanket,
+from Methods.information_theory.blanket_estimators import (
     calculate_blanket_mi,
-    calculate_blanket_te,
-    calculate_blanket_density,
-    calculate_blanket_efficiency
+    calculate_blanket_flow,
+    calculate_transfer_entropy
 )
-from Methods.data_loading import load_and_validate_data, extract_simulation_params
-from Methods.analysis_utils import convert_to_serializable
+from Methods.network_methods import calculate_network_metrics
 
 # Configure logging
 logging.basicConfig(
@@ -52,197 +42,319 @@ logger = logging.getLogger(__name__)
 INPUT_DIR = Path(__file__).parent / "Outputs" / "simulation_outputs"
 OUTPUT_DIR = Path(__file__).parent / "Outputs" / "analysis_outputs"
 
-def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
-    """Analyze simulation results for Markov blanket patterns."""
+def convert_to_serializable(obj: Any) -> Union[Dict, list, str, int, float, bool, None]:
+    """Convert objects to JSON serializable format.
+    
+    Args:
+        obj: Any Python object to convert
+        
+    Returns:
+        JSON serializable version of the object
+    """
+    if isinstance(obj, (str, int, float, bool, type(None))):
+        return obj
+    elif isinstance(obj, (list, tuple)):
+        return [convert_to_serializable(item) for item in obj]
+    elif isinstance(obj, dict):
+        return {str(k): convert_to_serializable(v) for k, v in obj.items()}
+    elif isinstance(obj, (np.integer, np.floating)):
+        return obj.item()
+    elif isinstance(obj, np.ndarray):
+        return obj.tolist()
+    elif isinstance(obj, (set, frozenset)):
+        return list(obj)
+    elif isinstance(obj, Path):
+        return str(obj)
+    elif hasattr(obj, '__dict__'):
+        return convert_to_serializable(obj.__dict__)
+    else:
+        return str(obj)
+
+def create_empty_flow_result() -> Dict:
+    """Create empty information flow result structure."""
+    return {
+        'total_flow': 0.0,
+        'internal_flow': 0.0,
+        'external_flow': 0.0,
+        'flow_ratio': 0.0
+    }
+
+def analyze_blanket_information(node_values: np.ndarray, 
+                              blanket: Dict[str, set], 
+                              node: int) -> Dict:
+    """Analyze information theoretic properties of a Markov blanket."""
     try:
-        simulation_files = list(input_dir.glob("simulation_results_*.json"))
-        if not simulation_files:
-            logger.error("No simulation files found")
-            return
+        # Get node and blanket time series
+        node_series = node_values[:, node]
+        
+        # Handle empty blanket sets
+        internal_nodes = list(blanket['internal'])
+        external_nodes = list(blanket['external'])
+        
+        if not internal_nodes and not external_nodes:
+            logger.warning(f"Empty blanket for node {node}")
+            return create_empty_info_metrics()
             
-        for sim_file in simulation_files:
+        # Get internal and external series
+        internal_series = node_values[:, internal_nodes] if internal_nodes else np.array([])
+        external_series = node_values[:, external_nodes] if external_nodes else np.array([])
+        
+        # Calculate information measures
+        info_metrics = {
+            'mutual_information': {
+                'node_internal': float(calculate_blanket_mi(
+                    node_series, 
+                    np.mean(internal_series, axis=1) if len(internal_series) > 0 else np.array([])
+                )),
+                'node_external': float(calculate_blanket_mi(
+                    node_series,
+                    np.mean(external_series, axis=1) if len(external_series) > 0 else np.array([])
+                )),
+                'internal_external': float(calculate_blanket_mi(
+                    np.mean(internal_series, axis=1) if len(internal_series) > 0 else np.array([]),
+                    np.mean(external_series, axis=1) if len(external_series) > 0 else np.array([])
+                ))
+            },
+            'transfer_entropy': {
+                'internal_to_node': float(calculate_transfer_entropy(
+                    np.mean(internal_series, axis=1) if len(internal_series) > 0 else np.array([]),
+                    node_series
+                )),
+                'external_to_node': float(calculate_transfer_entropy(
+                    np.mean(external_series, axis=1) if len(external_series) > 0 else np.array([]),
+                    node_series
+                )),
+                'node_to_internal': float(calculate_transfer_entropy(
+                    node_series,
+                    np.mean(internal_series, axis=1) if len(internal_series) > 0 else np.array([])
+                ))
+            }
+        }
+        
+        # Calculate information flow only if we have both internal and external nodes
+        if len(internal_series) > 0 or len(external_series) > 0:
+            info_metrics['information_flow'] = calculate_blanket_flow(
+                node_series, 
+                internal_series if len(internal_series) > 0 else np.array([]),
+                external_series if len(external_series) > 0 else np.array([])
+            )
+        else:
+            info_metrics['information_flow'] = create_empty_flow_result()
+        
+        return info_metrics
+        
+    except Exception as e:
+        logger.error(f"Error in analyze_blanket_information: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        return create_empty_info_metrics()
+
+def create_empty_info_metrics() -> Dict:
+    """Create empty information metrics structure."""
+    return {
+        'mutual_information': {
+            'node_internal': 0.0,
+            'node_external': 0.0,
+            'internal_external': 0.0
+        },
+        'transfer_entropy': {
+            'internal_to_node': 0.0,
+            'external_to_node': 0.0,
+            'node_to_internal': 0.0
+        },
+        'information_flow': create_empty_flow_result()
+    }
+
+def analyze_node_blanket(node: int, 
+                        node_values: np.ndarray,
+                        markov_blanket: MarkovBlanket,
+                        output_dir: Path,
+                        blanket_structure: Dict[str, set]) -> Dict:
+    """Analyze a single node's Markov blanket."""
+    try:
+        # Create NetworkX graph for the blanket
+        blanket_graph = nx.Graph()
+        blanket_graph.add_nodes_from(blanket_structure['internal'])
+        
+        # Add edges within the blanket
+        for i in blanket_structure['internal']:
+            for j in blanket_structure['internal']:
+                if i < j and markov_blanket.adjacency_matrix[i, j]:
+                    blanket_graph.add_edge(i, j)
+        
+        # Calculate network metrics
+        dynamics = calculate_network_metrics(
+            node_values[:, list(blanket_structure['internal'])],
+            blanket_graph
+        ) if len(blanket_structure['internal']) > 1 else {}
+        
+        # Calculate information metrics
+        info_metrics = analyze_blanket_information(
+            node_values,
+            blanket_structure,
+            node
+        )
+        
+        # Generate visualizations
+        node_dir = output_dir / f"node_{node}"
+        node_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Plot information flow
+        plot_blanket_information_flow(
+            node_values,
+            blanket_structure,
+            node,
+            node_dir / f"information_flow_node_{node}.png"
+        )
+        
+        # Generate summary visualization
+        generate_blanket_summary(
+            dynamics,
+            blanket_structure,
+            node_dir / f"blanket_summary_{node}.png"
+        )
+        
+        return {
+            'structure': {
+                'size': len(blanket_structure['internal']),
+                'density': nx.density(blanket_graph) if len(blanket_structure['internal']) > 1 else 0.0,
+                'clustering': nx.average_clustering(blanket_graph) if len(blanket_structure['internal']) > 1 else 0.0,
+                'efficiency': nx.global_efficiency(blanket_graph) if len(blanket_structure['internal']) > 1 else 0.0,
+                'total_nodes': blanket_graph.number_of_nodes(),
+                'nested_structure': blanket_structure
+            },
+            'dynamics': dynamics,
+            'information': info_metrics
+        }
+        
+    except Exception as e:
+        logger.error(f"Error in analyze_node_blanket for node {node}: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        return {}
+
+def analyze_simulation_results(sim_file: Path, output_dir: Path) -> None:
+    """Analyze Markov blanket results from a simulation file."""
+    try:
+        # Extract parameters from filename
+        params = sim_file.stem.replace('simulation_results_', '')
+        
+        # Create analysis directory
+        analysis_dir = output_dir / params / "markov_blankets"
+        analysis_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Load simulation data
+        with open(sim_file, 'r') as f:
+            data = json.load(f)
+            
+        # Convert data to numpy arrays
+        adjacency_matrix = np.array(data['graph_matrix'])
+        node_values = np.array(data['node_values'])
+        
+        # Create NetworkX graph once
+        network = nx.from_numpy_array(adjacency_matrix)
+        
+        # Initialize Markov Blanket analyzer
+        markov_blanket = MarkovBlanket(adjacency_matrix)
+        logger.info("MarkovBlanket instance created.")
+        
+        # Analyze each node's blanket
+        for node in tqdm(range(len(adjacency_matrix)), desc="Analyzing node blankets"):
+            node_dir = analysis_dir / f"node_{node}"
+            node_dir.mkdir(parents=True, exist_ok=True)
+            
+            blanket = markov_blanket.get_blanket(node)
+            
             try:
-                logger.info(f"Analyzing results in {sim_file}")
-                
-                # Load and validate data
-                node_values, graph_matrix, data = load_and_validate_data(sim_file)
-                params = extract_simulation_params(sim_file)
-                
-                # Create output directory structure
-                analysis_dir = output_dir / f"p{params['p']:.2f}_n{params['n']}"
-                blanket_dir = analysis_dir / "markov_blanket"
-                
-                # Create visualization directories
-                vis_dir = blanket_dir / "visualizations"
-                for subdir in ['structure', 'dynamics', 'information', 'global']:
-                    (vis_dir / subdir).mkdir(parents=True, exist_ok=True)
-                    logger.info(f"Created visualization directory: {vis_dir / subdir}")
-                    
-                # Create node-specific directories
-                nodes_dir = blanket_dir / "nodes"
-                nodes_dir.mkdir(parents=True, exist_ok=True)
-                logger.info(f"Created nodes directory: {nodes_dir}")
-                
-                # Initialize Markov blanket analysis
-                mb = MarkovBlanket(graph_matrix)
-                blankets = mb.define_blankets()
-                logger.info(f"Defined {len(blankets)} Markov blankets")
-                
-                # Log blanket information
-                for node, blanket in blankets.items():
-                    logger.info(f"Node {node} blanket size: {len(blanket)}")
-                    logger.info(f"Node {node} blanket members: {blanket}")
-                
-                # Analyze each node's blanket
-                node_results = {}
-                evolution_results = {}
-                relationship_results = {}
-                
-                G = nx.from_numpy_array(graph_matrix)
-                
-                for node in tqdm(range(len(blankets)), desc="Analyzing node blankets"):
-                    blanket = blankets[node]
-                    node_dir = nodes_dir / f"node_{node}"
-                    node_dir.mkdir(exist_ok=True)
-                    
-                    # Comprehensive node analysis
-                    results = analyze_node_blanket(
-                        node,
-                        blanket,
-                        node_values,
-                        graph_matrix,
-                        node_dir
-                    )
-                    node_results[node] = results
-                    
-                    # Generate visualizations
-                    # Structure visualization
-                    plot_blanket_structure(
-                        results['structure'],
-                        node_dir / "structure",
-                        node,
-                        G,
-                        blanket
-                    )
-                    
-                    # Dynamics visualization
-                    plot_blanket_dynamics(
-                        results['dynamics'],
-                        node_values,
-                        node_dir / "dynamics",
-                        node,
-                        blanket
-                    )
-                    
-                    # Information visualization
-                    plot_blanket_information(
-                        results['information'],
-                        node_dir / "information",
-                        node
-                    )
-                    
-                    # Copy to global visualization directory
-                    plot_blanket_structure(
-                        results['structure'],
-                        vis_dir / "structure",
-                        node,
-                        G,
-                        blanket
-                    )
-                    
-                    plot_blanket_dynamics(
-                        results['dynamics'],
-                        node_values,
-                        vis_dir / "dynamics",
-                        node,
-                        blanket
-                    )
-                    
-                    plot_blanket_information(
-                        results['information'],
-                        vis_dir / "information",
-                        node
-                    )
-                    
-                    # Generate summary
-                    generate_blanket_summary(
-                        results,
-                        node_dir,
-                        node
-                    )
-                    
-                    # Track evolution and relationships
-                    evolution_results[node] = results['dynamics']['temporal_evolution']
-                    logger.debug(f"Evolution results for node {node}: {len(results['dynamics']['temporal_evolution']['temporal_metrics'])} metrics")
-                    
-                    relationship_results[node] = {}
-                    
-                    # Calculate relationships
-                    for other_node, other_blanket in blankets.items():
-                        if other_node != node:
-                            try:
-                                # Calculate path length with safe handling of disconnected nodes
-                                try:
-                                    distance = nx.shortest_path_length(G, node, other_node)
-                                except nx.NetworkXNoPath:
-                                    distance = float('inf')
-                                    
-                                # Calculate overlap ratio
-                                blanket_set = set(blanket)
-                                other_set = set(other_blanket)
-                                union_size = len(blanket_set | other_set)
-                                
-                                relationship_results[node][other_node] = {
-                                    'overlap_ratio': (len(blanket_set & other_set) / 
-                                                    union_size if union_size > 0 else 0.0),
-                                    'distance': distance,
-                                    'connected': distance != float('inf')
-                                }
-                                
-                            except Exception as e:
-                                logger.error(f"Error calculating relationship between nodes {node} and {other_node}: {str(e)}")
-                                relationship_results[node][other_node] = {
-                                    'overlap_ratio': 0.0,
-                                    'distance': float('inf'),
-                                    'connected': False
-                                }
-                
-                # Generate global visualizations
-                logger.info("Generating global visualizations...")
-                plot_global_structure(graph_matrix, blankets, vis_dir / 'global')
-                plot_global_dynamics(node_values, blankets, vis_dir / 'global')
-                plot_evolution_analysis(evolution_results, vis_dir / 'global')
-                plot_relationship_analysis(relationship_results, graph_matrix, vis_dir / 'global')
-                
-                # Generate global summary
-                plot_global_blanket_summary(
-                    node_results,
-                    node_values,
-                    graph_matrix,
-                    vis_dir / 'global'
+                # Calculate information metrics
+                metrics = analyze_blanket_information(
+                    node_values=node_values,
+                    node=node,
+                    blanket=blanket
                 )
                 
-                # Save all results
-                results_file = blanket_dir / "markov_blanket_analysis.json"
-                with open(results_file, 'w') as f:
-                    json.dump(convert_to_serializable({
-                        'node_results': node_results,
-                        'evolution_results': evolution_results,
-                        'relationship_results': relationship_results,
-                        'parameters': params
-                    }), f, indent=2)
-                logger.info(f"Saved analysis results to {results_file}")
-                    
-                logger.info(f"Analysis complete for {sim_file}")
+                # Create subdirectories
+                (node_dir / "dynamics").mkdir(parents=True, exist_ok=True)
+                
+                # Generate visualizations with correct parameters
+                plot_blanket_structure(
+                    graph=network,
+                    node=node,
+                    blanket=blanket,
+                    results=metrics,
+                    output_dir=node_dir / "structure"
+                )
+                
+                dynamics_file = str(node_dir / "dynamics" / "blanket_dynamics.png")
+                plot_blanket_dynamics(
+                    node_values=node_values,
+                    node=node,
+                    blanket=blanket,
+                    filename=dynamics_file
+                )
+                
+                plot_blanket_information_flow(
+                    node_values=node_values,
+                    node=node,
+                    blanket=blanket,
+                    metrics=metrics,
+                    output_dir=node_dir / "information"
+                )
+                
+                # Save metrics to JSON for reference
+                metrics_file = node_dir / "metrics.json"
+                with open(metrics_file, 'w') as f:
+                    json.dump(convert_to_serializable(metrics), f, indent=2)
                 
             except Exception as e:
-                logger.error(f"Error processing {sim_file}: {str(e)}")
+                logger.error(f"Error in visualization for node {node}: {str(e)}")
                 logger.error(f"Traceback: {traceback.format_exc()}")
-                continue
-                
+        
+        # Generate global visualizations
+        try:
+            global_dir = analysis_dir / "global"
+            global_dir.mkdir(parents=True, exist_ok=True)
+            
+            # Get all blankets once
+            all_blankets = markov_blanket.get_all_blankets()
+            
+            # Plot global structure
+            plot_global_structure(
+                network=network,
+                blankets=all_blankets,
+                output_dir=global_dir
+            )
+            logger.info("Generated global structure visualization")
+            
+            # Plot all blanket structures
+            plot_all_blanket_structures(
+                network=network,
+                blankets=all_blankets,
+                output_dir=global_dir
+            )
+            logger.info("Generated visualization of all blanket structures")
+            
+        except Exception as e:
+            logger.error(f"Error in global visualization: {str(e)}")
+            logger.error(f"Traceback: {traceback.format_exc()}")
+            
     except Exception as e:
-        logger.error(f"Error in analysis: {str(e)}")
+        logger.error(f"Error processing {sim_file}: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
+
+# Debug the simulation output file
+def inspect_simulation_file(sim_file: Path) -> None:
+    """Debug helper to inspect simulation output structure."""
+    try:
+        with open(sim_file, 'r') as f:
+            data = json.load(f)
+        logger.info("Simulation file structure:")
+        logger.info("Top-level keys: %s", list(data.keys()))
+        for key in data:
+            if isinstance(data[key], dict):
+                logger.info("  %s contains: %s", key, list(data[key].keys()))
+            elif isinstance(data[key], list):
+                logger.info("  %s is a list of length %d", key, len(data[key]))
+    except Exception as e:
+        logger.error(f"Error inspecting file: {str(e)}")
 
 def main():
     """Main function to run Markov blanket analysis."""
@@ -252,19 +364,27 @@ def main():
         # Create output directory
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         
-        # Run analysis
-        start_time = time.time()
-        analyze_simulation_results(INPUT_DIR, OUTPUT_DIR)
-        execution_time = time.time() - start_time
+        # Get list of simulation files
+        sim_files = list(INPUT_DIR.glob("simulation_results_*.json"))
         
-        logger.info(f"Analysis complete. Total execution time: {execution_time:.2f} seconds")
+        if not sim_files:
+            logger.error(f"No simulation files found in {INPUT_DIR}")
+            return 1
+            
+        # Debug: Inspect first simulation file
+        inspect_simulation_file(sim_files[0])
+            
+        # Process each simulation file
+        for sim_file in sim_files:
+            logger.info(f"Analyzing results in {sim_file}")
+            analyze_simulation_results(sim_file, OUTPUT_DIR)
+            
+        return 0
         
     except Exception as e:
         logger.error(f"Fatal error: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
         return 1
-        
-    return 0
 
 if __name__ == "__main__":
     sys.exit(main())

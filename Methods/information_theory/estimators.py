@@ -1,26 +1,96 @@
 """Information theory estimators."""
 import numpy as np
-from sklearn.neighbors import NearestNeighbors
 from scipy.special import digamma
 import logging
-from typing import Tuple, Optional
-from scipy.stats import entropy
-from scipy.spatial import KDTree as cKDTree
+from typing import Tuple, Optional, Dict
+from scipy.spatial import KDTree
+from sklearn.preprocessing import KBinsDiscretizer
 
 logger = logging.getLogger(__name__)
+
+def kraskov_estimator(x: np.ndarray, y: np.ndarray, k: int = 3) -> float:
+    """Calculate mutual information using Kraskov's algorithm.
+    
+    Implementation of the Kraskov-Stögbauer-Grassberger estimator for mutual information.
+    
+    Parameters:
+        x: First variable time series
+        y: Second variable time series
+        k: Number of nearest neighbors (default=3)
+        
+    Returns:
+        float: Estimated mutual information value
+        
+    Reference:
+        Kraskov, A., Stögbauer, H., & Grassberger, P. (2004). 
+        Estimating mutual information. Physical review E, 69(6), 066138.
+    """
+    try:
+        # Ensure arrays are 2D
+        x = np.atleast_2d(x)
+        y = np.atleast_2d(y)
+        
+        if x.shape[0] == 1:
+            x = x.T
+        if y.shape[0] == 1:
+            y = y.T
+            
+        # Get sample size
+        N = x.shape[0]
+        
+        # Create joint space
+        joint_space = np.hstack([x, y])
+        
+        # Build trees
+        joint_tree = KDTree(joint_space)
+        x_tree = KDTree(x)
+        y_tree = KDTree(y)
+        
+        # Find k-nearest neighbors in joint space
+        distances, _ = joint_tree.query(joint_space, k=k+1, p=float('inf'))
+        epsilon = distances[:, k] * 1.01  # Small correction factor
+        
+        # Count points within epsilon in marginal spaces
+        nx = np.array([len(x_tree.query_ball_point(point, eps, p=float('inf'))) 
+                      for point, eps in zip(x, epsilon)])
+        ny = np.array([len(y_tree.query_ball_point(point, eps, p=float('inf'))) 
+                      for point, eps in zip(y, epsilon)])
+        
+        # Calculate MI using digamma functions
+        mi = (digamma(k) + digamma(N) - 
+              np.mean(digamma(nx + 1) + digamma(ny + 1)))
+        
+        return float(max(0.0, mi))
+        
+    except Exception as e:
+        logger.error(f"Error in Kraskov estimator: {str(e)}")
+        return 0.0
 
 def preprocess_data(x: np.ndarray, y: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     """Preprocess data for MI calculation."""
     try:
         # Ensure numpy arrays
-        x = np.asarray(x, dtype=np.float64).reshape(-1)
-        y = np.asarray(y, dtype=np.float64).reshape(-1)
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        
+        # Handle different input shapes
+        if x.ndim == 2 and x.shape[1] == 1:
+            x = x.flatten()
+        if y.ndim == 2 and y.shape[1] == 1:
+            y = y.flatten()
+            
+        if x.ndim > 1 or y.ndim > 1:
+            x = np.mean(x, axis=1) if x.ndim > 1 else x
+            y = np.mean(y, axis=1) if y.ndim > 1 else y
         
         # Remove any NaN or Inf values
         valid_idx = ~(np.isnan(x) | np.isnan(y) | np.isinf(x) | np.isinf(y))
         x = x[valid_idx]
         y = y[valid_idx]
         
+        if len(x) < 2 or len(y) < 2:
+            return np.array([]), np.array([])
+            
         # Normalize data
         x = (x - np.mean(x)) / (np.std(x) + 1e-10)
         y = (y - np.mean(y)) / (np.std(y) + 1e-10)
@@ -31,207 +101,227 @@ def preprocess_data(x: np.ndarray, y: np.ndarray) -> Tuple[np.ndarray, np.ndarra
         logger.error(f"Error preprocessing data: {str(e)}")
         return np.array([]), np.array([])
 
-def kraskov_estimator(x: np.ndarray, y: np.ndarray, k: int = 3) -> float:
-    """Calculate MI using KSG (Kraskov-Stögbauer-Grassberger) estimator."""
+def calculate_mutual_information(x: np.ndarray, y: np.ndarray, k: int = 3) -> float:
+    """Calculate mutual information using Kraskov estimator.
+    
+    This is the main interface function for MI calculation.
+    """
     try:
-        # Ensure inputs are properly shaped arrays
-        x = np.asarray(x, dtype=np.float64)
-        y = np.asarray(y, dtype=np.float64)
+        # Preprocess data
+        x, y = preprocess_data(x, y)
+        if len(x) == 0 or len(y) == 0:
+            return 0.0
+            
+        # Calculate MI using Kraskov estimator
+        return kraskov_estimator(x, y, k=k)
         
-        if len(x) != len(y):
-            logger.warning(f"Mismatched lengths: x={len(x)}, y={len(y)}")
-            return 0.0
-            
-        if len(x) < k + 1:
-            logger.warning("Insufficient samples for KSG estimation")
-            return 0.0
-            
-        # Reshape inputs
-        if x.ndim == 1:
-            x = x.reshape(-1, 1)
-        if y.ndim == 1:
-            y = y.reshape(-1, 1)
-            
-        # Check for constant signals
-        if np.std(x) < 1e-10 or np.std(y) < 1e-10:
-            logger.debug("Constant signal detected")
-            return 0.0
-            
-        # Number of samples
-        n_samples = x.shape[0]
-        
-        # Combine x and y for joint space
-        xy = np.hstack([x, y])
-        
-        try:
-            # Build kd-trees for efficient nearest neighbor search
-            tree_xy = cKDTree(xy)
-            tree_x = cKDTree(x)
-            tree_y = cKDTree(y)
-            
-            # Find k-nearest neighbors in joint space
-            dist_xy, _ = tree_xy.query(xy, k=k+1, p=float('inf'))
-            eps = dist_xy[:, k] * 1.00001  # small epsilon to handle ties
-            
-            # Count points within eps in marginal spaces
-            nx = np.array([len(tree_x.query_ball_point(point, r=e, p=float('inf'))) 
-                          for point, e in zip(x, eps)])
-            ny = np.array([len(tree_y.query_ball_point(point, r=e, p=float('inf'))) 
-                          for point, e in zip(y, eps)])
-            
-            # Calculate mutual information
-            mi = float(digamma(k) + digamma(n_samples) - 
-                      np.mean(digamma(nx) + digamma(ny)))
-            
-            # Ensure result is non-negative and finite
-            if np.isnan(mi) or np.isinf(mi):
-                logger.warning("Invalid MI value detected")
-                return 0.0
-                
-            return max(0.0, mi)
-            
-        except Exception as e:
-            logger.error(f"Error in KSG calculation: {str(e)}")
-            return 0.0
-            
     except Exception as e:
-        logger.error(f"Error in KSG MI estimation: {str(e)}")
+        logger.error(f"Error calculating mutual information: {str(e)}")
         return 0.0
 
-def binned_estimator(x: np.ndarray, y: np.ndarray, bins: Optional[int] = None) -> float:
-    """Calculate MI using adaptive binning method."""
+def calculate_transfer_entropy(source: np.ndarray, 
+                             target: np.ndarray,
+                             delay: int = 1) -> float:
+    """Calculate transfer entropy from source to target."""
     try:
-        # Ensure inputs are 1D arrays
-        x = np.asarray(x, dtype=np.float64).ravel()
-        y = np.asarray(y, dtype=np.float64).ravel()
-        
-        if len(x) != len(y):
-            logger.warning("Mismatched lengths")
+        # Preprocess data
+        source, target = preprocess_data(source, target)
+        if len(source) < delay + 2 or len(target) < delay + 2:
             return 0.0
             
-        if len(x) < 2:
-            logger.warning("Insufficient samples")
-            return 0.0
-            
-        # Normalize data
-        x = (x - np.mean(x)) / (np.std(x) + 1e-10)
-        y = (y - np.mean(y)) / (np.std(y) + 1e-10)
+        # Create time-shifted data
+        source_past = source[:-delay]
+        target_future = target[delay:]
+        target_past = target[:-delay]
         
-        # Determine optimal number of bins
-        if bins is None:
-            bins = int(np.sqrt(len(x) / 5))
-        bins = max(2, min(bins, len(x) // 5))
+        # Ensure all arrays have same length
+        min_len = min(len(source_past), len(target_future), len(target_past))
+        source_past = source_past[:min_len]
+        target_future = target_future[:min_len]
+        target_past = target_past[:min_len]
         
-        # Calculate histograms with equal frequency bins
-        x_bins = np.percentile(x, np.linspace(0, 100, bins + 1))
-        y_bins = np.percentile(y, np.linspace(0, 100, bins + 1))
+        # Stack data for joint and marginal distributions
+        joint_data = np.column_stack([target_future, target_past, source_past])
+        marginal_data = np.column_stack([target_past, source_past])
         
-        # Add small offset to prevent identical bin edges
-        x_bins += np.linspace(0, 1e-10, len(x_bins))
-        y_bins += np.linspace(0, 1e-10, len(y_bins))
+        # Calculate transfer entropy using Gaussian assumption
+        te = calculate_gaussian_te(joint_data, marginal_data)
         
-        # Compute histograms
-        hist_x = np.histogram(x, bins=x_bins)[0]
-        hist_y = np.histogram(y, bins=y_bins)[0]
-        hist_xy = np.histogram2d(x, y, bins=[x_bins, y_bins])[0]
-        
-        # Convert to probabilities
-        px = hist_x / len(x)
-        py = hist_y / len(y)
-        pxy = hist_xy / len(x)
-        
-        # Calculate MI using only non-zero probabilities
-        mi = 0.0
-        for i in range(len(px)):
-            for j in range(len(py)):
-                if pxy[i, j] > 0 and px[i] > 0 and py[j] > 0:
-                    mi += pxy[i, j] * np.log2(pxy[i, j] / (px[i] * py[j]))
-                    
-        return float(max(0.0, mi))
+        return float(max(0.0, te))
         
     except Exception as e:
-        logger.error(f"Error in binned MI estimation: {str(e)}")
-        return 0.0
-
-def gaussian_estimator(x: np.ndarray, y: np.ndarray) -> float:
-    """Calculate MI assuming Gaussian variables."""
-    try:
-        # Ensure inputs are 1D arrays
-        x = np.asarray(x, dtype=np.float64).ravel()
-        y = np.asarray(y, dtype=np.float64).ravel()
-        
-        if len(x) != len(y):
-            logger.warning("Mismatched lengths")
-            return 0.0
-            
-        if len(x) < 2:
-            logger.warning("Insufficient samples")
-            return 0.0
-            
-        # Normalize data
-        x = (x - np.mean(x)) / (np.std(x) + 1e-10)
-        y = (y - np.mean(y)) / (np.std(y) + 1e-10)
-        
-        # Calculate correlation coefficient
-        corr = np.corrcoef(x, y)[0, 1]
-        
-        # Handle numerical instability
-        if abs(corr) > 1 - 1e-10:
-            corr = np.sign(corr) * (1 - 1e-10)
-            
-        # Calculate MI
-        mi = -0.5 * np.log(1 - corr * corr)
-        
-        if np.isnan(mi) or np.isinf(mi):
-            return 0.0
-            
-        return float(max(0.0, mi))
-        
-    except Exception as e:
-        logger.error(f"Error in Gaussian MI estimation: {str(e)}")
+        logger.error(f"Error calculating transfer entropy: {str(e)}")
         return 0.0
 
 def calculate_gaussian_te(joint_data: np.ndarray, 
                         marginal_data: np.ndarray) -> float:
-    """Calculate transfer entropy assuming Gaussian variables."""
+    """Calculate transfer entropy using Gaussian assumption."""
     try:
-        # Validate input data
-        if np.any(np.isnan(joint_data)) or np.any(np.isnan(marginal_data)):
-            logger.warning("NaN values detected in data")
-            return 0.0
-            
-        if np.any(np.isinf(joint_data)) or np.any(np.isinf(marginal_data)):
-            logger.warning("Infinite values detected in data")
-            return 0.0
-            
-        # Check for constant signals
-        if np.all(np.std(joint_data, axis=0) < 1e-10) or np.all(np.std(marginal_data, axis=0) < 1e-10):
-            logger.debug("Constant signals detected")
-            return 0.0
-            
-        # Calculate covariance matrices with regularization
-        reg_factor = 1e-10
-        cov_joint = np.cov(joint_data, rowvar=False) + np.eye(joint_data.shape[1]) * reg_factor
-        cov_marginal = np.cov(marginal_data, rowvar=False) + np.eye(marginal_data.shape[1]) * reg_factor
+        # Add small regularization
+        eps = 1e-10
         
-        # Ensure numerical stability
-        det_joint = np.linalg.det(cov_joint)
-        det_marginal = np.linalg.det(cov_marginal)
+        # Calculate covariance matrices
+        cov_joint = np.cov(joint_data, rowvar=False) + np.eye(joint_data.shape[1]) * eps
+        cov_marginal = np.cov(marginal_data, rowvar=False) + np.eye(marginal_data.shape[1]) * eps
         
-        if det_joint <= 0 or det_marginal <= 0:
-            logger.warning("Non-positive determinant detected")
+        # Calculate determinants in log space
+        sign_joint, logdet_joint = np.linalg.slogdet(cov_joint)
+        sign_marginal, logdet_marginal = np.linalg.slogdet(cov_marginal)
+        
+        if sign_joint <= 0 or sign_marginal <= 0:
             return 0.0
             
         # Calculate transfer entropy
-        te = 0.5 * np.log(det_marginal / det_joint)
+        te = 0.5 * (logdet_marginal - logdet_joint)
         
-        # Validate result
-        if np.isnan(te) or np.isinf(te):
-            logger.warning("Invalid TE value computed")
-            return 0.0
-            
         return float(max(0.0, te))
         
     except Exception as e:
         logger.error(f"Error calculating Gaussian TE: {str(e)}")
-        return 0.0 
+        return 0.0
+
+def calculate_information_flow(node: np.ndarray, 
+                             internal: np.ndarray, 
+                             external: np.ndarray) -> Dict:
+    """Calculate information flow between node and its Markov blanket components."""
+    try:
+        # Preprocess data
+        node = node.reshape(-1, 1) if node.ndim == 1 else node
+        internal = internal.reshape(-1, 1) if internal.ndim == 1 else internal
+        external = external.reshape(-1, 1) if external.ndim == 1 else external
+        
+        # Calculate mean time series for blanket components
+        internal_mean = np.mean(internal, axis=1)
+        external_mean = np.mean(external, axis=1)
+        
+        # Calculate information flows
+        flow_metrics = {
+            'node_to_internal': calculate_transfer_entropy(node.flatten(), internal_mean),
+            'internal_to_node': calculate_transfer_entropy(internal_mean, node.flatten()),
+            'node_to_external': calculate_transfer_entropy(node.flatten(), external_mean),
+            'external_to_node': calculate_transfer_entropy(external_mean, node.flatten()),
+            'internal_to_external': calculate_transfer_entropy(internal_mean, external_mean),
+            'external_to_internal': calculate_transfer_entropy(external_mean, internal_mean)
+        }
+        
+        # Calculate net flows
+        flow_metrics.update({
+            'net_node_internal': flow_metrics['node_to_internal'] - flow_metrics['internal_to_node'],
+            'net_node_external': flow_metrics['node_to_external'] - flow_metrics['external_to_node'],
+            'net_internal_external': flow_metrics['internal_to_external'] - flow_metrics['external_to_internal']
+        })
+        
+        return flow_metrics
+        
+    except Exception as e:
+        logger.error(f"Error calculating information flow: {str(e)}")
+        return {
+            'node_to_internal': 0.0,
+            'internal_to_node': 0.0,
+            'node_to_external': 0.0,
+            'external_to_node': 0.0,
+            'internal_to_external': 0.0,
+            'external_to_internal': 0.0,
+            'net_node_internal': 0.0,
+            'net_node_external': 0.0,
+            'net_internal_external': 0.0
+        } 
+
+def gaussian_estimator(x: np.ndarray, y: np.ndarray) -> float:
+    """Calculate mutual information using Gaussian assumption.
+    
+    Implementation of MI estimator assuming Gaussian distributions.
+    Useful for comparison with Kraskov estimator and as a fast approximation.
+    
+    Parameters:
+        x: First variable time series
+        y: Second variable time series
+        
+    Returns:
+        float: Estimated mutual information value
+        
+    Reference:
+        Cover, T. M., & Thomas, J. A. (2006). 
+        Elements of Information Theory, 2nd Edition. Wiley.
+    """
+    try:
+        # Ensure arrays are 1D
+        x = np.asarray(x).flatten()
+        y = np.asarray(y).flatten()
+        
+        if len(x) != len(y) or len(x) < 2:
+            return 0.0
+            
+        # Reshape for covariance calculation
+        X = x.reshape(-1, 1)
+        Y = y.reshape(-1, 1)
+        XY = np.hstack([X, Y])
+        
+        # Calculate covariance matrices with proper reshaping
+        c_xy = np.cov(XY, rowvar=False)
+        
+        if c_xy.size == 1:  # Handle scalar case
+            return 0.0
+            
+        # Extract components
+        c_x = c_xy[0, 0]
+        c_y = c_xy[1, 1]
+        c_cross = c_xy[0, 1]
+        
+        # Check for valid values
+        if c_x <= 0 or c_y <= 0:
+            return 0.0
+            
+        # Calculate correlation coefficient
+        rho = c_cross / np.sqrt(c_x * c_y)
+        
+        # Bound correlation to [-1, 1] to handle numerical errors
+        rho = np.clip(rho, -1.0, 1.0)
+        
+        # Calculate MI for Gaussian variables
+        mi = -0.5 * np.log(1 - rho * rho)
+        
+        return float(max(0.0, mi))
+            
+    except Exception as e:
+        logger.error(f"Error in Gaussian estimator: {str(e)}")
+        return 0.0
+
+def compare_estimators(x: np.ndarray, y: np.ndarray, k: int = 3) -> Dict[str, float]:
+    """Compare different MI estimators on the same data.
+    
+    Parameters:
+        x: First variable time series
+        y: Second variable time series
+        k: Number of nearest neighbors for Kraskov estimator
+        
+    Returns:
+        Dict containing MI estimates from different estimators
+    """
+    try:
+        # Preprocess data
+        x, y = preprocess_data(x, y)
+        if len(x) == 0 or len(y) == 0:
+            return {'kraskov': 0.0, 'gaussian': 0.0, 'binned': 0.0}
+            
+        # Calculate MI using different estimators
+        results = {
+            'kraskov': kraskov_estimator(x, y, k),
+            'gaussian': gaussian_estimator(x, y),
+            'binned': calculate_mutual_information(x, y)
+        }
+        
+        # Add comparison metrics
+        mean_mi = np.mean(list(results.values()))
+        std_mi = np.std(list(results.values()))
+        results.update({
+            'mean': float(mean_mi),
+            'std': float(std_mi),
+            'cv': float(std_mi / (mean_mi + 1e-10))  # Coefficient of variation
+        })
+        
+        return results
+        
+    except Exception as e:
+        logger.error(f"Error comparing estimators: {str(e)}")
+        return {'kraskov': 0.0, 'gaussian': 0.0, 'binned': 0.0} 

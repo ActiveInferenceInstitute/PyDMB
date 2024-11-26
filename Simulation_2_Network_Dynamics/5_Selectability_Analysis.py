@@ -4,30 +4,17 @@ from pathlib import Path
 import numpy as np
 import logging
 import json
-from tqdm import tqdm
 import time
 import traceback
 import networkx as nx
 import matplotlib.pyplot as plt
 import seaborn as sns
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Set
 
 # Add project root to path
 project_root = Path(__file__).resolve().parent.parent
 sys.path.append(str(project_root))
 
-from Methods.selectability_methods import (
-    calculate_selectability_dynamics,
-    calculate_selectability_transitions,
-    calculate_autonomy,
-    calculate_adaptability,
-    calculate_coherence,
-    analyze_node_transitions,
-    calculate_time_delayed_mi,
-    calculate_information_flow,
-    coarse_grain_time_series,
-    calculate_sample_entropy
-)
 from Methods.markov_blanket_methods import MarkovBlanket
 from Methods.data_loading import load_and_validate_data, extract_simulation_params
 from Methods.analysis_utils import convert_to_serializable
@@ -40,52 +27,197 @@ logger = logging.getLogger(__name__)
 INPUT_DIR = Path(__file__).parent / "Outputs" / "simulation_outputs"
 OUTPUT_DIR = Path(__file__).parent / "Outputs" / "analysis_outputs"
 
+def calculate_optimal_selectability(F: float, T: float, C: float, 
+                                  beta: float, gamma: float) -> float:
+    """Calculate optimal selectability value."""
+    try:
+        # Optimal selectability based on free energy and complexity
+        S_opt = beta * np.power(C, gamma) * np.exp(-F / (T + 1e-10))
+        return float(np.clip(S_opt, 0, beta))
+    except Exception as e:
+        logger.error(f"Error calculating optimal selectability: {str(e)}")
+        return 0.0
+
+def calculate_selectability_evolution(S_current: float, F: float, T: float,
+                                    C: float, beta: float, gamma: float) -> float:
+    """Calculate evolution of selectability."""
+    try:
+        # Calculate target selectability
+        S_target = calculate_optimal_selectability(F, T, C, beta, gamma)
+        
+        # Relaxation parameter (can be adjusted)
+        alpha = 0.1
+        
+        # Evolution equation with relaxation
+        S_new = S_current + alpha * (S_target - S_current)
+        
+        return float(np.clip(S_new, 0, beta))
+    except Exception as e:
+        logger.error(f"Error calculating selectability evolution: {str(e)}")
+        return 0.0
+
+def calculate_selectability_derivative(dF: float, T: float, C: float,
+                                     beta: float, gamma: float) -> float:
+    """Calculate derivative of selectability with respect to free energy."""
+    try:
+        # Derivative of selectability with respect to free energy
+        dS = -beta * np.power(C, gamma) * np.exp(-dF / (T + 1e-10)) / (T + 1e-10)
+        return float(dS)
+    except Exception as e:
+        logger.error(f"Error calculating selectability derivative: {str(e)}")
+        return 0.0
+
+def calculate_steady_state_distribution(S: np.ndarray, S_optimal: np.ndarray,
+                                      eta: float = 0.1, sigma: float = 0.01) -> np.ndarray:
+    """Calculate steady-state distribution of selectability states."""
+    try:
+        # Number of bins for distribution
+        n_bins = min(len(S) // 10, 50)
+        
+        # Calculate histogram of actual vs optimal selectability
+        hist, _ = np.histogram(np.abs(S - S_optimal), bins=n_bins, density=True)
+        
+        # Add noise for numerical stability
+        P = hist + sigma
+        P = P / np.sum(P)  # Normalize
+        
+        # Iterate to find steady state (simple fixed point iteration)
+        for _ in range(100):
+            P_new = P + eta * (P - np.roll(P, 1))
+            P_new = P_new / np.sum(P_new)
+            if np.allclose(P, P_new, rtol=1e-6):
+                break
+            P = P_new
+            
+        return P
+    except Exception as e:
+        logger.error(f"Error calculating steady state distribution: {str(e)}")
+        return np.array([])
+
 def analyze_node_selectability(node_values: np.ndarray,
-                             graph_matrix: np.ndarray,
+                             graph_matrix: np.ndarray, 
                              node: int,
-                             blanket: List[int]) -> Dict:
-    """Analyze selectability for a specific node and its blanket."""
+                             blanket: Dict[str, Set[int]],
+                             T: float = 1.0,
+                             beta: float = 1.0, 
+                             gamma: float = 1.0) -> Dict:
+    """Analyze selectability for a specific node and its blanket using VFE framework."""
     try:
         results = {}
+        min_points = 10
         
-        # 1. Internal Selectability
+        # Validate inputs
+        if not isinstance(node_values, np.ndarray) or not isinstance(graph_matrix, np.ndarray):
+            raise ValueError("node_values and graph_matrix must be numpy arrays")
+            
+        if node < 0 or node >= node_values.shape[1]:
+            raise ValueError(f"Invalid node index {node}")
+            
+        # Get node dynamics
         node_dynamics = node_values[:, node]
-        results['internal'] = {
-            'autonomy': calculate_autonomy(node_dynamics),
-            'adaptability': calculate_adaptability(node_dynamics),
-            'coherence': calculate_coherence(node_dynamics),
-            'sample_entropy': calculate_sample_entropy(node_dynamics)
+        if len(node_dynamics) < min_points:
+            logger.warning(f"Insufficient data points for node {node}")
+            return {}
+            
+        # Get blanket nodes (combine internal and external)
+        blanket_nodes = list(blanket.get('internal', set()) | blanket.get('external', set()))
+        
+        # Calculate free energy proxy (using local prediction error)
+        delta_F = np.abs(np.diff(node_dynamics))
+        F = np.cumsum(delta_F)  # Accumulate free energy changes
+        
+        # Calculate complexity measure C (using local network structure)
+        k = np.sum(graph_matrix[node])  # node degree
+        C = k / len(graph_matrix)  # normalized complexity
+        
+        # Initialize selectability arrays
+        S = np.zeros(len(node_dynamics))
+        S_optimal = np.zeros(len(node_dynamics))
+        
+        # Calculate initial selectability
+        S[0] = calculate_optimal_selectability(F[0], T, C, beta, gamma)
+        
+        # Evolution of selectability
+        for t in range(1, len(node_dynamics)):
+            S[t] = calculate_selectability_evolution(
+                S_current=S[t-1],
+                F=F[t-1],
+                T=T,
+                C=C,
+                beta=beta,
+                gamma=gamma
+            )
+            S_optimal[t] = calculate_optimal_selectability(F[t-1], T, C, beta, gamma)
+        
+        # Calculate steady-state distribution
+        P_steady = calculate_steady_state_distribution(S, S_optimal, eta=0.1, sigma=0.01)
+        
+        # Store results
+        results['selectability'] = {
+            'time_series': S.tolist(),
+            'optimal': S_optimal.tolist(),
+            'steady_state': P_steady.tolist(),
+            'mean': float(np.mean(S)),
+            'variance': float(np.var(S)),
+            'max_achieved': float(np.max(S)),
+            'theoretical_max': float(beta * np.power(C, gamma))
         }
         
-        # 2. Blanket Selectability
-        if blanket:
-            blanket_dynamics = node_values[:, blanket]
-            results['blanket'] = {
-                'autonomy': calculate_autonomy(np.mean(blanket_dynamics, axis=1)),
-                'adaptability': calculate_adaptability(np.mean(blanket_dynamics, axis=1)),
-                'coherence': calculate_coherence(np.mean(blanket_dynamics, axis=1)),
-                'internal_complexity': calculate_sample_entropy(np.mean(blanket_dynamics, axis=1))
-            }
-            
-            # 3. Node-Blanket Relationship
-            results['relationship'] = {
-                'information_flow': calculate_information_flow(node_dynamics, 
-                                                            np.mean(blanket_dynamics, axis=1)),
-                'time_delayed_mi': calculate_time_delayed_mi(node_dynamics, 
-                                                          np.mean(blanket_dynamics, axis=1)),
-                'transitions': analyze_node_transitions(node_dynamics, blanket_dynamics, 
-                                                     graph_matrix[node])
-            }
-            
-            # 4. Multi-scale Analysis
-            scales = [2, 3, 4]
-            results['multi_scale'] = {
-                'node': [calculate_sample_entropy(coarse_grain_time_series(node_dynamics, scale))
-                        for scale in scales],
-                'blanket': [calculate_sample_entropy(coarse_grain_time_series(
-                    np.mean(blanket_dynamics, axis=1), scale))
-                    for scale in scales]
-            }
+        # Calculate selectability derivative statistics
+        derivatives = np.array([
+            calculate_selectability_derivative(dF, T, C, beta, gamma)
+            for dF in delta_F
+        ])
+        
+        results['derivatives'] = {
+            'mean': float(np.mean(derivatives)),
+            'std': float(np.std(derivatives)),
+            'max': float(np.max(derivatives)),
+            'min': float(np.min(derivatives))
+        }
+        
+        # Analyze blanket if available
+        if blanket_nodes:
+            try:
+                blanket_dynamics = node_values[:, blanket_nodes]
+                blanket_mean = np.mean(blanket_dynamics, axis=1)
+                
+                # Calculate blanket free energy and complexity
+                blanket_dF = np.abs(np.diff(blanket_mean))
+                blanket_F = np.cumsum(blanket_dF)
+                blanket_C = len(blanket_nodes) / len(graph_matrix)
+                
+                # Calculate blanket selectability
+                blanket_S = np.zeros(len(blanket_mean))
+                blanket_S_optimal = np.zeros(len(blanket_mean))
+                
+                blanket_S[0] = calculate_optimal_selectability(
+                    blanket_F[0], T, blanket_C, beta, gamma
+                )
+                
+                for t in range(1, len(blanket_mean)):
+                    blanket_S[t] = calculate_selectability_evolution(
+                        S_current=blanket_S[t-1],
+                        F=blanket_F[t-1],
+                        T=T,
+                        C=blanket_C,
+                        beta=beta,
+                        gamma=gamma
+                    )
+                    blanket_S_optimal[t] = calculate_optimal_selectability(
+                        blanket_F[t-1], T, blanket_C, beta, gamma
+                    )
+                
+                results['blanket_selectability'] = {
+                    'time_series': blanket_S.tolist(),
+                    'optimal': blanket_S_optimal.tolist(),
+                    'mean': float(np.mean(blanket_S)),
+                    'variance': float(np.var(blanket_S)),
+                    'max_achieved': float(np.max(blanket_S)),
+                    'theoretical_max': float(beta * np.power(blanket_C, gamma))
+                }
+            except Exception as e:
+                logger.error(f"Error analyzing blanket for node {node}: {str(e)}")
         
         return results
         
@@ -94,69 +226,60 @@ def analyze_node_selectability(node_values: np.ndarray,
         return {}
 
 def analyze_network_selectability(node_values: np.ndarray,
-                                graph_matrix: np.ndarray) -> Dict:
-    """Analyze network-level selectability."""
+                                graph_matrix: np.ndarray,
+                                T: float = 1.0,
+                                beta: float = 1.0,
+                                gamma: float = 1.0) -> Dict:
+    """Analyze network-level selectability using VFE framework."""
     try:
         results = {}
         
-        # 1. Global Selectability Dynamics
-        window_size = min(20, len(node_values) // 10)
-        temporal_metrics = []
+        # Calculate network-wide free energy
+        network_mean = np.mean(node_values, axis=1)
+        delta_F_network = np.abs(np.diff(network_mean))
+        F_network = np.cumsum(delta_F_network)
         
-        for t in range(window_size, len(node_values), window_size // 2):
-            window = node_values[t-window_size:t]
-            
-            # Calculate network-wide metrics for this window
-            metrics = {
-                'time': t,
-                'autonomy': float(calculate_autonomy(np.mean(window, axis=1))),
-                'adaptability': float(calculate_adaptability(np.mean(window, axis=1))),
-                'coherence': float(calculate_coherence(np.mean(window, axis=1))),
-                'network_variance': float(np.var(window)),
-                'network_sync': float(np.mean(np.abs(np.corrcoef(window.T))))
-            }
-            temporal_metrics.append(metrics)
-            
-        results['temporal_metrics'] = temporal_metrics
-        
-        # 2. Node-level Transitions
-        transitions = {}
-        for node in range(len(graph_matrix)):
-            node_transitions = analyze_node_transitions(
-                node_values[:, node],
-                node_values,
-                graph_matrix[node]
-            )
-            transitions[str(node)] = node_transitions
-            
-        results['transitions'] = transitions
-        
-        # 3. Network-wide Metrics
+        # Calculate network complexity
         G = nx.from_numpy_array(graph_matrix)
-        results['metrics'] = {
-            'efficiency': float(nx.global_efficiency(G)),
-            'modularity': float(calculate_modularity(G)),
-            'hierarchy': float(calculate_hierarchy_score(G)),
-            'mean_autonomy': float(np.mean([calculate_autonomy(node_values[:, i]) 
-                                          for i in range(node_values.shape[1])])),
-            'mean_adaptability': float(np.mean([calculate_adaptability(node_values[:, i]) 
-                                              for i in range(node_values.shape[1])])),
-            'mean_coherence': float(np.mean([calculate_coherence(node_values[:, i]) 
-                                           for i in range(node_values.shape[1])]))
-        }
+        C_network = nx.density(G)  # Use network density as complexity measure
         
-        # 4. Temporal Evolution Analysis
-        results['temporal_evolution'] = {
-            'network_autonomy': [float(calculate_autonomy(node_values[t:t+window_size].mean(axis=1))) 
-                               for t in range(0, len(node_values)-window_size, window_size//2)],
-            'network_adaptability': [float(calculate_adaptability(node_values[t:t+window_size].mean(axis=1))) 
-                                   for t in range(0, len(node_values)-window_size, window_size//2)],
-            'network_coherence': [float(calculate_coherence(node_values[t:t+window_size].mean(axis=1))) 
-                                for t in range(0, len(node_values)-window_size, window_size//2)]
-        }
+        # Calculate network selectability
+        S_network = np.zeros(len(network_mean))
+        S_optimal = np.zeros(len(network_mean))
         
-        logger.info(f"Generated {len(temporal_metrics)} temporal metrics")
-        logger.info(f"Analyzed transitions for {len(transitions)} nodes")
+        # Initialize
+        S_network[0] = calculate_optimal_selectability(
+            F_network[0], T, C_network, beta, gamma
+        )
+        
+        # Evolution
+        for t in range(1, len(network_mean)):
+            S_network[t] = calculate_selectability_evolution(
+                S_current=S_network[t-1],
+                F=F_network[t-1],
+                T=T,
+                C=C_network,
+                beta=beta,
+                gamma=gamma
+            )
+            S_optimal[t] = calculate_optimal_selectability(
+                F_network[t-1], T, C_network, beta, gamma
+            )
+        
+        # Calculate steady-state distribution
+        P_steady = calculate_steady_state_distribution(
+            S_network, S_optimal, eta=0.1, sigma=0.01
+        )
+        
+        results['network_selectability'] = {
+            'time_series': S_network.tolist(),
+            'optimal': S_optimal.tolist(),
+            'steady_state': P_steady.tolist(),
+            'mean': float(np.mean(S_network)),
+            'variance': float(np.var(S_network)),
+            'max_achieved': float(np.max(S_network)),
+            'theoretical_max': float(beta * np.power(C_network, gamma))
+        }
         
         return results
         
@@ -306,43 +429,127 @@ def generate_selectability_visualizations(results: Dict, output_dir: Path) -> No
         logger.error(f"Error generating selectability visualizations: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
 
+def validate_simulation_data(data: dict) -> tuple[bool, str]:
+    """Validate simulation data structure."""
+    if not isinstance(data, dict):
+        return False, "Data is not a dictionary"
+    
+    # Check if data is nested
+    if 'simulation_data' in data:
+        data = data['simulation_data']
+    
+    # Check required fields with alternative names
+    required_fields = {
+        'node_values': ['node_values'],
+        'adjacency_matrix': ['adjacency_matrix', 'graph_matrix']  # Accept either name
+    }
+    
+    missing = []
+    for field, alternatives in required_fields.items():
+        if not any(alt in data for alt in alternatives):
+            missing.append(field)
+    
+    if missing:
+        return False, f"Missing required fields: {missing}"
+    
+    # Validate data types
+    try:
+        node_values = np.array(data['node_values'])
+        # Get matrix using either name
+        matrix_key = 'graph_matrix' if 'graph_matrix' in data else 'adjacency_matrix'
+        adj_matrix = np.array(data[matrix_key])
+        
+        if len(node_values.shape) != 2:
+            return False, f"Invalid node_values shape: {node_values.shape}"
+            
+        if len(adj_matrix.shape) != 2 or adj_matrix.shape[0] != adj_matrix.shape[1]:
+            return False, f"Invalid {matrix_key} shape: {adj_matrix.shape}"
+            
+    except Exception as e:
+        return False, f"Error converting data to arrays: {str(e)}"
+    
+    return True, "Data valid"
+
 def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
     """Analyze simulation results for selectability patterns."""
     try:
         simulation_files = list(input_dir.glob("simulation_results_*.json"))
         if not simulation_files:
-            logger.error("No simulation files found")
+            logger.error("No simulation files found in directory: %s", input_dir)
             return
+            
+        logger.info(f"Found {len(simulation_files)} simulation files to analyze")
             
         for sim_file in simulation_files:
             try:
-                logger.info(f"Analyzing results in {sim_file}")
+                logger.info(f"Processing: {sim_file.name}")
                 
-                # Load and validate data
-                node_values, graph_matrix, data = load_and_validate_data(sim_file)
+                # Load data with detailed error checking
+                try:
+                    with open(sim_file, 'r') as f:
+                        raw_data = json.load(f)
+                        logger.info(f"Data keys found: {list(raw_data.keys())}")
+                except json.JSONDecodeError as e:
+                    logger.error(f"JSON decode error in {sim_file.name}: {str(e)}")
+                    continue
+                except Exception as e:
+                    logger.error(f"Error loading {sim_file.name}: {str(e)}")
+                    continue
+
+                # Validate data
+                valid, message = validate_simulation_data(raw_data)
+                if not valid:
+                    logger.error(f"Invalid data in {sim_file.name}: {message}")
+                    continue
+                
+                # Extract data from nested structure if necessary
+                if 'simulation_data' in raw_data:
+                    raw_data = raw_data['simulation_data']
+                
+                # Convert data to numpy arrays with flexible key names
+                try:
+                    node_values = np.array(raw_data['node_values'])
+                    # Use graph_matrix if available, otherwise use adjacency_matrix
+                    matrix_key = 'graph_matrix' if 'graph_matrix' in raw_data else 'adjacency_matrix'
+                    graph_matrix = np.array(raw_data[matrix_key])
+                    logger.info(f"Using {matrix_key} for network structure")
+                except Exception as e:
+                    logger.error(f"Error converting data to numpy arrays: {str(e)}")
+                    continue
+
+                # Extract parameters and create output directory
                 params = extract_simulation_params(sim_file)
-                
-                # Create output directory
                 analysis_dir = output_dir / f"p{params['p']:.2f}_n{params['n']}"
                 select_dir = analysis_dir / "selectability"
                 select_dir.mkdir(parents=True, exist_ok=True)
                 
+                logger.info(f"Analyzing network with {graph_matrix.shape[0]} nodes")
+
                 # Get Markov blankets
                 mb = MarkovBlanket(graph_matrix)
-                blankets = mb.define_blankets()
+                blankets = mb.get_all_blankets()
                 
                 # Network-level Analysis
                 network_results = analyze_network_selectability(node_values, graph_matrix)
                 
                 # Node-level Analysis
                 node_results = {}
-                for node in range(len(graph_matrix)):
-                    node_results[str(node)] = analyze_node_selectability(
-                        node_values=node_values,
-                        graph_matrix=graph_matrix,
-                        node=node,
-                        blanket=blankets.get(node, [])
-                    )
+                n_nodes = graph_matrix.shape[0]
+                
+                for node in range(n_nodes):
+                    try:
+                        # Get blanket for this node
+                        node_blanket = blankets.get(node, {'internal': set(), 'external': set()})
+                        
+                        node_results[str(node)] = analyze_node_selectability(
+                            node_values=node_values,
+                            graph_matrix=graph_matrix,
+                            node=node,
+                            blanket=node_blanket
+                        )
+                    except Exception as e:
+                        logger.error(f"Error analyzing node {node}: {str(e)}")
+                        node_results[str(node)] = {}
                     
                 # Combine results
                 results = {
@@ -360,15 +567,15 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
                     json.dump(convert_to_serializable(results), f, indent=2)
                 logger.info(f"Results saved to {results_file}")
                 
-                logger.info(f"Analysis complete for {sim_file}")
+                logger.info(f"Analysis complete for {sim_file.name}")
                 
             except Exception as e:
-                logger.error(f"Error processing {sim_file}: {str(e)}")
+                logger.error(f"Error processing {sim_file.name}: {str(e)}")
                 logger.error(f"Traceback: {traceback.format_exc()}")
                 continue
                 
     except Exception as e:
-        logger.error(f"Error in analysis: {str(e)}")
+        logger.error(f"Fatal error in analysis: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
 
 def main():
@@ -376,8 +583,14 @@ def main():
     logger.info("Starting Selectability Analysis")
     
     try:
+        # Validate directories
+        if not INPUT_DIR.exists():
+            logger.error(f"Input directory does not exist: {INPUT_DIR}")
+            return 1
+            
         # Create output directory
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        logger.info(f"Output directory: {OUTPUT_DIR}")
         
         # Run analysis
         start_time = time.time()

@@ -28,19 +28,16 @@ project_root = Path(__file__).resolve().parent.parent
 sys.path.append(str(project_root))
 
 import numpy as np
-import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 import json
 import logging
-from typing import Dict, List, Union, Optional
-from glob import glob
+from typing import Dict, List, Optional
 
 # Import only the methods we actually use
 from Methods.dysfunction_methods import (
     analyze_blanket_dysfunction,
     plot_dysfunction_analysis,
-    calculate_dysfunction_index,
     analyze_temporal_dysfunction
 )
 

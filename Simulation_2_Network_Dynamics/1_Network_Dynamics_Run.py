@@ -47,8 +47,8 @@ SIM_CONFIG = SimulationConfig(
 )
 
 # Simulation parameters
-NODE_COUNTS = [10]
-CONNECT_FRAC = [.2]
+NODE_COUNTS = [10, 20, 30]
+CONNECT_FRAC = [.2, .4]
 SEED = 2024
 NUM_THREADS = 8
 

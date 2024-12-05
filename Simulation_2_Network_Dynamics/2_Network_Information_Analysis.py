@@ -8,7 +8,7 @@ import traceback
 from tqdm import tqdm
 import matplotlib.pyplot as plt
 import seaborn as sns
-from typing import Dict, List, Tuple
+from typing import Dict
 from scipy.stats import pearsonr, spearmanr, friedmanchisquare, wilcoxon
 import pandas as pd
 
@@ -18,12 +18,8 @@ sys.path.append(str(project_root))
 
 from Methods.utilities import load_simulation_data
 from Methods.information_theory.estimators import (
-    kraskov_estimator,
-    gaussian_estimator,
-    calculate_mutual_information,
     calculate_transfer_entropy,
-    compare_estimators,
-    preprocess_data
+    compare_estimators
 )
 
 # Configure logging

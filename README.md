@@ -16,6 +16,10 @@ The framework provides insights into:
 - Boundary formation and maintenance
 - Adaptive perturbation and recovery strategies
 
+## Installation
+
+For detailed installation instructions and technical documentation, please refer to the [Technical README](Technical_README.md).
+
 ## Key Features
 
 - **Network Dynamics**: Simulate and visualize the evolution of complex networks, capturing the dynamics of boundary formation and maintenance.

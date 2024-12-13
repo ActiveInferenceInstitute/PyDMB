@@ -122,8 +122,8 @@ The analysis produces several key metrics stored in `metrics.json`:
 ### Basic Installation
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/PyDMB.git
-cd PyDMB
+git clone https://github.com/ActiveInferenceInstitute/pydmb.git
+cd pydmb
 
 # Create and activate virtual environment (recommended)
 python -m venv venv

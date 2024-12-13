@@ -90,10 +90,10 @@ def preprocess_data(x: np.ndarray, y: np.ndarray) -> Tuple[np.ndarray, np.ndarra
         
         if len(x) < 2 or len(y) < 2:
             return np.array([]), np.array([])
-            
-        # Normalize data
-        x = (x - np.mean(x)) / (np.std(x) + 1e-10)
-        y = (y - np.mean(y)) / (np.std(y) + 1e-10)
+        
+        # Scale to [0,1] instead of z-score to preserve temporal structure
+        x = (x - np.min(x)) / (np.max(x) - np.min(x) + 1e-10)
+        y = (y - np.min(y)) / (np.max(y) - np.min(y) + 1e-10)
         
         return x, y
         
@@ -121,11 +121,33 @@ def calculate_mutual_information(x: np.ndarray, y: np.ndarray, k: int = 3) -> fl
 
 def calculate_transfer_entropy(source: np.ndarray, 
                              target: np.ndarray,
-                             delay: int = 1) -> float:
-    """Calculate transfer entropy from source to target."""
+                             delay: int = 1,
+                             k: int = 3) -> float:
+    """Calculate transfer entropy from source to target using KSG estimator.
+    
+    TE = H(target_future | target_past) - H(target_future | target_past, source_past)
+    where H is the entropy and | denotes conditioning.
+    
+    Parameters:
+        source: Source time series
+        target: Target time series
+        delay: Time delay for transfer entropy calculation
+        k: Number of nearest neighbors for KSG estimator
+        
+    Returns:
+        float: Estimated transfer entropy value
+    """
     try:
-        # Preprocess data
-        source, target = preprocess_data(source, target)
+        # Ensure numpy arrays
+        source = np.asarray(source, dtype=np.float64).flatten()
+        target = np.asarray(target, dtype=np.float64).flatten()
+        
+        # Remove any NaN or Inf values
+        valid_idx = ~(np.isnan(source) | np.isnan(target) | 
+                     np.isinf(source) | np.isinf(target))
+        source = source[valid_idx]
+        target = target[valid_idx]
+        
         if len(source) < delay + 2 or len(target) < delay + 2:
             return 0.0
             
@@ -140,12 +162,37 @@ def calculate_transfer_entropy(source: np.ndarray,
         target_future = target_future[:min_len]
         target_past = target_past[:min_len]
         
-        # Stack data for joint and marginal distributions
-        joint_data = np.column_stack([target_future, target_past, source_past])
-        marginal_data = np.column_stack([target_past, source_past])
+        # Normalize each component separately to preserve relationships
+        source_past = (source_past - np.mean(source_past)) / (np.std(source_past) + 1e-10)
+        target_future = (target_future - np.mean(target_future)) / (np.std(target_future) + 1e-10)
+        target_past = (target_past - np.mean(target_past)) / (np.std(target_past) + 1e-10)
         
-        # Calculate transfer entropy using Gaussian assumption
-        te = calculate_gaussian_te(joint_data, marginal_data)
+        # Stack data for spaces
+        joint_space = np.column_stack([target_future, target_past, source_past])
+        marginal_space = np.column_stack([target_future, target_past])
+        past_space = np.column_stack([target_past, source_past])
+        
+        # Build KD-trees with max-norm distance (p=inf)
+        joint_tree = KDTree(joint_space)
+        marginal_tree = KDTree(marginal_space)
+        past_tree = KDTree(past_space)
+        
+        # Find k-nearest neighbors in joint space using max-norm
+        distances_joint, _ = joint_tree.query(joint_space, k=k+1, p=float('inf'))
+        epsilon = distances_joint[:, k] * 1.01  # Small correction factor
+        
+        # Count points within epsilon in different spaces using max-norm
+        n_joint = np.array([len(joint_tree.query_ball_point(point, eps, p=float('inf'))) 
+                          for point, eps in zip(joint_space, epsilon)])
+        n_marginal = np.array([len(marginal_tree.query_ball_point(point[:2], eps, p=float('inf')))
+                            for point, eps in zip(joint_space, epsilon)])
+        n_past = np.array([len(past_tree.query_ball_point(point[1:], eps, p=float('inf')))
+                         for point, eps in zip(joint_space, epsilon)])
+        
+        # Calculate transfer entropy using KSG estimator
+        # TE = H(target_future | target_past) - H(target_future | target_past, source_past)
+        # = digamma(k) + mean[digamma(n_past) - digamma(n_joint) + digamma(n_marginal)]
+        te = (digamma(k) + np.mean(digamma(n_past) - digamma(n_joint) + digamma(n_marginal)))
         
         return float(max(0.0, te))
         
@@ -182,7 +229,8 @@ def calculate_gaussian_te(joint_data: np.ndarray,
 
 def calculate_information_flow(node: np.ndarray, 
                              internal: np.ndarray, 
-                             external: np.ndarray) -> Dict:
+                             external: np.ndarray,
+                             max_delay: int = 5) -> Dict:
     """Calculate information flow between node and its Markov blanket components."""
     try:
         # Preprocess data
@@ -194,24 +242,61 @@ def calculate_information_flow(node: np.ndarray,
         internal_mean = np.mean(internal, axis=1)
         external_mean = np.mean(external, axis=1)
         
-        # Calculate information flows
+        # Calculate information flows at multiple delays
         flow_metrics = {
-            'node_to_internal': calculate_transfer_entropy(node.flatten(), internal_mean),
-            'internal_to_node': calculate_transfer_entropy(internal_mean, node.flatten()),
-            'node_to_external': calculate_transfer_entropy(node.flatten(), external_mean),
-            'external_to_node': calculate_transfer_entropy(external_mean, node.flatten()),
-            'internal_to_external': calculate_transfer_entropy(internal_mean, external_mean),
-            'external_to_internal': calculate_transfer_entropy(external_mean, internal_mean)
+            'node_to_internal': [],
+            'internal_to_node': [],
+            'node_to_external': [],
+            'external_to_node': [],
+            'internal_to_external': [],
+            'external_to_internal': []
         }
         
-        # Calculate net flows
-        flow_metrics.update({
-            'net_node_internal': flow_metrics['node_to_internal'] - flow_metrics['internal_to_node'],
-            'net_node_external': flow_metrics['node_to_external'] - flow_metrics['external_to_node'],
-            'net_internal_external': flow_metrics['internal_to_external'] - flow_metrics['external_to_internal']
+        # Calculate TE for each delay
+        for delay in range(1, max_delay + 1):
+            flow_metrics['node_to_internal'].append(
+                calculate_transfer_entropy(node.flatten(), internal_mean, delay=delay))
+            flow_metrics['internal_to_node'].append(
+                calculate_transfer_entropy(internal_mean, node.flatten(), delay=delay))
+            flow_metrics['node_to_external'].append(
+                calculate_transfer_entropy(node.flatten(), external_mean, delay=delay))
+            flow_metrics['external_to_node'].append(
+                calculate_transfer_entropy(external_mean, node.flatten(), delay=delay))
+            flow_metrics['internal_to_external'].append(
+                calculate_transfer_entropy(internal_mean, external_mean, delay=delay))
+            flow_metrics['external_to_internal'].append(
+                calculate_transfer_entropy(external_mean, internal_mean, delay=delay))
+        
+        # Use maximum TE across delays
+        result = {
+            'node_to_internal': max(flow_metrics['node_to_internal']),
+            'internal_to_node': max(flow_metrics['internal_to_node']),
+            'node_to_external': max(flow_metrics['node_to_external']),
+            'external_to_node': max(flow_metrics['external_to_node']),
+            'internal_to_external': max(flow_metrics['internal_to_external']),
+            'external_to_internal': max(flow_metrics['external_to_internal'])
+        }
+        
+        # Add delay information
+        result.update({
+            'optimal_delays': {
+                'node_to_internal': np.argmax(flow_metrics['node_to_internal']) + 1,
+                'internal_to_node': np.argmax(flow_metrics['internal_to_node']) + 1,
+                'node_to_external': np.argmax(flow_metrics['node_to_external']) + 1,
+                'external_to_node': np.argmax(flow_metrics['external_to_node']) + 1,
+                'internal_to_external': np.argmax(flow_metrics['internal_to_external']) + 1,
+                'external_to_internal': np.argmax(flow_metrics['external_to_internal']) + 1
+            }
         })
         
-        return flow_metrics
+        # Calculate net flows using maximum values
+        result.update({
+            'net_node_internal': result['node_to_internal'] - result['internal_to_node'],
+            'net_node_external': result['node_to_external'] - result['external_to_node'],
+            'net_internal_external': result['internal_to_external'] - result['external_to_internal']
+        })
+        
+        return result
         
     except Exception as e:
         logger.error(f"Error calculating information flow: {str(e)}")
@@ -224,8 +309,16 @@ def calculate_information_flow(node: np.ndarray,
             'external_to_internal': 0.0,
             'net_node_internal': 0.0,
             'net_node_external': 0.0,
-            'net_internal_external': 0.0
-        } 
+            'net_internal_external': 0.0,
+            'optimal_delays': {
+                'node_to_internal': 1,
+                'internal_to_node': 1,
+                'node_to_external': 1,
+                'external_to_node': 1,
+                'internal_to_external': 1,
+                'external_to_internal': 1
+            }
+        }
 
 def gaussian_estimator(x: np.ndarray, y: np.ndarray) -> float:
     """Calculate mutual information using Gaussian assumption.
@@ -287,6 +380,56 @@ def gaussian_estimator(x: np.ndarray, y: np.ndarray) -> float:
         logger.error(f"Error in Gaussian estimator: {str(e)}")
         return 0.0
 
+def binned_estimator(x: np.ndarray, y: np.ndarray, n_bins: int = 20) -> float:
+    """Calculate mutual information using binning method.
+    
+    Parameters:
+        x: First variable time series
+        y: Second variable time series
+        n_bins: Number of bins for discretization
+        
+    Returns:
+        float: Estimated mutual information value
+    """
+    try:
+        # Ensure arrays are 1D
+        x = np.asarray(x).flatten()
+        y = np.asarray(y).flatten()
+        
+        if len(x) != len(y) or len(x) < 2:
+            return 0.0
+            
+        # Create discretizer for each variable
+        x_disc = KBinsDiscretizer(n_bins=n_bins, encode='ordinal', strategy='uniform')
+        y_disc = KBinsDiscretizer(n_bins=n_bins, encode='ordinal', strategy='uniform')
+        
+        # Discretize the data
+        x_binned = x_disc.fit_transform(x.reshape(-1, 1)).flatten()
+        y_binned = y_disc.fit_transform(y.reshape(-1, 1)).flatten()
+        
+        # Calculate joint and marginal probabilities
+        xy_counts = np.zeros((n_bins, n_bins))
+        for i, j in zip(x_binned.astype(int), y_binned.astype(int)):
+            xy_counts[i, j] += 1
+            
+        # Convert to probabilities
+        pxy = xy_counts / len(x)
+        px = pxy.sum(axis=1)
+        py = pxy.sum(axis=0)
+        
+        # Calculate MI
+        mi = 0.0
+        for i in range(n_bins):
+            for j in range(n_bins):
+                if pxy[i,j] > 0 and px[i] > 0 and py[j] > 0:
+                    mi += pxy[i,j] * np.log(pxy[i,j] / (px[i] * py[j]))
+                    
+        return float(max(0.0, mi))
+        
+    except Exception as e:
+        logger.error(f"Error in binned estimator: {str(e)}")
+        return 0.0
+
 def compare_estimators(x: np.ndarray, y: np.ndarray, k: int = 3) -> Dict[str, float]:
     """Compare different MI estimators on the same data.
     
@@ -299,16 +442,23 @@ def compare_estimators(x: np.ndarray, y: np.ndarray, k: int = 3) -> Dict[str, fl
         Dict containing MI estimates from different estimators
     """
     try:
-        # Preprocess data
-        x, y = preprocess_data(x, y)
-        if len(x) == 0 or len(y) == 0:
+        # Preprocess data with minimal normalization
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        
+        # Remove any NaN or Inf values
+        valid_idx = ~(np.isnan(x) | np.isnan(y) | np.isinf(x) | np.isinf(y))
+        x = x[valid_idx]
+        y = y[valid_idx]
+        
+        if len(x) < 2 or len(y) < 2:
             return {'kraskov': 0.0, 'gaussian': 0.0, 'binned': 0.0}
             
         # Calculate MI using different estimators
         results = {
             'kraskov': kraskov_estimator(x, y, k),
             'gaussian': gaussian_estimator(x, y),
-            'binned': calculate_mutual_information(x, y)
+            'binned': binned_estimator(x, y, n_bins=min(20, len(x)//10))
         }
         
         # Add comparison metrics

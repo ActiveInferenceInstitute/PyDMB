@@ -1,14 +1,14 @@
 import numpy as np
 import networkx as nx
 import logging
-from typing import Dict, List, Tuple, Set
+from typing import Dict, List, Tuple, Set, Optional, Any, Union
 from .information_theory.time_series import calculate_mi_timeseries
 import traceback
 
 logger = logging.getLogger(__name__)
 
 """
-Markov Blanket Analysis Methods
+Markov Blanket Analysis Methods.
 
 This module implements methods for identifying and analyzing Markov blankets in dynamical networks.
 A Markov blanket consists of three distinct sets:
@@ -39,45 +39,47 @@ class MarkovBlanket:
         adjacency_matrix (np.ndarray): Binary matrix where entry (i,j) indicates edge i→j
         
     Attributes:
-        _adjacency_matrix (np.ndarray): Stored adjacency matrix
-        _blankets (dict): Cached blanket structures for each node
+        adjacency_matrix (np.ndarray): Stored adjacency matrix
+        graph (nx.Graph): NetworkX graph representation
+        n_nodes (int): Number of nodes in the network
+        _blankets (Dict[int, Dict[str, Set[int]]]): Cached blanket structures for each node
     """
     
-    def __init__(self, adjacency_matrix: np.ndarray):
+    def __init__(self, adjacency_matrix: np.ndarray) -> None:
         """Initialize MarkovBlanket with network adjacency matrix."""
         self.adjacency_matrix = np.array(adjacency_matrix)
         self.graph = nx.from_numpy_array(self.adjacency_matrix)
         self.n_nodes = len(adjacency_matrix)
-        self._blankets = {}
+        self._blankets: Dict[int, Dict[str, Set[int]]] = {}
         self._initialize_blankets()
         logger.info("MarkovBlanket instance created.")
         
-    def _initialize_blankets(self):
+    def _initialize_blankets(self) -> None:
         """Pre-compute all blankets for each node."""
         try:
             for node in range(self.n_nodes):
                 # 1. Internal set - just the focal node
-                internal = {node}
+                internal: Set[int] = {node}
                 
                 # 2. Blanket set
                 # First get direct contacts
-                direct_contacts = set(np.where(self.adjacency_matrix[node] > 0)[0])
+                direct_contacts: Set[int] = set(np.where(self.adjacency_matrix[node] > 0)[0])
                 
                 # Then get co-parents of these contacts
-                coparents = set()
+                coparents: Set[int] = set()
                 for contact in direct_contacts:
                     # Get all nodes that connect to this contact
                     coparents.update(np.where(self.adjacency_matrix[:, contact] > 0)[0])
                 
                 # Combine direct contacts and coparents to form blanket
-                blanket = direct_contacts | coparents
+                blanket: Set[int] = direct_contacts | coparents
                 
                 # Remove internal node from blanket if present
                 blanket -= internal
                 
                 # 3. External set - all remaining nodes
-                all_nodes = set(range(self.n_nodes))
-                external = all_nodes - internal - blanket
+                all_nodes: Set[int] = set(range(self.n_nodes))
+                external: Set[int] = all_nodes - internal - blanket
                 
                 # Validate the partition
                 total_nodes = len(internal) + len(blanket) + len(external)
@@ -105,19 +107,43 @@ class MarkovBlanket:
             logger.error(f"Error initializing blankets: {str(e)}")
             logger.error(f"Traceback: {traceback.format_exc()}")
             
-    def get_blanket(self, node: int) -> Dict[str, set]:
-        """Get pre-computed partition (internal, blanket, external) for node."""
+    def get_blanket(self, node: int) -> Dict[str, Set[int]]:
+        """
+        Get pre-computed partition (internal, blanket, external) for node.
+        
+        Args:
+            node (int): Target node index
+            
+        Returns:
+            Dict[str, Set[int]]: Dictionary containing internal, blanket, and external sets
+        """
         return self._blankets.get(node, {'internal': {node}, 'blanket': set(), 'external': set()})
     
-    def get_blanket_metrics(self, node: int) -> Dict:
-        """Get comprehensive metrics for a node's blanket."""
+    def get_blanket_metrics(self, node: int) -> Dict[str, Any]:
+        """
+        Get comprehensive metrics for a node's blanket.
+        
+        Args:
+            node (int): Target node index
+            
+        Returns:
+            Dict[str, Any]: Dictionary containing various blanket metrics including:
+                - internal_nodes: List of internal nodes
+                - external_nodes: List of external nodes
+                - size: Size of internal set
+                - external_size: Size of external set
+                - total_size: Total number of nodes
+                - density: Graph density (if applicable)
+                - efficiency: Global efficiency (if applicable)
+                - clustering: Average clustering coefficient (if applicable)
+        """
         try:
             blanket = self.get_blanket(node)
             internal = blanket['internal']
             external = blanket['external']
             
             # Basic metrics that don't require graph operations
-            metrics = {
+            metrics: Dict[str, Any] = {
                 'internal_nodes': list(internal),
                 'external_nodes': list(external),
                 'size': len(internal),
@@ -156,7 +182,12 @@ class MarkovBlanket:
             }
             
     def get_all_blankets(self) -> Dict[int, Dict[str, Set[int]]]:
-        """Get Markov blankets for all nodes in the network."""
+        """
+        Get Markov blankets for all nodes in the network.
+        
+        Returns:
+            Dict[int, Dict[str, Set[int]]]: Dictionary mapping nodes to their blanket structures
+        """
         try:
             if self._blankets is None:  # If not cached
                 self._blankets = {}
@@ -173,20 +204,36 @@ class MarkovBlanket:
             return {i: {'internal': set(), 'external': set()} for i in range(self.n_nodes)}
             
     def get_blanket_subgraph(self, node: int) -> nx.Graph:
-        """Get subgraph induced by a node's Markov blanket."""
+        """
+        Get subgraph induced by a node's Markov blanket.
+        
+        Args:
+            node (int): Target node index
+            
+        Returns:
+            nx.Graph: NetworkX graph of the blanket subgraph
+        """
         try:
             blanket = self.get_blanket(node)
-            return self.graph.subgraph(blanket).copy()
+            return self.graph.subgraph(blanket['internal'] | blanket['blanket']).copy()
             
         except Exception as e:
             logger.error(f"Error getting blanket subgraph for node {node}: {str(e)}")
             return nx.Graph()  # Return empty graph on error
             
-    def get_blanket_relationships(self) -> Dict:
-        """Analyze relationships between different Markov blankets."""
+    def get_blanket_relationships(self) -> Dict[int, Dict[int, Dict[str, float]]]:
+        """
+        Analyze relationships between different Markov blankets.
+        
+        Returns:
+            Dict[int, Dict[int, Dict[str, float]]]: Dictionary containing pairwise blanket relationships with metrics:
+                - overlap: Number of shared nodes
+                - overlap_ratio: Ratio of shared nodes to total nodes
+                - distance: Shortest path length between blankets
+        """
         try:
             blankets = self.get_all_blankets()
-            relationships = {}
+            relationships: Dict[int, Dict[int, Dict[str, float]]] = {}
             
             for node1 in blankets:
                 relationships[node1] = {}
@@ -198,9 +245,9 @@ class MarkovBlanket:
                         overlap = len(blanket1 & blanket2)
                         
                         relationships[node1][node2] = {
-                            'overlap': overlap,
-                            'overlap_ratio': overlap / len(blanket1 | blanket2),
-                            'distance': nx.shortest_path_length(self.graph, node1, node2)
+                            'overlap': float(overlap),
+                            'overlap_ratio': float(overlap / len(blanket1 | blanket2)),
+                            'distance': float(nx.shortest_path_length(self.graph, node1, node2))
                         }
                         
             return relationships
@@ -210,16 +257,25 @@ class MarkovBlanket:
             return {}
 
 def analyze_blanket_structure(blankets: Dict[int, List[int]], 
-                            graph_matrix: np.ndarray) -> Dict:
-    """Analyze structural properties of Markov blankets."""
+                            graph_matrix: np.ndarray) -> Dict[str, Dict[str, float]]:
+    """
+    Analyze structural properties of Markov blankets.
+    
+    Args:
+        blankets (Dict[int, List[int]]): Dictionary mapping nodes to their blanket members
+        graph_matrix (np.ndarray): Adjacency matrix of the network
+        
+    Returns:
+        Dict[str, Dict[str, float]]: Dictionary containing structural metrics for each blanket
+    """
     try:
         G = nx.from_numpy_array(graph_matrix)
-        results = {}
+        results: Dict[str, Dict[str, float]] = {}
         
         for node, blanket in blankets.items():
             if not blanket:
                 results[str(node)] = {
-                    'size': 0,
+                    'size': 0.0,
                     'density': 0.0,
                     'clustering': 0.0,
                     'efficiency': 0.0
@@ -228,10 +284,10 @@ def analyze_blanket_structure(blankets: Dict[int, List[int]],
                 
             blanket_subgraph = G.subgraph(blanket)
             results[str(node)] = {
-                'size': len(blanket),
-                'density': nx.density(blanket_subgraph),
-                'clustering': nx.average_clustering(blanket_subgraph) if len(blanket) > 2 else 0.0,
-                'efficiency': nx.global_efficiency(blanket_subgraph) if len(blanket) > 1 else 0.0
+                'size': float(len(blanket)),
+                'density': float(nx.density(blanket_subgraph)),
+                'clustering': float(nx.average_clustering(blanket_subgraph) if len(blanket) > 2 else 0.0),
+                'efficiency': float(nx.global_efficiency(blanket_subgraph) if len(blanket) > 1 else 0.0)
             }
             
         return results
@@ -240,10 +296,19 @@ def analyze_blanket_structure(blankets: Dict[int, List[int]],
         return {}
 
 def analyze_blanket_dynamics(node_values: np.ndarray,
-                           blankets: Dict[int, List[int]]) -> Dict:
-    """Analyze temporal dynamics of Markov blankets."""
+                           blankets: Dict[int, List[int]]) -> Dict[str, Dict[str, float]]:
+    """
+    Analyze temporal dynamics of Markov blankets.
+    
+    Args:
+        node_values (np.ndarray): Time series data for all nodes
+        blankets (Dict[int, List[int]]): Dictionary mapping nodes to their blanket members
+        
+    Returns:
+        Dict[str, Dict[str, float]]: Dictionary containing dynamic metrics for each blanket
+    """
     try:
-        results = {}
+        results: Dict[str, Dict[str, float]] = {}
         for node, blanket in blankets.items():
             if not blanket:
                 results[str(node)] = {
@@ -269,34 +334,25 @@ def analyze_blanket_dynamics(node_values: np.ndarray,
         logger.error(f"Error analyzing blanket dynamics: {str(e)}")
         return {}
 
-def analyze_blanket_information(node_values: np.ndarray, node: int, blanket: Dict) -> Dict:
+def analyze_blanket_information(node_values: np.ndarray, 
+                              node: int, 
+                              blanket: Dict[str, Set[int]]) -> Dict[str, Dict[str, float]]:
     """
-    Analyzes information flow between a node and its Markov blanket.
-    
-    Calculates:
-    1. Mutual information between node and blanket components
-    2. Transfer entropy in both directions
-    3. Information flow metrics based on temporal dependencies
-    
-    Mathematical details:
-    - Mutual information: I(X;Y) = H(X) + H(Y) - H(X,Y)
-    - Transfer entropy: TE(X→Y) measures reduction in uncertainty about Y given X's history
-    - Effective information: EI = I(Past;Future) - min[H(Past),H(Future)]
+    Analyze information flow between a node and its Markov blanket.
     
     Args:
-        node_values (np.ndarray): Time series data for all nodes (time × nodes)
+        node_values (np.ndarray): Time series data for all nodes
         node (int): Target node index
-        blanket (Dict): Dictionary containing 'internal' and 'external' blanket nodes
+        blanket (Dict[str, Set[int]]): Dictionary containing internal and external blanket nodes
         
     Returns:
-        Dict: Information metrics including:
-            - mutual_information: I(node;blanket)
-            - transfer_entropy_in: TE(blanket→node)
-            - transfer_entropy_out: TE(node→blanket)
-            - effective_information: EI(node↔blanket)
+        Dict[str, Dict[str, float]]: Dictionary containing information metrics including:
+            - mutual_information: MI between node and blanket components
+            - transfer_entropy: TE between node and blanket components
+            - temporal_mi: MI evolution over time
     """
     try:
-        results = {}
+        results: Dict[str, Dict[str, float]] = {}
         for node, blanket in blankets.items():
             if not blanket:
                 results[str(node)] = {
@@ -307,7 +363,7 @@ def analyze_blanket_information(node_values: np.ndarray, node: int, blanket: Dic
                 continue
                 
             # Calculate pairwise MI
-            mi_scores = []
+            mi_scores: List[float] = []
             for b in blanket:
                 pair_values = node_values[:, [node, b]]
                 if len(pair_values) > 0:
@@ -327,8 +383,21 @@ def analyze_blanket_information(node_values: np.ndarray, node: int, blanket: Dic
         return {}
 
 def analyze_markov_blanket(graph_matrix: np.ndarray, 
-                         node_values: np.ndarray) -> Tuple[Dict, Dict, Dict]:
-    """Main Markov blanket analysis function."""
+                         node_values: np.ndarray) -> Tuple[Dict, Dict, Dict, Dict]:
+    """
+    Main Markov blanket analysis function.
+    
+    Args:
+        graph_matrix (np.ndarray): Adjacency matrix of the network
+        node_values (np.ndarray): Time series data for all nodes
+        
+    Returns:
+        Tuple[Dict, Dict, Dict, Dict]: Tuple containing:
+            - blankets: Dictionary of Markov blanket structures
+            - structure_results: Structural analysis results
+            - dynamics_results: Dynamic analysis results
+            - information_results: Information flow analysis results
+    """
     try:
         mb = MarkovBlanket(graph_matrix)
         blankets = mb.get_all_blankets()

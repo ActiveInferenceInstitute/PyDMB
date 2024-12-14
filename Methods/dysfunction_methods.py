@@ -21,10 +21,12 @@ import seaborn as sns
 import json
 from typing import Dict, List, Union, Set
 import logging
-from scipy.stats import entropy
+from scipy.stats import entropy, linregress
 from sklearn.metrics import mutual_info_score
 import pandas as pd
 from itertools import combinations
+import traceback
+from scipy import stats
 
 logger = logging.getLogger(__name__)
 
@@ -388,16 +390,16 @@ def plot_dysfunction_analysis(results: Dict, output_dir: Path, node: int) -> Non
         vis_dir = output_dir / f"node_{node}"
         vis_dir.mkdir(parents=True, exist_ok=True)
         
-        # 1. Plot temporal evolution
+        # 1. Plot temporal evolution with enhanced trend analysis
         plot_temporal_evolution(results, vis_dir, node)
         
-        # 2. Plot dysfunction components
+        # 2. Plot dysfunction components with improved visualization
         plot_dysfunction_components(results, vis_dir, node)
         
-        # 3. Plot blanket metrics
+        # 3. Plot blanket metrics with better scaling
         plot_blanket_metrics(results, vis_dir, node)
         
-        # 4. Plot information flow
+        # 4. Plot information flow with detailed asymmetry analysis
         plot_information_flow(results, vis_dir, node)
         
         # Save numerical results
@@ -408,48 +410,75 @@ def plot_dysfunction_analysis(results: Dict, output_dir: Path, node: int) -> Non
         logger.error(f"Error plotting dysfunction analysis: {str(e)}")
 
 def plot_temporal_evolution(results: Dict, vis_dir: Path, node: int) -> None:
-    """Plot temporal evolution of dysfunction and its components."""
+    """Plot temporal evolution of dysfunction with enhanced trend analysis."""
     try:
         temporal = results.get('temporal_analysis', {})
         if temporal:
             timeline = temporal.get('temporal_evolution', [])
             if timeline:
-                times = [t['time'] for t in timeline]
-                values = [t['dysfunction_index'] for t in timeline]
+                times = np.array([t['time'] for t in timeline])
+                values = np.array([t['dysfunction_index'] for t in timeline])
                 
-                # Main dysfunction evolution
-                plt.figure(figsize=(12, 6))
-                plt.plot(times, values, 'b-', label='Dysfunction Index')
-                plt.axhline(y=np.mean(values), color='r', linestyle='--',
-                          label=f'Mean: {np.mean(values):.3f}')
-                plt.fill_between(times, 
-                               np.array(values) - np.std(values),
-                               np.array(values) + np.std(values),
-                               alpha=0.2)
+                # Calculate trend using scipy.stats.linregress for better statistics
+                slope, intercept, r_value, p_value, std_err = linregress(times, values)
+                r_squared = r_value**2
+                
+                # Main dysfunction evolution plot
+                plt.figure(figsize=(12, 8))
+                
+                # Plot raw data
+                plt.plot(times, values, 'b.', alpha=0.5, label='Data points')
+                
+                # Plot trend line
+                trend_line = slope * times + intercept
+                plt.plot(times, trend_line, 'r-', 
+                        label=f'Trend: {slope:.6f}x + {intercept:.4f}\n'
+                              f'R² = {r_squared:.4f}, p = {p_value:.4e}')
+                
+                # Calculate and plot confidence intervals
+                n = len(times)
+                degrees_of_freedom = n - 2
+                t_value = stats.t.ppf(0.975, degrees_of_freedom)  # 95% confidence
+                
+                # Calculate prediction interval
+                mse = np.sum((values - trend_line)**2) / degrees_of_freedom
+                x_mean = np.mean(times)
+                x_var = np.sum((times - x_mean)**2)
+                
+                pi = t_value * np.sqrt(mse * (1 + 1/n + (times - x_mean)**2 / x_var))
+                
+                plt.fill_between(times, trend_line - pi, trend_line + pi, 
+                               color='gray', alpha=0.2, 
+                               label='95% Prediction Interval')
+                
+                plt.axhline(y=np.mean(values), color='g', linestyle='--',
+                          label=f'Mean: {np.mean(values):.4f} ± {np.std(values):.4f}')
+                
                 plt.title(f'Temporal Evolution of Dysfunction (Node {node})')
                 plt.xlabel('Time Window')
                 plt.ylabel('Dysfunction Index ψ(t)')
-                plt.legend()
+                plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
                 plt.grid(True, alpha=0.3)
-                plt.savefig(vis_dir / 'temporal_evolution.png', dpi=300, bbox_inches='tight')
-                plt.close()
                 
-                # Add trend analysis plot
-                plt.figure(figsize=(8, 6))
-                z = np.polyfit(times, values, 1)
-                p = np.poly1d(z)
-                plt.plot(times, values, 'b.', alpha=0.5, label='Data')
-                plt.plot(times, p(times), 'r-', label=f'Trend (slope: {z[0]:.3f})')
-                plt.title(f'Dysfunction Trend Analysis (Node {node})')
-                plt.xlabel('Time Window')
-                plt.ylabel('Dysfunction Index ψ(t)')
-                plt.legend()
-                plt.grid(True, alpha=0.3)
-                plt.savefig(vis_dir / 'trend_analysis.png', dpi=300, bbox_inches='tight')
+                # Add statistical annotations
+                stats_text = (
+                    f'Statistics:\n'
+                    f'Slope = {slope:.6f} ± {std_err:.6f}\n'
+                    f'R² = {r_squared:.4f}\n'
+                    f'p-value = {p_value:.4e}\n'
+                    f'Mean = {np.mean(values):.4f}\n'
+                    f'Std = {np.std(values):.4f}'
+                )
+                plt.text(1.05, 0.5, stats_text, transform=plt.gca().transAxes, 
+                        bbox=dict(facecolor='white', alpha=0.8))
+                
+                plt.tight_layout()
+                plt.savefig(vis_dir / 'temporal_evolution.png', dpi=300, bbox_inches='tight')
                 plt.close()
                 
     except Exception as e:
         logger.error(f"Error plotting temporal evolution: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
 
 def plot_dysfunction_components(results: Dict, vis_dir: Path, node: int) -> None:
     """Plot analysis of dysfunction components."""
@@ -513,48 +542,300 @@ def plot_blanket_metrics(results: Dict, vis_dir: Path, node: int) -> None:
         logger.error(f"Error plotting blanket metrics: {str(e)}")
 
 def plot_information_flow(results: Dict, vis_dir: Path, node: int) -> None:
-    """Plot information flow directionality."""
+    """
+    Plot detailed information flow analysis with asymmetry patterns.
+    
+    This function creates a comprehensive visualization of information flow patterns
+    between a node and its Markov blanket members, including:
+    1. Directional flow magnitudes (forward/backward)
+    2. Flow asymmetry patterns
+    3. Flow ratios and relative strengths
+    4. Cumulative flow distribution
+    
+    Args:
+        results: Dictionary containing analysis results including:
+                - blanket_metrics: Dict with flow_metrics for each blanket node
+                - flow_metrics: Dict with forward/backward/asymmetry values
+        vis_dir: Directory to save visualization outputs
+        node: Index of the node being analyzed
+        
+    Outputs:
+        - information_flow.png: Multi-panel visualization of flow patterns
+        
+    Note:
+        Flow asymmetry metrics:
+        1. Normalized difference: (forward - backward)/(forward + backward)
+        2. Log ratio: tanh(log(forward/backward))
+        3. Relative dominance: (max(forward, backward) - min(forward, backward))/max(forward, backward)
+        4. Combined metric: weighted sum of the above
+    """
     try:
         blanket_metrics = results.get('blanket_metrics', {})
         flow_metrics = blanket_metrics.get('flow_metrics', {})
         
-        if flow_metrics:
-            # Create flow direction plot
-            plt.figure(figsize=(12, 6))
-            nodes = list(flow_metrics.keys())
-            forward_flows = [flow_metrics[n]['forward'] for n in nodes]
-            backward_flows = [flow_metrics[n]['backward'] for n in nodes]
+        if not flow_metrics:
+            logger.warning(f"No flow metrics found for node {node}")
+            return
             
-            x = np.arange(len(nodes))
-            width = 0.35
+        # Extract and process flow data
+        flow_data = []
+        total_forward = 0
+        total_backward = 0
+        
+        # First pass to get scaling factors
+        all_forwards = []
+        all_backwards = []
+        for b_node, metrics in flow_metrics.items():
+            forward = metrics.get('forward', 0)
+            backward = metrics.get('backward', 0)
+            all_forwards.append(forward)
+            all_backwards.append(backward)
             
-            plt.bar(x - width/2, forward_flows, width, label='Node → Blanket')
-            plt.bar(x + width/2, backward_flows, width, label='Blanket → Node')
+        # Calculate scaling factors
+        max_flow = max(max(all_forwards), max(all_backwards))
+        mean_flow = np.mean(all_forwards + all_backwards)
+        std_flow = np.std(all_forwards + all_backwards)
+        
+        # Second pass to calculate normalized asymmetries
+        for b_node, metrics in flow_metrics.items():
+            blanket_node = int(b_node.replace('flow_', ''))
+            forward = metrics.get('forward', 0)
+            backward = metrics.get('backward', 0)
             
-            plt.xlabel('Blanket Node')
-            plt.ylabel('Information Flow')
-            plt.title(f'Information Flow Directionality (Node {node})')
-            plt.xticks(x, [n.replace('flow_', '') for n in nodes])
-            plt.legend()
-            plt.grid(True, alpha=0.3)
-            plt.tight_layout()
-            plt.savefig(vis_dir / 'information_flow.png', dpi=300, bbox_inches='tight')
-            plt.close()
+            # Z-score normalization of flows
+            if std_flow > 0:
+                forward_norm = (forward - mean_flow) / std_flow
+                backward_norm = (backward - mean_flow) / std_flow
+            else:
+                forward_norm = forward
+                backward_norm = backward
             
-            # Flow asymmetry plot
-            plt.figure(figsize=(10, 6))
-            asymmetries = [flow_metrics[n]['asymmetry'] for n in nodes]
-            plt.bar(x, asymmetries)
-            plt.axhline(y=0, color='k', linestyle='-', alpha=0.3)
-            plt.xlabel('Blanket Node')
-            plt.ylabel('Flow Asymmetry')
-            plt.title(f'Information Flow Asymmetry (Node {node})')
-            plt.xticks(x, [n.replace('flow_', '') for n in nodes])
-            plt.grid(True, alpha=0.3)
-            plt.tight_layout()
-            plt.savefig(vis_dir / 'flow_asymmetry.png', dpi=300, bbox_inches='tight')
-            plt.close()
+            # Calculate multiple asymmetry metrics
+            total = forward + backward
+            if total > 0:
+                # 1. Normalized difference
+                norm_diff = (forward - backward) / total
+                
+                # 2. Log ratio with z-score normalized values
+                eps = 1e-10
+                log_ratio = np.tanh(np.log((forward_norm + eps) / (backward_norm + eps)))
+                
+                # 3. Relative dominance
+                if forward > backward:
+                    dominance = (forward - backward) / forward
+                else:
+                    dominance = -(backward - forward) / backward
+                
+                # 4. Flow magnitude weight
+                magnitude_weight = total / (2 * max_flow) if max_flow > 0 else 0.5
+                
+                # Combined asymmetry metric with magnitude weighting
+                raw_asymmetry = (0.4 * norm_diff + 
+                               0.3 * log_ratio + 
+                               0.3 * dominance)
+                asymmetry = raw_asymmetry * magnitude_weight
+                
+            else:
+                norm_diff = 0
+                log_ratio = 0
+                dominance = 0
+                asymmetry = 0
+                
+            total_forward += forward
+            total_backward += backward
             
+            flow_data.append({
+                'blanket_node': blanket_node,
+                'forward': forward,
+                'backward': backward,
+                'forward_norm': forward_norm,
+                'backward_norm': backward_norm,
+                'asymmetry': asymmetry,
+                'total': total,
+                'norm_diff': norm_diff,
+                'log_ratio': log_ratio,
+                'dominance': dominance,
+                'magnitude_weight': magnitude_weight if total > 0 else 0
+            })
+            
+            logger.debug(f"Node {node} -> {blanket_node} flow metrics: "
+                        f"forward={forward:.4f}, backward={backward:.4f}, "
+                        f"asymmetry={asymmetry:.4f}, "
+                        f"norm_diff={norm_diff:.4f}, "
+                        f"log_ratio={log_ratio:.4f}, "
+                        f"dominance={dominance:.4f}")
+        
+        # Sort by absolute asymmetry for better visualization
+        flow_data.sort(key=lambda x: abs(x['asymmetry']), reverse=True)
+        
+        if not flow_data:
+            logger.warning(f"No valid flow data to plot for node {node}")
+            return
+            
+        # Create figure with multiple subplots
+        fig = plt.figure(figsize=(15, 12))
+        gs = plt.GridSpec(3, 2, height_ratios=[1.2, 1, 1])
+        
+        # Prepare data arrays
+        blanket_nodes = np.array([d['blanket_node'] for d in flow_data])
+        forward_flows = np.array([d['forward'] for d in flow_data])
+        backward_flows = np.array([d['backward'] for d in flow_data])
+        asymmetries = np.array([d['asymmetry'] for d in flow_data])
+        norm_diffs = np.array([d['norm_diff'] for d in flow_data])
+        log_ratios = np.array([d['log_ratio'] for d in flow_data])
+        dominances = np.array([d['dominance'] for d in flow_data])
+        total_flows = forward_flows + backward_flows
+
+        # 1. Flow Network Diagram
+        ax1 = plt.subplot(gs[0, :])
+        pos = {}
+        n_nodes = len(blanket_nodes) + 1
+        radius = 1
+        center_angle = 2 * np.pi / n_nodes
+        
+        # Position nodes in a circle
+        pos[node] = (0, 0)  # Central node
+        for i, b_node in enumerate(blanket_nodes):
+            angle = i * center_angle
+            pos[b_node] = (radius * np.cos(angle), radius * np.sin(angle))
+        
+        # Draw nodes
+        ax1.scatter(0, 0, s=500, c='red', label='Central Node')
+        for b_node in blanket_nodes:
+            x, y = pos[b_node]
+            ax1.scatter(x, y, s=300, c='blue', alpha=0.6)
+            ax1.text(x*1.1, y*1.1, f'Node {b_node}')
+        
+        # Draw flows
+        max_width = 10
+        min_width = 1
+        for i, b_node in enumerate(blanket_nodes):
+            x, y = pos[b_node]
+            # Forward flow
+            if forward_flows[i] > 0:
+                width = min_width + (max_width - min_width) * forward_flows[i] / total_flows[i]
+                ax1.arrow(0, 0, x*0.8, y*0.8, width=width*0.02,
+                         head_width=width*0.1, head_length=0.1,
+                         fc='green', ec='green', alpha=0.6)
+            # Backward flow
+            if backward_flows[i] > 0:
+                width = min_width + (max_width - min_width) * backward_flows[i] / total_flows[i]
+                ax1.arrow(x, y, -x*0.8, -y*0.8, width=width*0.02,
+                         head_width=width*0.1, head_length=0.1,
+                         fc='red', ec='red', alpha=0.6)
+        
+        ax1.set_title(f'Information Flow Network (Node {node})')
+        ax1.set_aspect('equal')
+        ax1.axis('off')
+        
+        # 2. Flow Magnitudes
+        ax2 = plt.subplot(gs[1, 0])
+        x = np.arange(len(blanket_nodes))
+        width = 0.35
+        
+        ax2.bar(x - width/2, forward_flows, width, label='Forward Flow',
+               color='green', alpha=0.6)
+        ax2.bar(x + width/2, backward_flows, width, label='Backward Flow',
+               color='red', alpha=0.6)
+        
+        ax2.set_title('Flow Magnitudes')
+        ax2.set_xlabel('Blanket Node')
+        ax2.set_ylabel('Flow Magnitude')
+        ax2.set_xticks(x)
+        ax2.set_xticklabels(blanket_nodes)
+        ax2.legend()
+        ax2.grid(True, alpha=0.3)
+        
+        # 3. Enhanced Asymmetry Pattern
+        ax3 = plt.subplot(gs[1, 1])
+        
+        # Create grouped bars for different asymmetry metrics
+        x = np.arange(len(blanket_nodes))
+        width = 0.2
+        
+        # Plot multiple asymmetry metrics
+        ax3.bar(x - 1.5*width, norm_diffs, width, label='Norm. Difference',
+               color='lightblue', alpha=0.6)
+        ax3.bar(x - 0.5*width, np.tanh(log_ratios), width, label='Log Ratio',
+               color='lightgreen', alpha=0.6)
+        ax3.bar(x + 0.5*width, dominances, width, label='Dominance',
+               color='lightpink', alpha=0.6)
+        ax3.bar(x + 1.5*width, [d['magnitude_weight'] for d in flow_data], width,
+               label='Flow Weight', color='lightgray', alpha=0.6)
+        
+        # Plot combined asymmetry as a line
+        ax3.plot(x, asymmetries, 'k-', linewidth=2, label='Combined Asymmetry')
+        ax3.scatter(x, asymmetries, color='black', zorder=5)
+        
+        # Add value labels for combined asymmetry
+        for i, asym in enumerate(asymmetries):
+            ax3.text(x[i], asym, f'{asym:.3f}',
+                    ha='center', va='bottom' if asym >= 0 else 'top')
+        
+        ax3.axhline(y=0, color='k', linestyle='-', alpha=0.3)
+        ax3.set_title('Flow Asymmetry Analysis')
+        ax3.set_xlabel('Blanket Node')
+        ax3.set_ylabel('Asymmetry Metrics (-1 to 1)')
+        ax3.set_xticks(x)
+        ax3.set_xticklabels(blanket_nodes)
+        ax3.grid(True, alpha=0.3)
+        ax3.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+        
+        # 4. Flow Ratio Analysis
+        ax4 = plt.subplot(gs[2, 0])
+        ratios = np.array([f/(b+1e-10) for f, b in zip(forward_flows, backward_flows)])
+        
+        # Plot both bars and line for better visualization
+        ax4.bar(x, ratios, alpha=0.3, color='blue')
+        ax4.plot(x, ratios, 'bo-', label='Flow Ratio')
+        ax4.axhline(y=1, color='k', linestyle='--', alpha=0.3,
+                   label='Equal Flow')
+        
+        ax4.set_title('Forward/Backward Flow Ratio')
+        ax4.set_xlabel('Blanket Node')
+        ax4.set_ylabel('Ratio (log scale)')
+        ax4.set_xticks(x)
+        ax4.set_xticklabels(blanket_nodes)
+        ax4.set_yscale('log')
+        ax4.grid(True, alpha=0.3)
+        ax4.legend()
+        
+        # 5. Cumulative Distribution
+        ax5 = plt.subplot(gs[2, 1])
+        sorted_flows = np.sort(total_flows)[::-1]
+        cum_flows = np.cumsum(sorted_flows) / sorted_flows.sum()
+        
+        ax5.plot(x, cum_flows, 'ro-', label='Observed')
+        ax5.plot([x[0], x[-1]], [0, 1], 'k--', alpha=0.3,
+                label='Uniform')
+        
+        # Calculate and plot Gini coefficient
+        gini = 1 - 2 * np.trapz(cum_flows, x/len(x))
+        ax5.text(0.7, 0.2, f'Gini = {gini:.3f}',
+                transform=ax5.transAxes,
+                bbox=dict(facecolor='white', alpha=0.8))
+        
+        ax5.set_title('Flow Concentration')
+        ax5.set_xlabel('Blanket Node Rank')
+        ax5.set_ylabel('Cumulative Flow Fraction')
+        ax5.grid(True, alpha=0.3)
+        ax5.legend()
+        
+        plt.tight_layout()
+        plt.savefig(vis_dir / 'information_flow.png', dpi=300, bbox_inches='tight')
+        plt.close()
+        
+        # Update logging with more detailed metrics
+        logger.info(f"Node {node} flow analysis summary:")
+        logger.info(f"  Total forward flow: {total_forward:.4f}")
+        logger.info(f"  Total backward flow: {total_backward:.4f}")
+        logger.info(f"  Mean asymmetry: {np.mean(asymmetries):.4f}")
+        logger.info(f"  Asymmetry std: {np.std(asymmetries):.4f}")
+        logger.info(f"  Max asymmetry: {np.max(np.abs(asymmetries)):.4f}")
+        logger.info(f"  Flow imbalance: {(total_forward - total_backward)/(total_forward + total_backward):.4f}")
+        logger.info(f"  Gini coefficient: {gini:.4f}")
+        
     except Exception as e:
-        logger.error(f"Error plotting information flow: {str(e)}")
+        logger.error(f"Error plotting information flow for node {node}: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
         

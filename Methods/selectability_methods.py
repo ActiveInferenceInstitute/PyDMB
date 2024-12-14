@@ -7,45 +7,53 @@ to explore and adapt while maintaining functional boundaries.
 
 Key Concepts:
 ------------
-1. Variational Free Energy:
-   F = E_q[ln q(x) - ln p(x,θ)]
-   - Bounds surprise: F ≥ -ln p(x)
-   - Drives both perception and action
-   - Minimized through active inference
-
-2. Selectability:
-   S(t) = -∫_X q(x,t) ln[G(x,t)]dx + β D_KL[q(x,t)||p(x|m)]
+1. Selectability (S):
+   Measures a system's ability to maintain its boundaries while exploring state space.
+   S = β * exp(-F/T) * C^γ
    where:
-   - G(x,t): Expected free energy
-   - q(x,t): Current state distribution
-   - p(x|m): Prior distribution
-   - β: Temperature parameter
+   - β: Maximum achievable selectability
+   - F: Free energy (measure of surprise)
+   - T: Temperature (exploration parameter)
+   - C: Complexity measure
+   - γ: Complexity scaling factor
 
-3. Recovery Analysis:
-   - Measures system's ability to return to functional states
-   - Quantifies exploration-exploitation balance
-   - Tracks boundary preservation
+2. Free Energy (F):
+   F = E_q[ln q(x) - ln p(x,θ)]
+   - Measures deviation from expected states
+   - Lower values indicate better prediction/adaptation
+   - Drives both perception and action
 
-Implementation Details:
----------------------
-1. Free Energy Calculation:
-   - Uses rolling window statistics
-   - Implements adaptive discretization
-   - Handles numerical instabilities
+3. Complexity (C):
+   Measures structural/functional organization:
+   - Network density
+   - Degree distribution
+   - Hierarchical organization
+   - Modularity
 
-2. Selectability Dynamics:
-   - Momentum-based updates
-   - Adaptive noise scaling
-   - Temporal smoothing
+4. Evolution Dynamics:
+   dS/dt = η(S_optimal - S) + σξ(t)
+   where:
+   - η: Learning rate
+   - S_optimal: Target selectability
+   - σ: Noise amplitude
+   - ξ(t): Gaussian white noise
 
-3. Recovery Metrics:
-   R(t) = 1 - |S_perturbed(t) - S_original(t)| / S_original(t)
-   E(t) = S_perturbed(t) / S_original(t)
+Implementation Notes:
+-------------------
+1. Temporal Analysis:
+   - Uses sliding windows for dynamic measures
+   - Implements adaptive step sizes
+   - Handles non-stationarity
 
-References:
-----------
-1. Friston (2019). A Free Energy Principle for a Particular Physics
-2. Parr & Friston (2019). Generalised free energy and active inference
+2. Optimization:
+   - Gradient-based updates
+   - Momentum terms for stability
+   - Adaptive learning rates
+
+3. Numerical Stability:
+   - Log-space calculations where appropriate
+   - Bounded parameters
+   - Regularization terms
 """
 
 import numpy as np
@@ -60,6 +68,9 @@ import pandas as pd
 import warnings
 import matplotlib.gridspec as gridspec
 import networkx as nx
+from scipy.linalg import eigh
+from scipy.spatial.distance import pdist, squareform
+from scipy.stats import gaussian_kde
 from .information_theory.time_series import calculate_mi_timeseries
 from .information_theory.estimators import calculate_gaussian_te
 
@@ -67,770 +78,855 @@ from .information_theory.estimators import calculate_gaussian_te
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
-def calculate_selectability(node_values: np.ndarray, 
-                          free_energy: np.ndarray,
-                          beta: float = 1.0,
-                          n_bins: int = 20) -> float:
-    """Calculate selectability with improved robustness."""
+def calculate_modularity(G: nx.Graph) -> float:
+    """
+    Calculate network modularity using community detection.
+    
+    Args:
+        G: NetworkX graph
+        
+    Returns:
+        float: Modularity score between -1 and 1
+    """
     try:
-        # Input validation
-        if not isinstance(node_values, np.ndarray) or not isinstance(free_energy, np.ndarray):
-            raise ValueError("Inputs must be numpy arrays")
-        
-        if node_values.size == 0 or free_energy.size == 0:
-            return 0.0
+        # Convert to undirected if needed
+        if G.is_directed():
+            G = G.to_undirected()
             
-        # Reshape if needed
-        if node_values.ndim == 1:
-            node_values = node_values.reshape(-1, 1)
-            
-        # Add small noise to prevent constant values
-        node_values = node_values + np.random.normal(0, 1e-6, node_values.shape)
+        # Detect communities using Louvain method
+        communities = nx.community.louvain_communities(G)
         
-        # Ensure positive free energy
-        free_energy = np.abs(free_energy) + 1e-10
-        
-        # Robust normalization with bounds checking
-        node_mean = np.nanmean(node_values)
-        node_std = np.nanstd(node_values)
-        if node_std < 1e-10:
-            node_std = 1.0
-            
-        node_values_norm = (node_values - node_mean) / node_std
-        
-        fe_mean = np.nanmean(free_energy)
-        fe_std = np.nanstd(free_energy)
-        if fe_std < 1e-10:
-            fe_std = 1.0
-            
-        free_energy_norm = (free_energy - fe_mean) / fe_std
-        
-        # Calculate number of bins based on data size
-        effective_n_bins = min(
-            max(2, n_bins),  # At least 2 bins
-            max(2, len(node_values_norm) // 10)  # At most 1 bin per 10 data points
-        )
-        
-        # Use quantile-based discretization with error handling
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            try:
-                discretizer = KBinsDiscretizer(
-                    n_bins=effective_n_bins, 
-                    encode='ordinal', 
-                    strategy='quantile'
-                )
-                q_x = discretizer.fit_transform(node_values_norm)
-                q_x = np.histogram(q_x, bins=effective_n_bins, density=True)[0]
-            except Exception as e:
-                logger.warning(f"Discretization failed, using uniform bins: {str(e)}")
-                q_x = np.histogram(node_values_norm, bins=effective_n_bins, density=True)[0]
-        
-        # Ensure proper probability distribution
-        q_x = q_x + 1e-10
-        q_x = q_x / np.sum(q_x)
-        
-        # Calculate expected free energy term with bounds checking
-        G_term = -np.sum(q_x * np.log(free_energy_norm + 1e-10))
-        
-        # Calculate KL divergence term using empirical prior
-        p_prior = np.ones_like(q_x) / len(q_x)
-        kl_div = entropy(q_x, p_prior)
-        
-        # Combine terms with bounds checking
-        selectability = float(np.clip(G_term + beta * kl_div, 0, None))
-        
-        if np.isnan(selectability) or np.isinf(selectability):
-            logger.warning("Invalid selectability value computed, returning 0.0")
-            return 0.0
-            
-        return selectability
+        # Calculate modularity
+        modularity = nx.community.modularity(G, communities)
+        return float(modularity)
         
     except Exception as e:
-        logger.error(f"Error calculating selectability: {str(e)}")
+        logger.error(f"Error calculating modularity: {str(e)}")
         return 0.0
 
-def calculate_selectability_dynamics(node_values: np.ndarray,
-                                  free_energy: np.ndarray,
-                                  learning_rate: float = 0.1,
-                                  noise_scale: float = 0.01,
-                                  window_size: int = 20) -> np.ndarray:
-    """Calculate temporal evolution of selectability with improved robustness."""
-    try:
-        # Input validation
-        if not isinstance(node_values, np.ndarray) or not isinstance(free_energy, np.ndarray):
-            raise ValueError("Inputs must be numpy arrays")
-            
-        n_timesteps = len(node_values)
-        if n_timesteps == 0:
-            return np.array([])
-            
-        # Reshape if needed
-        if node_values.ndim == 1:
-            node_values = node_values.reshape(-1, 1)
-            
-        # Initialize arrays
-        selectability = np.zeros(n_timesteps)
-        window_size = min(window_size, n_timesteps)
-        
-        # Add small noise to prevent constant values
-        node_values = node_values + np.random.normal(0, 1e-5, node_values.shape)
-        free_energy = np.abs(free_energy) + 1e-10
-        noise_scale = abs(noise_scale) + 1e-10
-        
-        # Calculate initial selectability
-        selectability[0] = calculate_selectability(
-            node_values[0:1],
-            free_energy[0:1]
-        )
-        
-        # Evolution over time with robust window handling
-        for t in range(1, n_timesteps):
-            try:
-                # Use rolling window with bounds checking
-                start_idx = max(0, t - window_size)
-                window_values = node_values[start_idx:t+1]
-                window_energy = free_energy[start_idx:t+1]
-                
-                # Calculate gradient with error handling
-                try:
-                    grad_G = np.gradient(window_energy)[-1]
-                except Exception:
-                    grad_G = 0.0
-                
-                # Adaptive noise with bounds
-                adaptive_noise = max(noise_scale * (1.0 - selectability[t-1]), 1e-5)
-                noise = np.random.normal(0, adaptive_noise)
-                
-                # Calculate momentum with bounds checking
-                if t > 1:
-                    momentum = 0.9 * max(0, selectability[t-1] - selectability[t-2])
-                else:
-                    momentum = 0
-                
-                # Update rule with bounds checking
-                dS = (-learning_rate * grad_G + noise + momentum)
-                dS = np.clip(dS, -1.0, 1.0)  # Prevent extreme updates
-                
-                # Update selectability with smoothing
-                selectability[t] = selectability[t-1] + dS
-                selectability[t] = max(0, selectability[t])
-                
-                # Apply temporal smoothing
-                if t >= window_size:
-                    window_mean = np.mean(selectability[t-window_size:t])
-                    selectability[t] = 0.8 * selectability[t] + 0.2 * window_mean
-                
-            except Exception as e:
-                logger.warning(f"Error at timestep {t}: {str(e)}")
-                selectability[t] = selectability[t-1]
-        
-        return selectability
-        
-    except Exception as e:
-        logger.error(f"Error calculating selectability dynamics: {str(e)}")
-        return np.zeros(len(node_values))
-
-def analyze_selectability_recovery(original_values: np.ndarray,
-                                 perturbed_values: np.ndarray,
-                                 original_free_energy: np.ndarray,
-                                 perturbed_free_energy: np.ndarray,
-                                 window_size: int = 20) -> Dict:
-    """Analyze recovery through selectability lens with improved robustness."""
-    try:
-        # Input validation
-        if not all(isinstance(x, np.ndarray) for x in [original_values, perturbed_values, 
-                                                      original_free_energy, perturbed_free_energy]):
-            raise ValueError("All inputs must be numpy arrays")
-            
-        # Ensure proper shapes
-        if original_values.ndim == 1:
-            original_values = original_values.reshape(-1, 1)
-        if perturbed_values.ndim == 1:
-            perturbed_values = perturbed_values.reshape(-1, 1)
-            
-        # Calculate selectability with error handling
-        orig_select = calculate_selectability_dynamics(
-            original_values, 
-            original_free_energy,
-            window_size=window_size
-        )
-        pert_select = calculate_selectability_dynamics(
-            perturbed_values, 
-            perturbed_free_energy,
-            window_size=window_size
-        )
-        
-        # Initialize metrics arrays
-        n_timesteps = len(orig_select)
-        recovery_metric = np.zeros(n_timesteps)
-        exploration_ratio = np.zeros(n_timesteps)
-        
-        # Calculate metrics with window
-        for t in range(window_size, n_timesteps):
-            try:
-                # Get windows
-                orig_window = orig_select[t-window_size:t]
-                pert_window = pert_select[t-window_size:t]
-                
-                # Calculate recovery metric with bounds checking
-                diff = np.mean(np.abs(pert_window - orig_window))
-                orig_mean = np.mean(orig_window) + 1e-10
-                recovery_metric[t] = 1.0 - (diff / orig_mean)
-                
-                # Calculate exploration ratio with bounds checking
-                pert_mean = np.mean(pert_window) + 1e-10
-                orig_mean = np.mean(orig_window) + 1e-10
-                exploration_ratio[t] = pert_mean / orig_mean
-                
-            except Exception as e:
-                logger.warning(f"Error calculating metrics at timestep {t}: {str(e)}")
-                recovery_metric[t] = recovery_metric[t-1] if t > 0 else 0.0
-                exploration_ratio[t] = exploration_ratio[t-1] if t > 0 else 1.0
-        
-        # Calculate correlation with error handling
-        try:
-            correlation = pearsonr(orig_select, pert_select)[0]
-        except Exception:
-            correlation = 0.0
-        
-        return {
-            'original_selectability': orig_select.tolist(),
-            'perturbed_selectability': pert_select.tolist(),
-            'recovery_metric': recovery_metric.tolist(),
-            'exploration_ratio': exploration_ratio.tolist(),
-            'mean_recovery': float(np.mean(recovery_metric[window_size:])),
-            'mean_exploration': float(np.mean(exploration_ratio[window_size:])),
-            'selectability_correlation': float(correlation)
-        }
-        
-    except Exception as e:
-        logger.error(f"Error analyzing selectability recovery: {str(e)}")
-        return {}
-
-def plot_selectability_analysis(selectability_results: Dict,
-                              output_path: Path,
-                              window_size: int = 20):
-    """Create comprehensive visualization of selectability analysis with error handling."""
-    try:
-        plt.figure(figsize=(15, 12))
-        gs = plt.GridSpec(3, 2)
-        
-        # Get data with validation
-        orig_select = np.array(selectability_results.get('original_selectability', []))
-        pert_select = np.array(selectability_results.get('perturbed_selectability', []))
-        
-        if len(orig_select) == 0 or len(pert_select) == 0:
-            logger.error("Empty selectability data")
-            return
-        
-        # 1. Time series comparison
-        ax1 = plt.subplot(gs[0, :])
-        ax1.plot(orig_select, label='Original', alpha=0.3, color='blue')
-        ax1.plot(pert_select, label='Perturbed', alpha=0.3, color='red')
-        
-        # Add rolling means with error handling
-        try:
-            orig_rolling = pd.Series(orig_select).rolling(window=window_size).mean()
-            pert_rolling = pd.Series(pert_select).rolling(window=window_size).mean()
-            ax1.plot(orig_rolling, color='blue', linewidth=2)
-            ax1.plot(pert_rolling, color='red', linewidth=2)
-        except Exception as e:
-            logger.warning(f"Error calculating rolling means: {str(e)}")
-        
-        ax1.set_title('Selectability Evolution', fontsize=12)
-        ax1.set_xlabel('Time')
-        ax1.set_ylabel('Selectability')
-        ax1.legend()
-        ax1.grid(True, alpha=0.3)
-        
-        # 2. Recovery Metric
-        ax2 = plt.subplot(gs[1, 0])
-        recovery = np.array(selectability_results.get('recovery_metric', []))
-        mean_recovery = selectability_results.get('mean_recovery', 0.0)
-        
-        ax2.plot(recovery, color='green', alpha=0.7)
-        ax2.axhline(y=mean_recovery, color='green', linestyle='--',
-                   label=f"Mean: {mean_recovery:.3f}")
-        ax2.set_title('Recovery Metric')
-        ax2.set_xlabel('Time')
-        ax2.set_ylabel('Recovery')
-        ax2.legend()
-        ax2.grid(True, alpha=0.3)
-        
-        # 3. Exploration Ratio
-        ax3 = plt.subplot(gs[1, 1])
-        exploration = np.array(selectability_results.get('exploration_ratio', []))
-        mean_exploration = selectability_results.get('mean_exploration', 0.0)
-        
-        ax3.plot(exploration, color='purple', alpha=0.7)
-        ax3.axhline(y=mean_exploration, color='purple', linestyle='--',
-                   label=f"Mean: {mean_exploration:.3f}")
-        ax3.set_title('Exploration Ratio')
-        ax3.set_xlabel('Time')
-        ax3.set_ylabel('Ratio')
-        ax3.legend()
-        ax3.grid(True, alpha=0.3)
-        
-        # 4. Correlation Analysis
-        ax4 = plt.subplot(gs[2, :])
-        ax4.scatter(orig_select, pert_select, alpha=0.5)
-        
-        # Add correlation line with error handling
-        try:
-            z = np.polyfit(orig_select, pert_select, 1)
-            p = np.poly1d(z)
-            ax4.plot(orig_select, p(orig_select), "r--", alpha=0.8)
-        except Exception as e:
-            logger.warning(f"Error calculating correlation line: {str(e)}")
-        
-        correlation = selectability_results.get('selectability_correlation', 0.0)
-        ax4.set_title(f'Original vs Perturbed Selectability (correlation: {correlation:.3f})')
-        ax4.set_xlabel('Original Selectability')
-        ax4.set_ylabel('Perturbed Selectability')
-        ax4.grid(True, alpha=0.3)
-        
-        plt.tight_layout()
-        plt.savefig(output_path, dpi=300, bbox_inches='tight')
-        plt.close()
-        
-    except Exception as e:
-        logger.error(f"Error plotting selectability analysis: {str(e)}") 
-
-def analyze_initial_selectability(node_values: np.ndarray,
-                                graph: np.ndarray,
-                                output_dir: Path) -> Dict:
-    """Analyze initial selectability patterns in the network."""
-    try:
-        # Create analysis directory
-        analysis_dir = output_dir / "analysis_outputs" / "selectability"
-        analysis_dir.mkdir(parents=True, exist_ok=True)
-        
-        # Calculate free energy proxy with noise floor
-        free_energy = np.sum(np.abs(np.diff(node_values, axis=0)), axis=1)
-        free_energy = free_energy + 1e-10
-        
-        # Calculate node selectabilities
-        n_nodes = node_values.shape[1]
-        node_selectabilities = np.zeros(n_nodes)
-        
-        for i in range(n_nodes):
-            node_data = node_values[:, i].reshape(-1, 1)
-            if np.std(node_data) < 1e-10:
-                node_data += np.random.normal(0, 1e-5, node_data.shape)
-            sel = calculate_selectability_dynamics(
-                node_data,
-                free_energy
-            )
-            node_selectabilities[i] = np.mean(sel)
-        
-        # Analyze relationship with node degree
-        degrees = np.sum(graph, axis=1)
-        degree_sel_corr = pearsonr(degrees, node_selectabilities)[0]
-        
-        # Create visualization
-        fig, ax = plt.subplots(figsize=(10, 5))
-        
-        # Create scatter plot
-        ax.scatter(degrees, node_selectabilities, alpha=0.6)
-        
-        # Add trend line
-        z = np.polyfit(degrees, node_selectabilities, 1)
-        p = np.poly1d(z)
-        x_range = np.linspace(min(degrees), max(degrees), 100)
-        ax.plot(x_range, p(x_range), "r--", alpha=0.8)
-        
-        # Set labels and title
-        ax.set_title(f'Node Degree vs Selectability\nCorrelation: {degree_sel_corr:.3f}')
-        ax.set_xlabel('Node Degree')
-        ax.set_ylabel('Selectability')
-        ax.grid(True, alpha=0.3)
-        
-        # Add node labels
-        for i, (x, y) in enumerate(zip(degrees, node_selectabilities)):
-            ax.annotate(f'Node {i}', (x, y), xytext=(5, 5), textcoords='offset points')
-        
-        plt.tight_layout()
-        plt.savefig(analysis_dir / 'initial_selectability.png', dpi=300, bbox_inches='tight')
-        plt.close()
-        
-        return {
-            'node_selectabilities': node_selectabilities.tolist(),
-            'degree_selectability_correlation': float(degree_sel_corr),
-            'mean_selectability': float(np.mean(node_selectabilities)),
-            'selectability_variance': float(np.var(node_selectabilities))
-        }
-        
-    except Exception as e:
-        logger.error(f"Error in initial selectability analysis: {str(e)}")
-        return {}
-
-def plot_burn_in_effect(original_data: np.ndarray, 
-                       burned_data: np.ndarray,
-                       burn_in: int,
-                       output_path: Path):
-    """Visualize the effect of burn-in period."""
-    plt.figure(figsize=(15, 5))
+def calculate_hierarchy_score(G: nx.Graph) -> float:
+    """
+    Calculate hierarchical organization score.
     
-    # Plot full time series
-    plt.subplot(121)
-    plt.plot(original_data, alpha=0.5, label='Full Data')
-    plt.axvline(x=burn_in, color='r', linestyle='--', 
-                label=f'Burn-in ({burn_in} steps)')
-    plt.title('Full Time Series with Burn-in Period')
-    plt.xlabel('Time Step')
-    plt.ylabel('Value')
-    plt.legend()
+    For directed graphs: Uses flow hierarchy
+    For undirected graphs: Uses centrality variation
     
-    # Plot data after burn-in
-    plt.subplot(122)
-    plt.plot(burned_data, alpha=0.5, label='After Burn-in')
-    plt.title('Data After Burn-in Period')
-    plt.xlabel('Time Step')
-    plt.ylabel('Value')
-    plt.legend()
-    
-    plt.tight_layout()
-    plt.savefig(output_path)
-    plt.close() 
-
-def calculate_selectability_dynamics(node_values: np.ndarray,
-                                  window_size: Optional[int] = None) -> Dict:
-    """Calculate selectability dynamics over time."""
+    Args:
+        G: NetworkX graph
+        
+    Returns:
+        float: Hierarchy score between 0 and 1
+    """
     try:
-        if window_size is None:
-            window_size = min(20, len(node_values) // 10)
-            
-        results = []
-        for t in range(window_size, len(node_values), window_size // 2):
-            window = node_values[t-window_size:t]
-            
-            # Calculate selectability metrics for this window
-            metrics = {
-                'time': t,
-                'autonomy': calculate_autonomy(window),
-                'adaptability': calculate_adaptability(window),
-                'coherence': calculate_coherence(window)
-            }
-            results.append(metrics)
-            
-        return {'temporal_metrics': results}
-        
-    except Exception as e:
-        logger.error(f"Error calculating selectability dynamics: {str(e)}")
-        return {'temporal_metrics': []}
-
-def calculate_selectability_transitions(node_values: np.ndarray,
-                                     graph_matrix: np.ndarray) -> Dict:
-    """Analyze selectability transitions in network."""
-    try:
-        n_nodes = len(graph_matrix)
-        transitions = {}
-        
-        for node in range(n_nodes):
-            node_transitions = analyze_node_transitions(
-                node_values[:, node],
-                node_values,
-                graph_matrix[node]
-            )
-            transitions[str(node)] = node_transitions
-            
-        return transitions
-        
-    except Exception as e:
-        logger.error(f"Error calculating selectability transitions: {str(e)}")
-        return {}
-
-def calculate_autonomy(time_series: np.ndarray) -> float:
-    """Calculate autonomy of a time series."""
-    try:
-        # Ensure input is a numpy array of floats
-        if isinstance(time_series, list):
-            time_series = np.array(time_series)
-        elif isinstance(time_series, dict):
-            logger.error("Received dictionary instead of time series data")
-            return 0.0
-            
-        # Convert to 1D array if needed
-        if time_series.ndim > 1:
-            time_series = np.mean(time_series, axis=1)
-            
-        # Ensure float type
-        time_series = time_series.astype(np.float64)
-        
-        # Remove any NaN or Inf values
-        time_series = time_series[~np.isnan(time_series) & ~np.isinf(time_series)]
-        
-        if len(time_series) < 2:
-            logger.warning("Insufficient data points for autonomy calculation")
-            return 0.0
-            
-        # Calculate autocorrelation and entropy
-        autocorr = np.correlate(time_series, time_series, mode='full')
-        autocorr = autocorr[len(autocorr)//2:]
-        
-        # Normalize autocorrelation
-        if autocorr[0] != 0:
-            autocorr = autocorr / autocorr[0]
+        if G.is_directed():
+            # For directed graphs, use flow hierarchy
+            return float(nx.flow_hierarchy(G))
         else:
-            return 0.0
-        
-        # Calculate decay rate of autocorrelation
-        decay_rate = -np.polyfit(range(len(autocorr)), 
-                                np.log(np.abs(autocorr) + 1e-10), 
-                                1)[0]
-        
-        # Calculate entropy of distribution
-        hist, _ = np.histogram(time_series, bins='auto', density=True)
-        series_entropy = entropy(hist + 1e-10)
-        
-        # Combine metrics
-        autonomy = decay_rate * series_entropy
-        return float(autonomy)
-        
-    except Exception as e:
-        logger.error(f"Error calculating autonomy: {str(e)}")
-        return 0.0
-
-def calculate_adaptability(time_series: np.ndarray) -> float:
-    """Calculate adaptability of a time series."""
-    try:
-        # Calculate state space exploration
-        state_range = np.ptp(time_series)
-        state_variance = np.var(time_series)
-        
-        # Calculate state transitions
-        transitions = np.diff(time_series)
-        transition_variance = np.var(transitions)
-        
-        # Combine metrics
-        adaptability = state_range * state_variance * transition_variance
-        return float(adaptability)
-        
-    except Exception as e:
-        logger.error(f"Error calculating adaptability: {str(e)}")
-        return 0.0
-
-def calculate_coherence(time_series: np.ndarray) -> float:
-    """Calculate temporal coherence of a time series."""
-    try:
-        # Calculate temporal correlation structure
-        n_samples = len(time_series)
-        window_size = min(20, n_samples // 4)
-        coherence = 0.0
-        
-        for lag in range(1, window_size):
-            correlation = np.corrcoef(time_series[:-lag], time_series[lag:])[0, 1]
-            coherence += np.abs(correlation) * np.exp(-lag / window_size)
+            # For undirected graphs, use centrality variation
+            centrality = nx.betweenness_centrality(G)
+            values = list(centrality.values())
+            if not values:
+                return 0.0
+            # Calculate hierarchy as variation in centrality
+            return float(np.std(values) / (np.mean(values) + 1e-10))
             
-        return float(coherence / window_size)
-        
     except Exception as e:
-        logger.error(f"Error calculating coherence: {str(e)}")
+        logger.error(f"Error calculating hierarchy score: {str(e)}")
         return 0.0
 
-def analyze_node_transitions(node_series: np.ndarray,
-                           network_series: np.ndarray,
-                           connections: np.ndarray) -> Dict:
-    """Analyze state transitions for a node."""
+def calculate_network_metrics(G: nx.Graph) -> Dict:
+    """
+    Calculate comprehensive network metrics, handling disconnected graphs.
+    
+    Args:
+        G: NetworkX graph
+        
+    Returns:
+        Dict containing network metrics
+    """
     try:
-        # Calculate state changes
-        node_changes = np.abs(np.diff(node_series))
-        network_changes = np.abs(np.diff(np.mean(network_series, axis=1)))
+        metrics = {'density': float(nx.density(G))}
         
-        # Calculate relative changes
-        relative_changes = node_changes / (network_changes + 1e-10)
+        # Modularity calculation
+        metrics['modularity'] = calculate_modularity(G)
         
-        # Collect results
-        results = {
-            'state_changes': [
-                {
-                    'time': t,
-                    'node': float(node_changes[t]),
-                    'network': float(network_changes[t]),
-                    'relative': float(relative_changes[t])
-                }
-                for t in range(len(node_changes))
-            ],
-            'transition_stats': {
-                'mean_change': float(np.mean(node_changes)),
-                'change_variance': float(np.var(node_changes)),
-                'relative_autonomy': float(np.mean(relative_changes))
-            }
+        # Hierarchy calculation
+        metrics['hierarchy'] = calculate_hierarchy_score(G)
+        
+        # Average clustering (works for disconnected graphs)
+        metrics['avg_clustering'] = float(nx.average_clustering(G))
+        
+        # Handle path length for disconnected graphs
+        if nx.is_connected(G):
+            metrics['avg_path_length'] = float(nx.average_shortest_path_length(G))
+        else:
+            # Calculate average path length for each component
+            components = list(nx.connected_components(G))
+            path_lengths = []
+            for component in components:
+                subgraph = G.subgraph(component)
+                if len(subgraph) > 1:  # Only calculate if component has more than 1 node
+                    path_lengths.append(nx.average_shortest_path_length(subgraph))
+            metrics['avg_path_length'] = float(np.mean(path_lengths)) if path_lengths else 0.0
+            
+        # Assortativity (works for disconnected graphs)
+        try:
+            metrics['assortativity'] = float(nx.degree_assortativity_coefficient(G))
+        except Exception:
+            metrics['assortativity'] = 0.0
+            
+        # Add component analysis
+        n_components = nx.number_connected_components(G)
+        metrics['n_components'] = int(n_components)
+        
+        # Calculate largest component size
+        largest_cc = max(nx.connected_components(G), key=len)
+        metrics['largest_component_size'] = float(len(largest_cc) / G.number_of_nodes())
+        
+        return metrics
+        
+    except Exception as e:
+        logger.error(f"Error calculating network metrics: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        return {
+            'density': 0.0,
+            'modularity': 0.0,
+            'hierarchy': 0.0,
+            'avg_clustering': 0.0,
+            'avg_path_length': 0.0,
+            'assortativity': 0.0,
+            'n_components': 1,
+            'largest_component_size': 1.0
         }
-        
-        return results
-        
-    except Exception as e:
-        logger.error(f"Error analyzing node transitions: {str(e)}")
-        return {'state_changes': [], 'transition_stats': {}}
 
-def calculate_time_delayed_mi(x: np.ndarray, y: np.ndarray) -> float:
-    """Calculate time-delayed mutual information."""
-    try:
-        if len(x) != len(y):
+class SelectabilityAnalyzer:
+    """
+    Analyzes selectability in complex networks using VFE framework.
+    
+    Attributes:
+        beta (float): Maximum achievable selectability
+        gamma (float): Complexity scaling factor
+        temperature (float): Exploration parameter
+        learning_rate (float): Update rate for dynamics
+        noise_scale (float): Scale of stochastic fluctuations
+    """
+    
+    def __init__(self, 
+                 beta: float = 1.0,
+                 gamma: float = 1.0,
+                 temperature: float = 1.0,
+                 learning_rate: float = 0.1,
+                 noise_scale: float = 0.01):
+        """Initialize SelectabilityAnalyzer with parameters."""
+        self.beta = beta
+        self.gamma = gamma
+        self.temperature = temperature
+        self.learning_rate = learning_rate
+        self.noise_scale = noise_scale
+        
+    def calculate_optimal_selectability(self, F: float, C: float) -> float:
+        """
+        Calculate optimal selectability based on free energy minimization principle.
+        
+        S_optimal = β * exp(-F/T) * C^γ
+        
+        Subject to constraints:
+        1. 0 ≤ S ≤ S_max = βC^γ (bounded selectability)
+        2. Conservation of probability
+        3. Energy constraints
+        
+        Args:
+            F: Free energy value
+            C: Complexity measure
+            
+        Returns:
+            float: Optimal selectability value
+        """
+        try:
+            # Calculate optimal selectability
+            S_opt = self.beta * np.power(C, self.gamma) * np.exp(-F / (self.temperature + 1e-10))
+            
+            # Apply bounded selectability constraint
+            S_max = self.beta * np.power(C, self.gamma)
+            S_opt = float(np.clip(S_opt, 0, S_max))
+            
+            return S_opt
+            
+        except Exception as e:
+            logger.error(f"Error calculating optimal selectability: {str(e)}")
             return 0.0
             
-        # Calculate MI using time series method
-        data = np.column_stack([x, y])
-        mi = calculate_mi_timeseries(data)
+    def calculate_selectability_evolution(self, 
+                                       S_current: float,
+                                       F: float,
+                                       C: float) -> float:
+        """
+        Calculate evolution of selectability using stochastic differential equation.
         
-        if isinstance(mi, np.ndarray):
-            return float(np.mean(mi))
-        return float(mi)
+        Implements equation:
+        dS/dt = η(S_optimal - S) + σξ(t)
         
-    except Exception as e:
-        logger.error(f"Error calculating time-delayed MI: {str(e)}")
-        return 0.0
-
-def calculate_information_flow(source: np.ndarray, 
-                             target: np.ndarray) -> float:
-    """Calculate directed information flow."""
-    try:
-        # Use transfer entropy as measure of information flow
-        te = calculate_gaussian_te(source.reshape(-1, 1), 
-                                 target.reshape(-1, 1))
-        return float(te)
+        Where:
+        - η: Learning rate
+        - S_optimal: Target selectability from free energy minimization
+        - σ: Noise amplitude (adaptive exploration)
+        - ξ(t): Gaussian white noise
         
-    except Exception as e:
-        logger.error(f"Error calculating information flow: {str(e)}")
-        return 0.0
-
-def coarse_grain_time_series(data: np.ndarray, scale: int) -> np.ndarray:
-    """Perform coarse-graining of time series."""
-    try:
-        # Reshape data to calculate means over non-overlapping windows
-        n_points = len(data) // scale * scale
-        return np.mean(data[:n_points].reshape(-1, scale), axis=1)
-        
-    except Exception as e:
-        logger.error(f"Error in coarse graining: {str(e)}")
-        return np.array([])
-
-def calculate_sample_entropy(data: np.ndarray, m: int = 2, r: float = 0.2) -> float:
-    """Calculate sample entropy of time series."""
-    try:
-        # Normalize data
-        data = (data - np.mean(data)) / (np.std(data) + 1e-10)
-        
-        # Calculate tolerance
-        r = r * np.std(data)
-        
-        # Calculate template matches
-        n = len(data)
-        templates = np.array([data[i:i+m] for i in range(n-m+1)])
-        A = 0  # Number of template matches of length m+1
-        B = 0  # Number of template matches of length m
-        
-        for i in range(n-m):
-            # Calculate distances to other templates
-            distances = np.max(np.abs(templates - templates[i]), axis=1)
+        Args:
+            S_current: Current selectability value
+            F: Free energy value
+            C: Complexity measure
             
-            # Count matches within tolerance
-            B += np.sum((distances[i+1:] <= r))
+        Returns:
+            float: Updated selectability value
+        """
+        try:
+            # Calculate optimal selectability
+            S_optimal = self.calculate_optimal_selectability(F, C)
             
-            if i < n-m-1:
-                # Extended templates for m+1
-                extended = np.array([data[j:j+m+1] for j in range(n-m)])
-                distances_ext = np.max(np.abs(extended - extended[i]), axis=1)
-                A += np.sum((distances_ext[i+1:] <= r))
+            # Calculate adaptive noise scale based on distance to optimal
+            adaptive_noise = self.noise_scale * np.exp(-np.abs(S_optimal - S_current))
+            
+            # Generate noise term with adaptive scale
+            noise = np.random.normal(0, adaptive_noise)
+            
+            # Evolution equation (eq:select-evolution)
+            dS = self.learning_rate * (S_optimal - S_current) + noise
+            
+            # Update with bounded constraints
+            S_new = S_current + dS
+            S_max = self.beta * np.power(C, self.gamma)
+            
+            return float(np.clip(S_new, 0, S_max))
+            
+        except Exception as e:
+            logger.error(f"Error calculating selectability evolution: {str(e)}")
+            return S_current
+
+    def calculate_hessian(self, x: np.ndarray, window_size: int = 10) -> np.ndarray:
+        """
+        Calculate Hessian matrix for free energy landscape analysis.
+        
+        Args:
+            x: Time series data
+            window_size: Window size for local curvature estimation
+            
+        Returns:
+            np.ndarray: Hessian matrix
+        """
+        try:
+            n_samples = len(x)
+            if n_samples < window_size:
+                return np.eye(2)
                 
-        # Calculate sample entropy
-        if B == 0:
-            return float('inf')
-        if A == 0:
-            return float('inf')
+            # Calculate gradients using finite differences
+            dx = np.gradient(x)
+            d2x = np.gradient(dx)
             
-        return float(-np.log(A/B))
-        
-    except Exception as e:
-        logger.error(f"Error calculating sample entropy: {str(e)}")
-        return float('inf')
+            # Construct Hessian using sliding windows
+            H = np.zeros((2, 2))
+            for i in range(window_size, n_samples):
+                window = slice(i - window_size, i)
+                H[0,0] += np.mean(d2x[window])
+                H[0,1] += np.mean(dx[window] * dx[window])
+                H[1,0] = H[0,1]
+                H[1,1] += np.mean(d2x[window])
+                
+            return H / (n_samples - window_size)
+            
+        except Exception as e:
+            logger.error(f"Error calculating Hessian: {str(e)}")
+            return np.eye(2)
 
-def calculate_selectability_derivative(delta_F: float, T: float, C: float, beta: float, gamma: float) -> float:
-    """Calculate selectability derivative with respect to free energy changes.
+    def calculate_recovery_metrics(self, 
+                                x: np.ndarray, 
+                                x_optimal: np.ndarray,
+                                window_size: int = 50) -> Dict[str, float]:
+        """
+        Calculate recovery metrics A(t) and NA(t).
+        
+        Args:
+            x: Current state time series
+            x_optimal: Optimal state time series
+            window_size: Window size for metric calculation
+            
+        Returns:
+            Dict containing recovery metrics
+        """
+        try:
+            n_samples = len(x)
+            if n_samples < window_size:
+                return {'A': 0.0, 'NA': 0.0, 'R': 0.0}
+                
+            # Calculate adaptive metric A(t)
+            A = np.zeros(n_samples - window_size)
+            for i in range(window_size, n_samples):
+                window = slice(i - window_size, i)
+                deviation = np.mean((x[window] - x_optimal[window])**2)
+                A[i-window_size] = np.exp(-deviation / (2 * self.temperature))
+                
+            # Calculate non-adaptive metric NA(t)
+            NA = np.zeros(n_samples - window_size)
+            for i in range(window_size, n_samples):
+                window = slice(i - window_size, i)
+                deviation = np.abs(x[window] - x_optimal[window])
+                NA[i-window_size] = np.mean(deviation > self.temperature)
+                
+            # Calculate recovery metric R(t)
+            R = np.mean(A) / (np.mean(NA) + 1e-10)
+            
+            return {
+                'A': float(np.mean(A)),
+                'NA': float(np.mean(NA)),
+                'R': float(R)
+            }
+            
+        except Exception as e:
+            logger.error(f"Error calculating recovery metrics: {str(e)}")
+            return {'A': 0.0, 'NA': 0.0, 'R': 0.0}
+
+    def calculate_dysfunction_index(self,
+                                 node_values: np.ndarray,
+                                 node: int,
+                                 blanket: Dict[str, set]) -> float:
+        """
+        Calculate dysfunction index ψ(t).
+        
+        ψ(t) = I(X(t); S\(X(t) ∪ B(t))) / H(X(t))
+        
+        Args:
+            node_values: Time series data for all nodes
+            node: Target node index
+            blanket: Dictionary of blanket nodes
+            
+        Returns:
+            float: Dysfunction index
+        """
+        try:
+            # Get node dynamics
+            node_dynamics = node_values[:, node]
+            
+            # Get non-blanket nodes
+            all_nodes = set(range(node_values.shape[1]))
+            blanket_nodes = blanket.get('internal', set()) | blanket.get('external', set())
+            non_blanket = list(all_nodes - {node} - blanket_nodes)
+            
+            if not non_blanket:
+                return 0.0
+                
+            # Calculate mutual information with non-blanket nodes
+            MI = 0.0
+            n_valid = 0
+            
+            # Normalize node dynamics once
+            node_norm = (node_dynamics - np.mean(node_dynamics)) / (np.std(node_dynamics) + 1e-10)
+            
+            for other_node in non_blanket:
+                try:
+                    # Get and normalize other node dynamics
+                    other_dynamics = node_values[:, other_node]
+                    other_norm = (other_dynamics - np.mean(other_dynamics)) / (np.std(other_dynamics) + 1e-10)
+                    
+                    # Prepare data for MI calculation
+                    X = node_norm.reshape(-1, 1)
+                    Y = other_norm.reshape(-1, 1)
+                    
+                    # Calculate MI using binned data
+                    n_bins = min(int(np.sqrt(len(X))), 20)  # Adaptive bin size
+                    hist_xy, x_edges, y_edges = np.histogram2d(X.ravel(), Y.ravel(), bins=n_bins)
+                    hist_x = np.histogram(X.ravel(), bins=x_edges)[0]
+                    hist_y = np.histogram(Y.ravel(), bins=y_edges)[0]
+                    
+                    # Convert to probabilities
+                    pxy = hist_xy / np.sum(hist_xy)
+                    px = hist_x / np.sum(hist_x)
+                    py = hist_y / np.sum(hist_y)
+                    
+                    # Calculate MI
+                    mi_value = 0.0
+                    for i in range(len(px)):
+                        for j in range(len(py)):
+                            if pxy[i,j] > 0 and px[i] > 0 and py[j] > 0:
+                                mi_value += pxy[i,j] * np.log2(pxy[i,j] / (px[i] * py[j]))
+                    
+                    if not np.isnan(mi_value):
+                        MI += mi_value
+                        n_valid += 1
+                        
+                except Exception as e:
+                    logger.error(f"Error in MI calculation for node {other_node}: {str(e)}")
+                    continue
+            
+            # Average MI over valid calculations
+            if n_valid > 0:
+                MI /= n_valid
+            
+            # Calculate entropy of node dynamics
+            try:
+                # Use the same binning approach for consistency
+                hist, _ = np.histogram(node_norm, bins='auto', density=True)
+                hist = hist[hist > 0]  # Remove zero counts
+                hist = hist / np.sum(hist)  # Normalize
+                H = -np.sum(hist * np.log2(hist))
+            except Exception as e:
+                logger.error(f"Error calculating entropy: {str(e)}")
+                H = 1.0  # Default to 1.0 if entropy calculation fails
+            
+            # Calculate dysfunction index
+            psi = MI / (H + 1e-10)
+            
+            return float(np.clip(psi, 0, 1))
+            
+        except Exception as e:
+            logger.error(f"Error calculating dysfunction index: {str(e)}")
+            return 0.0
+
+    def analyze_node_selectability(self,
+                                 node_values: np.ndarray,
+                                 graph_matrix: np.ndarray,
+                                 node: int,
+                                 blanket: Dict[str, set]) -> Dict:
+        """
+        Analyze selectability for a specific node and its Markov blanket.
+        
+        Calculates:
+        1. Node selectability time series
+        2. Optimal selectability trajectory
+        3. Steady-state distribution
+        4. Blanket-specific metrics
+        
+        Args:
+            node_values: Time series data for all nodes
+            graph_matrix: Adjacency matrix
+            node: Target node index
+            blanket: Dictionary of blanket nodes
+            
+        Returns:
+            Dict containing analysis results
+        """
+        try:
+            results = {}
+            
+            # Calculate free energy proxy (prediction error)
+            node_dynamics = node_values[:, node]
+            delta_F = np.abs(np.diff(node_dynamics))
+            F = np.cumsum(delta_F)  # Accumulate free energy
+            
+            # Calculate complexity (normalized node degree)
+            k = np.sum(graph_matrix[node])
+            C = k / len(graph_matrix)
+            
+            # Initialize selectability arrays
+            n_steps = len(node_dynamics)
+            S = np.zeros(n_steps)
+            S_optimal = np.zeros(n_steps)
+            
+            # Calculate initial selectability
+            S[0] = self.calculate_optimal_selectability(F[0], C)
+            
+            # Evolution of selectability
+            for t in range(1, n_steps):
+                S[t] = self.calculate_selectability_evolution(
+                    S_current=S[t-1],
+                    F=F[t-1],
+                    C=C
+                )
+                S_optimal[t] = self.calculate_optimal_selectability(F[t-1], C)
+            
+            # Calculate steady-state distribution
+            P_steady = self.calculate_steady_state_distribution(S, S_optimal)
+            
+            # Calculate dysfunction index
+            psi = self.calculate_dysfunction_index(node_values, node, blanket)
+            
+            # Calculate recovery metrics
+            recovery = self.calculate_recovery_metrics(S, S_optimal)
+            
+            # Calculate Hessian for landscape analysis
+            H = self.calculate_hessian(node_dynamics)
+            eigenvals = np.linalg.eigvals(H)
+            
+            # Store results
+            results['selectability'] = {
+                'time_series': S.tolist(),
+                'optimal': S_optimal.tolist(),
+                'steady_state': P_steady,  # P_steady is already a dict
+                'mean': float(np.mean(S)),
+                'variance': float(np.var(S)),
+                'max_achieved': float(np.max(S)),
+                'theoretical_max': float(self.beta * np.power(C, self.gamma))
+            }
+            
+            results['dysfunction'] = {
+                'index': float(psi),
+                'recovery_metrics': recovery,
+                'landscape': {
+                    'min_eigenval': float(np.min(eigenvals)),
+                    'max_eigenval': float(np.max(eigenvals)),
+                    'condition_number': float(np.max(np.abs(eigenvals)) / (np.min(np.abs(eigenvals)) + 1e-10))
+                }
+            }
+            
+            # Calculate derivatives
+            derivatives = self.calculate_selectability_derivatives(delta_F, C, node_dynamics)
+            results['derivatives'] = derivatives
+            
+            # Analyze blanket if available
+            if blanket:
+                blanket_results = self.analyze_blanket_selectability(
+                    node_values, graph_matrix, node, blanket
+                )
+                results['blanket_selectability'] = blanket_results
+            
+            return results
+            
+        except Exception as e:
+            logger.error(f"Error analyzing node {node} selectability: {str(e)}")
+            return {}
+            
+    def calculate_steady_state_distribution(self,
+                                         S: np.ndarray,
+                                         S_optimal: np.ndarray) -> Dict:
+        """
+        Calculate steady-state distribution and statistics of selectability states.
+        
+        P(S) ∝ exp(-U(S)/D)
+        where:
+        - U(S) = ∫ η(S - S_optimal(τ))dτ
+        - D = σ²/2 (effective diffusion coefficient)
+        
+        Args:
+            S: Actual selectability time series
+            S_optimal: Optimal selectability time series
+            
+        Returns:
+            Dict containing distribution and statistics
+        """
+        try:
+            # Calculate deviations from optimal
+            deviations = S - S_optimal
+            abs_deviations = np.abs(deviations)
+            
+            # Calculate basic statistics
+            mean_dev = float(np.mean(deviations))
+            std_dev = float(np.std(deviations))
+            max_dev = float(np.max(abs_deviations))
+            min_dev = float(np.min(abs_deviations))
+            
+            # Calculate time spent above/below optimal
+            time_above = float(np.mean(deviations > 0))
+            time_below = float(np.mean(deviations < 0))
+            
+            # Calculate distribution with adaptive binning
+            n_bins = min(max(10, len(S) // 20), 50)  # Adaptive bin size
+            hist, bin_edges = np.histogram(deviations, bins=n_bins, density=True)
+            
+            # Calculate convergence metrics
+            convergence_rate = float(np.mean(np.diff(abs_deviations) < 0))  # Rate of moving toward optimal
+            stability = float(1.0 / (std_dev + 1e-10))  # Higher value means more stable
+            
+            # Calculate temporal correlation
+            temporal_corr = float(np.corrcoef(deviations[:-1], deviations[1:])[0, 1])
+            
+            return {
+                'distribution': hist.tolist(),
+                'bin_edges': bin_edges.tolist(),
+                'statistics': {
+                    'mean_deviation': mean_dev,
+                    'std_deviation': std_dev,
+                    'max_deviation': max_dev,
+                    'min_deviation': min_dev,
+                    'time_above_optimal': time_above,
+                    'time_below_optimal': time_below,
+                    'convergence_rate': convergence_rate,
+                    'stability': stability,
+                    'temporal_correlation': temporal_corr
+                }
+            }
+            
+        except Exception as e:
+            logger.error(f"Error calculating steady state distribution: {str(e)}")
+            return {
+                'distribution': [],
+                'bin_edges': [],
+                'statistics': {
+                    'mean_deviation': 0.0,
+                    'std_deviation': 0.0,
+                    'max_deviation': 0.0,
+                    'min_deviation': 0.0,
+                    'time_above_optimal': 0.5,
+                    'time_below_optimal': 0.5,
+                    'convergence_rate': 0.0,
+                    'stability': 0.0,
+                    'temporal_correlation': 0.0
+                }
+            }
+            
+    def calculate_selectability_derivatives(self,
+                                         delta_F: np.ndarray,
+                                         C: float,
+                                         node_dynamics: np.ndarray = None) -> Dict:
+        """
+        Calculate derivatives of selectability with respect to parameters.
+        
+        Dynamic Selectability Components:
+        1. Free Energy Component: dS/d(ΔF) = -(β/T)exp(-ΔF/T)C^γ
+        2. Complexity Component: dS/dC = βγC^(γ-1)exp(-ΔF/T)
+        3. Adaptive Component: dS/dt = η(S_optimal - S)
+        4. Exploration Component: σ(t) = σ₀exp(-|S_optimal - S|)
+        
+        With constraints:
+        0 ≤ S(t) ≤ S_max = βC^γ
+        
+        Args:
+            delta_F: Free energy changes over time
+            C: Complexity measure (node degree / total possible connections)
+            node_dynamics: Time series of node states for dynamic weighting
+            
+        Returns:
+            Dict containing derivative components and temporal evolution
+        """
+        try:
+            if node_dynamics is None:
+                return {}
+                
+            # Ensure proper array shapes
+            n_steps = len(node_dynamics) - 1
+            delta_F = delta_F[:n_steps]
+            
+            # 1. Free Energy Component
+            dS_dF = -(self.beta/self.temperature) * np.exp(-delta_F/self.temperature) * np.power(C, self.gamma)
+            
+            # 2. Complexity Component
+            dS_dC = self.beta * self.gamma * np.power(C, self.gamma-1) * np.exp(-delta_F/self.temperature)
+            
+            # 3. Calculate state-dependent weights
+            state_changes = np.abs(np.diff(node_dynamics))
+            state_variability = np.std(state_changes) + 1e-10
+            weights = np.exp(-state_changes / state_variability)
+            weights = weights / np.sum(weights)  # Normalize for probability conservation
+            
+            # 4. Calculate local stability using windowed variance
+            window_size = min(20, n_steps // 4)
+            stability = np.zeros(n_steps)
+            for i in range(n_steps):
+                start = max(0, i - window_size)
+                end = min(n_steps, i + window_size)
+                stability[i] = 1.0 / (np.std(node_dynamics[start:end]) + 1e-10)
+            
+            # 5. Calculate adaptive noise scale
+            adaptive_noise = self.noise_scale * np.exp(-stability)
+            
+            # 6. Combine components with state-dependent weighting
+            dS_dF_weighted = dS_dF * weights
+            dS_dC_weighted = dS_dC * weights
+            
+            # 7. Calculate effective potential for steady state
+            U = np.cumsum(self.learning_rate * dS_dF_weighted)
+            
+            # 8. Calculate diffusion coefficient
+            D = np.mean(adaptive_noise**2) / 2
+            
+            # 9. Calculate dynamic selectability components
+            dynamic_components = {
+                'free_energy': {
+                    'raw': dS_dF.tolist(),
+                    'weighted': dS_dF_weighted.tolist(),
+                    'mean': float(np.mean(dS_dF_weighted)),
+                    'std': float(np.std(dS_dF_weighted))
+                },
+                'complexity': {
+                    'raw': dS_dC.tolist(),
+                    'weighted': dS_dC_weighted.tolist(),
+                    'mean': float(np.mean(dS_dC_weighted)),
+                    'value': float(C)
+                },
+                'stability': {
+                    'values': stability.tolist(),
+                    'mean': float(np.mean(stability)),
+                    'temporal': float(np.corrcoef(stability[:-1], stability[1:])[0,1])
+                },
+                'exploration': {
+                    'noise_scale': adaptive_noise.tolist(),
+                    'mean': float(np.mean(adaptive_noise)),
+                    'diffusion': float(D)
+                }
+            }
+            
+            # 10. Calculate summary statistics
+            summary_stats = {
+                'mean_derivative': float(np.mean(dS_dF_weighted)),
+                'std_derivative': float(np.std(dS_dF_weighted)),
+                'max_derivative': float(np.max(dS_dF_weighted)),
+                'min_derivative': float(np.min(dS_dF_weighted)),
+                'S_max': float(self.beta * np.power(C, self.gamma)),
+                'effective_potential': U.tolist(),
+                'diffusion_coefficient': float(D)
+            }
+            
+            return {
+                'components': dynamic_components,
+                'statistics': summary_stats,
+                'temporal_evolution': {
+                    'time_steps': list(range(n_steps)),
+                    'derivatives': dS_dF_weighted.tolist(),
+                    'stability': stability.tolist(),
+                    'noise_scale': adaptive_noise.tolist(),
+                    'potential': U.tolist()
+                }
+            }
+            
+        except Exception as e:
+            logger.error(f"Error calculating selectability derivatives: {str(e)}")
+            return {}
+            
+    def analyze_blanket_selectability(self,
+                                    node_values: np.ndarray,
+                                    graph_matrix: np.ndarray,
+                                    node: int,
+                                    blanket: Dict[str, set]) -> Dict:
+        """
+        Analyze selectability patterns in Markov blanket.
+        
+        Calculates:
+        1. Blanket-wide selectability
+        2. Internal-external information flow
+        3. Blanket stability metrics
+        
+        Args:
+            node_values: Time series data
+            graph_matrix: Adjacency matrix
+            node: Target node index
+            blanket: Dictionary of blanket nodes
+            
+        Returns:
+            Dict containing blanket analysis results
+        """
+        try:
+            blanket_nodes = list(blanket.get('internal', set()) | blanket.get('external', set()))
+            if not blanket_nodes:
+                return {}
+                
+            # Calculate blanket dynamics
+            blanket_dynamics = node_values[:, blanket_nodes]
+            blanket_mean = np.mean(blanket_dynamics, axis=1)
+            
+            # Calculate blanket free energy and complexity
+            blanket_dF = np.abs(np.diff(blanket_mean))
+            blanket_F = np.cumsum(blanket_dF)
+            blanket_C = len(blanket_nodes) / len(graph_matrix)
+            
+            # Calculate blanket selectability
+            n_steps = len(blanket_mean)
+            blanket_S = np.zeros(n_steps)
+            blanket_S_optimal = np.zeros(n_steps)
+            
+            # Initialize
+            blanket_S[0] = self.calculate_optimal_selectability(blanket_F[0], blanket_C)
+            
+            # Evolution
+            for t in range(1, n_steps):
+                blanket_S[t] = self.calculate_selectability_evolution(
+                    S_current=blanket_S[t-1],
+                    F=blanket_F[t-1],
+                    C=blanket_C
+                )
+                blanket_S_optimal[t] = self.calculate_optimal_selectability(
+                    blanket_F[t-1],
+                    blanket_C
+                )
+            
+            return {
+                'time_series': blanket_S.tolist(),
+                'optimal': blanket_S_optimal.tolist(),
+                'mean': float(np.mean(blanket_S)),
+                'variance': float(np.var(blanket_S)),
+                'max_achieved': float(np.max(blanket_S)),
+                'theoretical_max': float(self.beta * np.power(blanket_C, self.gamma))
+            }
+            
+        except Exception as e:
+            logger.error(f"Error analyzing blanket selectability: {str(e)}")
+            return {}
+
+def analyze_network_selectability(node_values: np.ndarray,
+                               graph_matrix: np.ndarray,
+                               analyzer: Optional[SelectabilityAnalyzer] = None) -> Dict:
+    """
+    Analyze network-level selectability patterns.
     
-    Implements equation:
-    dS/d(ΔF) = -(β/T)exp(-ΔF/T)C^γ
+    Args:
+        node_values: Time series data for all nodes
+        graph_matrix: Adjacency matrix
+        analyzer: SelectabilityAnalyzer instance (creates new if None)
+        
+    Returns:
+        Dict containing network analysis results
     """
     try:
-        return -beta/T * np.exp(-delta_F/T) * np.power(C, gamma)
-    except Exception as e:
-        logger.error(f"Error calculating selectability derivative: {str(e)}")
-        return 0.0
-
-def calculate_optimal_selectability(F: float, T: float, C: float, beta: float, gamma: float) -> float:
-    """Calculate optimal selectability.
-    
-    S_optimal(t) = β exp(-F(t)/T)C^γ
-    """
-    try:
-        return beta * np.exp(-F/T) * np.power(C, gamma)
-    except Exception as e:
-        logger.error(f"Error calculating optimal selectability: {str(e)}")
-        return 0.0
-
-def calculate_selectability_evolution(S_current: float, 
-                                   F: float, 
-                                   T: float, 
-                                   C: float,
-                                   beta: float = 1.0,
-                                   gamma: float = 1.0,
-                                   eta: float = 0.1,
-                                   sigma: float = 0.01,
-                                   dt: float = 0.1) -> float:
-    """Calculate temporal evolution of selectability.
-    
-    Implements equation:
-    dS/dt = η(S_optimal(t) - S(t)) + σ(t)ξ(t)
-    """
-    try:
-        # Calculate optimal selectability
-        S_optimal = calculate_optimal_selectability(F, T, C, beta, gamma)
+        if analyzer is None:
+            analyzer = SelectabilityAnalyzer()
+            
+        # Create NetworkX graph
+        G = nx.from_numpy_array(graph_matrix)
         
-        # Generate Gaussian white noise
-        xi = np.random.normal(0, 1)
+        # Calculate network-wide measures
+        network_mean = np.mean(node_values, axis=1)
+        delta_F_network = np.abs(np.diff(network_mean))
+        F_network = np.cumsum(delta_F_network)
         
-        # Calculate change in selectability
-        dS = eta * (S_optimal - S_current) + sigma * xi
+        # Calculate network complexity using network metrics
+        network_metrics = calculate_network_metrics(G)
+        C_network = network_metrics['density']  # Use density as base complexity
         
-        # Update selectability with time step
-        S_new = S_current + dS * dt
+        # Calculate network selectability
+        n_steps = len(network_mean)
+        S_network = np.zeros(n_steps)
+        S_optimal = np.zeros(n_steps)
         
-        # Apply constraints
-        S_max = beta * np.power(C, gamma)  # Maximum achievable selectability
-        S_new = np.clip(S_new, 0, S_max)  # Enforce bounds
+        # Initialize
+        S_network[0] = analyzer.calculate_optimal_selectability(
+            F_network[0],
+            C_network
+        )
+        S_optimal[0] = S_network[0]  # Initial optimal matches actual
         
-        return float(S_new)
-        
-    except Exception as e:
-        logger.error(f"Error calculating selectability evolution: {str(e)}")
-        return S_current
-
-def calculate_steady_state_distribution(S: np.ndarray, 
-                                     S_optimal: np.ndarray,
-                                     eta: float,
-                                     sigma: float) -> np.ndarray:
-    """Calculate steady-state distribution of selectability.
-    
-    P(S) ∝ exp(-U(S)/D)
-    where U(S) = ∫ η(S - S_optimal(τ))dτ and D = σ²/2
-    """
-    try:
-        # Calculate effective potential U(S)
-        U = np.cumsum(eta * (S - S_optimal)) * (S[1] - S[0])
-        
-        # Calculate effective diffusion coefficient
-        D = sigma**2 / 2
+        # Evolution
+        for t in range(1, n_steps):
+            S_network[t] = analyzer.calculate_selectability_evolution(
+                S_current=S_network[t-1],
+                F=F_network[t-1],
+                C=C_network
+            )
+            S_optimal[t] = analyzer.calculate_optimal_selectability(
+                F_network[t-1],
+                C_network
+            )
         
         # Calculate steady-state distribution
-        P = np.exp(-U/D)
+        P_steady = analyzer.calculate_steady_state_distribution(
+            S_network,
+            S_optimal
+        )
         
-        # Normalize
-        P = P / np.sum(P)
+        # Create network selectability results
+        network_selectability = {
+            'time_series': S_network.tolist(),
+            'optimal': S_optimal.tolist(),
+            'steady_state': P_steady,
+            'mean': float(np.mean(S_network)),
+            'variance': float(np.var(S_network)),
+            'max_achieved': float(np.max(S_network)),
+            'theoretical_max': float(analyzer.beta * np.power(C_network, analyzer.gamma))
+        }
         
-        return P
+        # Add network metrics
+        network_metrics['network_selectability'] = network_selectability
+        
+        return network_metrics
         
     except Exception as e:
-        logger.error(f"Error calculating steady-state distribution: {str(e)}")
-        return np.zeros_like(S) 
+        import traceback
+        logger.error(f"Error analyzing network selectability: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        return {} 

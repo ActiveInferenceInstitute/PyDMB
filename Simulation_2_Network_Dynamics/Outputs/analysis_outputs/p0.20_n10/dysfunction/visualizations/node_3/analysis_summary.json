@@ -1,0 +1,217 @@
+{
+  "dysfunction_index": 0.08787803470903549,
+  "temporal_analysis": {
+    "temporal_evolution": [
+      {
+        "time": 0,
+        "dysfunction_index": 0.40786953686848243
+      },
+      {
+        "time": 5,
+        "dysfunction_index": 0.4435224407947546
+      },
+      {
+        "time": 10,
+        "dysfunction_index": 0.46028673287742566
+      },
+      {
+        "time": 15,
+        "dysfunction_index": 0.4629480343754082
+      },
+      {
+        "time": 20,
+        "dysfunction_index": 0.44537464047931496
+      },
+      {
+        "time": 25,
+        "dysfunction_index": 0.40141829166788867
+      },
+      {
+        "time": 30,
+        "dysfunction_index": 0.4023424485245363
+      },
+      {
+        "time": 35,
+        "dysfunction_index": 0.37432704147074963
+      },
+      {
+        "time": 40,
+        "dysfunction_index": 0.45109275509541935
+      },
+      {
+        "time": 45,
+        "dysfunction_index": 0.3716940893875921
+      },
+      {
+        "time": 50,
+        "dysfunction_index": 0.4354104321050355
+      },
+      {
+        "time": 55,
+        "dysfunction_index": 0.43419201767960464
+      },
+      {
+        "time": 60,
+        "dysfunction_index": 0.48102720891842815
+      },
+      {
+        "time": 65,
+        "dysfunction_index": 0.4502274084413986
+      },
+      {
+        "time": 70,
+        "dysfunction_index": 0.4364155762258626
+      },
+      {
+        "time": 75,
+        "dysfunction_index": 0.41064551209661515
+      },
+      {
+        "time": 80,
+        "dysfunction_index": 0.3861176718864904
+      },
+      {
+        "time": 85,
+        "dysfunction_index": 0.4453143252198141
+      },
+      {
+        "time": 90,
+        "dysfunction_index": 0.44333950618808715
+      },
+      {
+        "time": 95,
+        "dysfunction_index": 0.4497267174873952
+      },
+      {
+        "time": 100,
+        "dysfunction_index": 0.4116603733765606
+      },
+      {
+        "time": 105,
+        "dysfunction_index": 0.40033497249547195
+      },
+      {
+        "time": 110,
+        "dysfunction_index": 0.37553362530690626
+      },
+      {
+        "time": 115,
+        "dysfunction_index": 0.41367686115736674
+      },
+      {
+        "time": 120,
+        "dysfunction_index": 0.4166895718337308
+      },
+      {
+        "time": 125,
+        "dysfunction_index": 0.46964057506815254
+      },
+      {
+        "time": 130,
+        "dysfunction_index": 0.4608184606261947
+      },
+      {
+        "time": 135,
+        "dysfunction_index": 0.41475482086386967
+      },
+      {
+        "time": 140,
+        "dysfunction_index": 0.4288986355839928
+      },
+      {
+        "time": 145,
+        "dysfunction_index": 0.4263903705156315
+      },
+      {
+        "time": 150,
+        "dysfunction_index": 0.4116523774948337
+      },
+      {
+        "time": 155,
+        "dysfunction_index": 0.3807747638586746
+      },
+      {
+        "time": 160,
+        "dysfunction_index": 0.4580848141478571
+      },
+      {
+        "time": 165,
+        "dysfunction_index": 0.45062528630761095
+      },
+      {
+        "time": 170,
+        "dysfunction_index": 0.40844645756960596
+      },
+      {
+        "time": 175,
+        "dysfunction_index": 0.3702316920966587
+      },
+      {
+        "time": 180,
+        "dysfunction_index": 0.34388303293612865
+      }
+    ],
+    "trend_analysis": {
+      "mean": 0.42257808321701495,
+      "std": 0.032225367240018406,
+      "trend": -0.0007085641905437424
+    }
+  },
+  "patterns": {
+    "variance_ratio": 1.5560710127932933,
+    "correlation": 0.869473528528636,
+    "stability": 0.9970697471099951,
+    "mean_response": 1.7398253791058516,
+    "response_variability": 0.5072329694889188
+  },
+  "components": {
+    "entropy": 2.7588780773753054,
+    "mutual_info_complement": 0.2424447834415842,
+    "mutual_info_blanket": 0.9081211741184034,
+    "complement_ratio": 0.2107178487486859,
+    "blanket_ratio": 0.7892821511644004
+  },
+  "blanket_metrics": {
+    "blanket_cohesion": {
+      "mean": 0.46057223866660707,
+      "std": 0.1198677477712727
+    },
+    "node_blanket_sync": {
+      "mean": 0.6950793071371515,
+      "std": 0.21769993621728037
+    },
+    "flow_metrics": {
+      "flow_3": {
+        "forward": 0.9020750994797953,
+        "backward": 0.9020750994797953,
+        "asymmetry": 0.0
+      },
+      "flow_6": {
+        "forward": 0.5132647450213305,
+        "backward": 0.4569468198179557,
+        "asymmetry": 0.0580470561664548
+      },
+      "flow_9": {
+        "forward": 0.41886369073130614,
+        "backward": 0.414390475796623,
+        "asymmetry": 0.005368367916821381
+      }
+    }
+  },
+  "blanket": {
+    "internal": [
+      3,
+      6,
+      9
+    ],
+    "external": [
+      0,
+      1,
+      2,
+      4,
+      5,
+      7,
+      8
+    ]
+  }
+}

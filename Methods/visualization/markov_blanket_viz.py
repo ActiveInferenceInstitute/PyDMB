@@ -480,7 +480,8 @@ def plot_blanket_transitions(transitions: Dict,
 def plot_all_blanket_structures(network: nx.Graph, 
                               blankets: Dict[int, Dict[str, set]],
                               output_dir: Path) -> None:
-    """Plot all Markov blanket structures in the network.
+    """
+    Plot all Markov blanket structures in the network.
     
     Args:
         network: NetworkX graph of the system
@@ -518,24 +519,25 @@ def plot_all_blanket_structures(network: nx.Graph,
                     ha='center', va='center', fontweight='bold', fontsize=10)
             
             # Blanket Layer
+            blanket_nodes = sorted(list(blanket['blanket']))  # Use 'blanket' instead of 'internal'
             blanket_text = (f'Blanket\n'
-                          f'Size: {len(blanket["internal"])}\n'
-                          f'Nodes: {sorted(blanket["internal"])}')
+                          f'Size: {len(blanket_nodes)}\n'
+                          f'Nodes: {blanket_nodes}')
             ax.text(center[0], center[1]-0.2, blanket_text,
                     ha='center', va='center', fontsize=8,
                     bbox=dict(facecolor='white', alpha=0.7, edgecolor='none'))
             
             # External Layer
-            external_nodes = blanket["external"]
+            external_nodes = sorted(list(blanket['external']))
             external_text = (f'External Network\n'
                            f'Size: {len(external_nodes)}\n'
-                           f'Nodes: {sorted(external_nodes)}')
+                           f'Nodes: {external_nodes}')
             ax.text(center[0], center[1]-0.4, external_text,
                     ha='center', va='center', fontsize=8,
                     bbox=dict(facecolor='white', alpha=0.7, edgecolor='none'))
             
             # Add coverage metric
-            coverage = len(blanket["internal"]) / (total_nodes - 1)  # Exclude self
+            coverage = len(blanket_nodes) / (total_nodes - 1)  # Exclude self
             ax.text(0.95, 0.95, 
                     f'Network Coverage: {coverage:.2f}\n'
                     f'Network Size: {total_nodes}',
@@ -558,6 +560,7 @@ def plot_all_blanket_structures(network: nx.Graph,
         
     except Exception as e:
         logger.error(f"Error plotting all blanket structures: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
 
 def plot_global_structure(network: nx.Graph,
                         blankets: Dict[int, Dict[str, set]],
@@ -1006,79 +1009,197 @@ def plot_blanket_information_flow(node_values: np.ndarray,
                                 output_dir: Path) -> None:
     """Plot information flow analysis for a node's Markov blanket.
     
-    Args:
-        node_values: Time series data for all nodes
-        node: Target node index
-        blanket: Dictionary containing internal and external blanket nodes
-        metrics: Dictionary containing information flow metrics
-        output_dir: Directory to save visualization
+    Visualizes relationships between:
+    - Internal state (focal node)
+    - Blanket states (direct connections + co-parents)
+    - External states (remaining nodes)
     """
     try:
-        # Ensure output directory exists
         output_dir.mkdir(parents=True, exist_ok=True)
-        
-        # Create figure with multiple subplots
         fig = plt.figure(figsize=(20, 15))
         gs = gridspec.GridSpec(3, 2)
 
-        # 1. Internal vs External Information Flow
+        # 1. Information Flow Measures (top left)
         ax1 = fig.add_subplot(gs[0, 0])
-        internal_flow = calculate_internal_flow(node_values, blanket)
+        flow_metrics = metrics.get('information_flow', {})
+        mi_metrics = metrics.get('mutual_information', {})
         
-        # Calculate external flow between node and blanket mean
-        internal_nodes = list(blanket['internal'])
-        if internal_nodes:
-            blanket_mean = np.mean(node_values[:, internal_nodes], axis=1)
-            external_flow = calculate_external_flow(
-                node_values[:, node].reshape(-1, 1), 
-                blanket_mean.reshape(-1, 1)
-            )
-        else:
-            external_flow = np.zeros(len(node_values))
+        # Prepare data with clearer labels
+        flow_labels = [
+            'Internal→Blanket', 'Blanket→Internal',
+            'Internal→External', 'External→Internal',
+            'Blanket→External', 'External→Blanket'
+        ]
+        flow_values = [
+            float(flow_metrics.get('node_to_internal', 0)),
+            float(flow_metrics.get('internal_to_node', 0)),
+            float(flow_metrics.get('node_to_external', 0)),
+            float(flow_metrics.get('external_to_node', 0)),
+            float(flow_metrics.get('internal_to_external', 0)),
+            float(flow_metrics.get('external_to_internal', 0))
+        ]
         
-        if len(internal_flow) > 0 and len(external_flow) > 0:
-            times = range(len(internal_flow))
-            ax1.plot(times, internal_flow, label='Internal Flow', color='blue')
-            ax1.plot(times, external_flow, label='External Flow', color='red')
-            ax1.set_title('Information Flow Comparison')
-            ax1.set_xlabel('Time')
-            ax1.set_ylabel('Information Flow')
-            ax1.legend()
-            ax1.grid(True, alpha=0.3)
+        # Color scheme for different relationships
+        colors = {
+            'internal_blanket': ['#2ecc71', '#a9dfbf'],  # Green shades
+            'internal_external': ['#e74c3c', '#f5b7b1'],  # Red shades
+            'blanket_external': ['#3498db', '#aed6f1']   # Blue shades
+        }
+        
+        bar_colors = []
+        for i in range(0, len(flow_values), 2):
+            if i == 0:
+                bar_colors.extend(colors['internal_blanket'])
+            elif i == 2:
+                bar_colors.extend(colors['internal_external'])
+            else:
+                bar_colors.extend(colors['blanket_external'])
+        
+        # Create bar plot
+        x_pos = np.arange(len(flow_labels))
+        bars = ax1.bar(x_pos, flow_values, color=bar_colors, width=0.7)
+        
+        # Add value labels
+        for bar in bars:
+            height = bar.get_height()
+            if height > 0:
+                ax1.text(bar.get_x() + bar.get_width()/2., height,
+                        f'{height:.3f}',
+                        ha='center', va='bottom',
+                        fontsize=10)
+        
+        # Customize axes
+        ax1.set_xticks(x_pos)
+        ax1.set_xticklabels(flow_labels, rotation=45, ha='right')
+        ax1.set_title('Information Flow Between Node Types\n(Transfer Entropy)', pad=20)
+        ax1.set_ylabel('Transfer Entropy (bits)')
+        
+        # Add grid and set limits
+        ax1.grid(True, axis='y', linestyle='--', alpha=0.3)
+        max_val = max(flow_values) if max(flow_values) > 0 else 1
+        ax1.set_ylim(0, max_val * 1.2)
+        
+        # Add legend for relationship types
+        legend_elements = [
+            plt.Rectangle((0,0),1,1, facecolor=colors['internal_blanket'][0], 
+                         label='Internal-Blanket Flow'),
+            plt.Rectangle((0,0),1,1, facecolor=colors['internal_external'][0], 
+                         label='Internal-External Flow'),
+            plt.Rectangle((0,0),1,1, facecolor=colors['blanket_external'][0], 
+                         label='Blanket-External Flow')
+        ]
+        ax1.legend(handles=legend_elements, loc='upper right')
+        
+        # Add net flow values as text
+        net_flows = {
+            'Internal-Blanket': flow_values[0] - flow_values[1],
+            'Internal-External': flow_values[2] - flow_values[3],
+            'Blanket-External': flow_values[4] - flow_values[5]
+        }
+        net_flow_text = 'Net Information Flows:\n' + '\n'.join(
+            f'{k}: {v:.3f} bits' for k, v in net_flows.items()
+        )
+        ax1.text(0.02, 0.98, net_flow_text,
+                transform=ax1.transAxes,
+                verticalalignment='top',
+                bbox=dict(facecolor='white', alpha=0.8, edgecolor='none', pad=1.0),
+                fontsize=10)
+        
+        # Add MI values with clearer labels
+        mi_values = [
+            ('Internal-Blanket', mi_metrics.get('node_internal', 0)),
+            ('Internal-External', mi_metrics.get('node_external', 0)),
+            ('Blanket-External', mi_metrics.get('internal_external', 0))
+        ]
+        mi_text = 'Mutual Information:\n' + '\n'.join(
+            f'{name}: {value:.3f} bits' for name, value in mi_values
+        )
+        ax1.text(0.98, 0.98, mi_text,
+                transform=ax1.transAxes,
+                verticalalignment='top',
+                horizontalalignment='right',
+                bbox=dict(facecolor='white', alpha=0.8, edgecolor='none', pad=1.0),
+                fontsize=10)
 
-        # 2. Blanket Synchronization Matrix
+        # 2. Blanket Synchronization Matrix (top right)
         ax2 = fig.add_subplot(gs[0, 1])
-        if len(internal_nodes) > 1:  # Only create heatmap if we have multiple nodes
-            sync_matrix = np.corrcoef(node_values[:, internal_nodes].T)
-            sns.heatmap(sync_matrix, ax=ax2, cmap='coolwarm', center=0,
-                       vmin=-1, vmax=1)
-            ax2.set_title('Blanket Synchronization Matrix')
+        blanket_nodes = list(blanket.get('blanket', set()))
+        
+        if len(blanket_nodes) > 1:
+            blanket_data = node_values[:, blanket_nodes]
+            sync_matrix = np.corrcoef(blanket_data.T)
+            mask = np.isnan(sync_matrix)
+            
+            sns.heatmap(sync_matrix, 
+                       ax=ax2, 
+                       cmap='coolwarm',
+                       center=0,
+                       vmin=-1, 
+                       vmax=1,
+                       mask=mask,
+                       square=True,
+                       xticklabels=[f'Blanket {n}' for n in blanket_nodes],
+                       yticklabels=[f'Blanket {n}' for n in blanket_nodes])
+            ax2.set_title('Blanket States Synchronization Matrix')
+        else:
+            ax2.text(0.5, 0.5, 'Insufficient blanket nodes\nfor synchronization analysis',
+                    ha='center', va='center')
+            ax2.set_title('Blanket States Synchronization (N/A)')
 
-        # 3. Node-Blanket Relationship
+        # 3. Node-Blanket Dynamics (bottom)
         ax3 = fig.add_subplot(gs[1, :])
         node_data = node_values[:, node]
-        if internal_nodes:
-            blanket_mean = np.mean(node_values[:, internal_nodes], axis=1)
-            blanket_std = np.std(node_values[:, internal_nodes], axis=1)
+        
+        if blanket_nodes:
+            blanket_data = node_values[:, blanket_nodes]
+            blanket_mean = np.mean(blanket_data, axis=1)
+            blanket_std = np.std(blanket_data, axis=1)
             
-            ax3.plot(node_data, label='Node', color='red', linewidth=2)
-            ax3.plot(blanket_mean, label='Blanket Mean', color='blue', linewidth=2)
-            ax3.fill_between(range(len(blanket_mean)),
-                            blanket_mean - blanket_std,
-                            blanket_mean + blanket_std,
-                            color='blue', alpha=0.2)
-            ax3.set_title('Node-Blanket Dynamics')
-            ax3.set_xlabel('Time')
-            ax3.set_ylabel('State')
-            ax3.legend()
+            time_points = np.arange(len(node_data))
+            ax3.plot(time_points, node_data, 
+                    label=f'Internal State (Node {node})', 
+                    color='red', 
+                    linewidth=2)
+            ax3.plot(time_points, blanket_mean, 
+                    label='Blanket States (Mean)', 
+                    color='blue', 
+                    linewidth=2)
+            ax3.fill_between(time_points,
+                           blanket_mean - blanket_std,
+                           blanket_mean + blanket_std,
+                           color='blue', 
+                           alpha=0.2,
+                           label='Blanket States (±1σ)')
+            
+            corr = np.corrcoef(node_data, blanket_mean)[0, 1]
+            ax3.text(0.02, 0.98, 
+                    f'Internal-Blanket Correlation: {corr:.3f}',
+                    transform=ax3.transAxes,
+                    verticalalignment='top',
+                    bbox=dict(facecolor='white', alpha=0.8))
+            
+            ax3.set_title('Internal State and Blanket States Dynamics')
+            ax3.set_xlabel('Time Steps')
+            ax3.set_ylabel('Normalized State Values')
+            ax3.legend(loc='upper right')
             ax3.grid(True, alpha=0.3)
+        else:
+            ax3.text(0.5, 0.5, 'No blanket states available',
+                    ha='center', va='center')
+            ax3.set_title('Internal-Blanket Dynamics (N/A)')
+
+        # Add overall title
+        fig.suptitle(f'Markov Blanket Analysis for Node {node}\n' + 
+                    f'(Internal: 1, Blanket: {len(blanket_nodes)}, ' +
+                    f'External: {len(blanket.get("external", set()))} nodes)',
+                    fontsize=14, y=0.95)
 
         plt.tight_layout()
         plt.savefig(output_dir / f"information_flow_node_{node}.png", 
                    dpi=300, bbox_inches='tight')
         plt.close()
 
-        logger.info(f"Saved information flow visualization to {output_dir / f'information_flow_node_{node}.png'}")
+        logger.info(f"Saved enhanced information flow visualization for node {node}")
 
     except Exception as e:
         logger.error(f"Error plotting blanket information flow: {str(e)}")

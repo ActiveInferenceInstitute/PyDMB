@@ -127,33 +127,113 @@ def calculate_blanket_gaussian_te(joint_data: np.ndarray,
 def calculate_blanket_flow(node_series: np.ndarray,
                          internal_series: np.ndarray,
                          external_series: np.ndarray) -> Dict:
-    """Calculate information flow metrics for blanket."""
+    """Calculate information flow metrics for Markov blanket partitions.
+    
+    Args:
+        node_series: Time series of the internal (focal) node
+        internal_series: Time series of blanket nodes (direct connections + co-parents)
+        external_series: Time series of external nodes (all others)
+        
+    Returns:
+        Dictionary containing:
+        - Transfer entropy between Internal↔Blanket
+        - Transfer entropy between Blanket↔External
+        - Transfer entropy between Internal↔External
+        - Net flow measures for each relationship
+    """
     try:
         # Handle empty series
         if len(internal_series) == 0 or len(external_series) == 0:
             return create_empty_flow_result()
             
-        # Ensure proper shapes
+        # Ensure proper shapes and preprocessing
         node_series = node_series.reshape(-1)
+        
+        # For blanket states, keep individual node time series for better accuracy
         if internal_series.ndim > 1:
-            internal_series = np.mean(internal_series, axis=1)
-        if external_series.ndim > 1:
-            external_series = np.mean(external_series, axis=1)
+            # Calculate mean blanket activity for aggregate measures
+            blanket_mean = np.mean(internal_series, axis=1)
+            # Keep individual blanket node series for detailed TE
+            blanket_nodes = internal_series.T  # Shape: (n_blanket_nodes, time_steps)
+        else:
+            blanket_mean = internal_series
+            blanket_nodes = internal_series.reshape(1, -1)
             
-        # Calculate flows
-        flows = {
-            'node_to_internal': calculate_transfer_entropy(node_series, internal_series),
-            'internal_to_node': calculate_transfer_entropy(internal_series, node_series),
-            'node_to_external': calculate_transfer_entropy(node_series, external_series),
-            'external_to_node': calculate_transfer_entropy(external_series, node_series),
-            'internal_to_external': calculate_transfer_entropy(internal_series, external_series),
-            'external_to_internal': calculate_transfer_entropy(external_series, internal_series)
-        }
+        # For external states, use mean activity
+        if external_series.ndim > 1:
+            external_mean = np.mean(external_series, axis=1)
+        else:
+            external_mean = external_series
+            
+        flows = {}
+        delay = 1  # Time delay for causal relationships
+        k = 3      # Number of nearest neighbors for TE estimation
+        
+        # 1. Internal ↔ Blanket relationships
+        # Calculate TE from internal to each blanket node and vice versa
+        n_blanket_nodes = blanket_nodes.shape[0]
+        internal_to_blanket_tes = []
+        blanket_to_internal_tes = []
+        
+        for i in range(n_blanket_nodes):
+            blanket_node = blanket_nodes[i]
+            # Internal → Blanket
+            te_to_blanket = calculate_transfer_entropy(
+                node_series[:-delay],
+                blanket_node[delay:],
+                k=k, delay=delay
+            )
+            internal_to_blanket_tes.append(te_to_blanket)
+            
+            # Blanket → Internal
+            te_to_internal = calculate_transfer_entropy(
+                blanket_node[:-delay],
+                node_series[delay:],
+                k=k, delay=delay
+            )
+            blanket_to_internal_tes.append(te_to_internal)
+        
+        # Store mean TE values for Internal-Blanket relationship
+        flows['node_to_internal'] = float(np.mean(internal_to_blanket_tes))
+        flows['internal_to_node'] = float(np.mean(blanket_to_internal_tes))
+        
+        # 2. Blanket ↔ External relationships
+        # Calculate aggregate TE between blanket and external states
+        flows['internal_to_external'] = calculate_transfer_entropy(
+            blanket_mean[:-delay],
+            external_mean[delay:],
+            k=k, delay=delay
+        )
+        flows['external_to_internal'] = calculate_transfer_entropy(
+            external_mean[:-delay],
+            blanket_mean[delay:],
+            k=k, delay=delay
+        )
+        
+        # 3. Internal ↔ External relationships
+        # Direct transfer entropy between internal and external states
+        flows['node_to_external'] = calculate_transfer_entropy(
+            node_series[:-delay],
+            external_mean[delay:],
+            k=k, delay=delay
+        )
+        flows['external_to_node'] = calculate_transfer_entropy(
+            external_mean[:-delay],
+            node_series[delay:],
+            k=k, delay=delay
+        )
         
         # Calculate net flows
         flows['net_node_internal'] = flows['node_to_internal'] - flows['internal_to_node']
         flows['net_node_external'] = flows['node_to_external'] - flows['external_to_node']
         flows['net_internal_external'] = flows['internal_to_external'] - flows['external_to_internal']
+        
+        # Add additional metadata
+        flows['n_blanket_nodes'] = n_blanket_nodes
+        flows['individual_blanket_tes'] = {
+            'to_blanket': internal_to_blanket_tes,
+            'from_blanket': blanket_to_internal_tes
+        }
         
         return flows
         
@@ -162,18 +242,23 @@ def calculate_blanket_flow(node_series: np.ndarray,
         return create_empty_flow_result()
 
 def create_empty_flow_result() -> Dict:
-    """Create empty flow metrics result."""
+    """Create empty flow metrics result with proper structure."""
     return {
-        'node_to_internal': 0.0,
-        'internal_to_node': 0.0,
-        'node_to_external': 0.0,
-        'external_to_node': 0.0,
-        'internal_to_external': 0.0,
-        'external_to_internal': 0.0,
-        'net_node_internal': 0.0,
-        'net_node_external': 0.0,
-        'net_internal_external': 0.0
-    } 
+        'node_to_internal': 0.0,      # Internal → Blanket
+        'internal_to_node': 0.0,      # Blanket → Internal
+        'node_to_external': 0.0,      # Internal → External
+        'external_to_node': 0.0,      # External → Internal
+        'internal_to_external': 0.0,  # Blanket → External
+        'external_to_internal': 0.0,  # External → Blanket
+        'net_node_internal': 0.0,     # Net Internal-Blanket flow
+        'net_node_external': 0.0,     # Net Internal-External flow
+        'net_internal_external': 0.0, # Net Blanket-External flow
+        'n_blanket_nodes': 0,
+        'individual_blanket_tes': {
+            'to_blanket': [],
+            'from_blanket': []
+        }
+    }
 
 def calculate_mutual_information(x: np.ndarray, y: np.ndarray, bins: int = 10) -> float:
     """Calculate mutual information between two variables using binning."""
@@ -287,57 +372,51 @@ def calculate_conditional_entropy(x: np.ndarray, y: np.ndarray, bins: int = 10) 
         return 0.0 
 
 def calculate_transfer_entropy(source: np.ndarray, 
-                             target: np.ndarray, 
-                             delay: int = 1,
-                             bins: int = 10) -> float:
-    """Calculate transfer entropy from source to target."""
+                             target: np.ndarray,
+                             k: int = 3,
+                             delay: int = 1) -> float:
+    """Calculate transfer entropy from source to target time series."""
     try:
-        # Preprocess data
-        source, target = preprocess_blanket_data(source, target)
-        if len(source) < delay + 2 or len(target) < delay + 2:
+        if len(source) != len(target):
+            logger.error("Source and target must have same length")
             return 0.0
             
+        # Ensure we have enough data points
+        if len(source) < k + delay + 1:
+            logger.warning("Insufficient data points for TE calculation")
+            return 0.0
+            
+        # Normalize data
+        source = (source - np.mean(source)) / (np.std(source) + 1e-10)
+        target = (target - np.mean(target)) / (np.std(target) + 1e-10)
+        
         # Create time-shifted data
         source_past = source[:-delay]
         target_future = target[delay:]
         target_past = target[:-delay]
         
-        # Ensure minimum number of bins
-        bins = min(bins, len(source_past) // 5)
-        bins = max(5, bins)
+        # Calculate joint and marginal probabilities using kernel density estimation
+        joint_data = np.column_stack([target_future, target_past, source_past])
+        marginal_data = np.column_stack([target_future, target_past])
         
-        # Create discretizer
-        kbd = KBinsDiscretizer(n_bins=bins, encode='ordinal', strategy='uniform')
+        # Calculate transfer entropy using Gaussian assumption
+        cov_joint = np.cov(joint_data, rowvar=False)
+        cov_marginal = np.cov(marginal_data, rowvar=False)
         
-        # Discretize data
-        source_past_disc = kbd.fit_transform(source_past)
-        target_future_disc = kbd.fit_transform(target_future)
-        target_past_disc = kbd.fit_transform(target_past)
+        # Add small regularization to ensure positive definiteness
+        cov_joint += np.eye(cov_joint.shape[0]) * 1e-10
+        cov_marginal += np.eye(cov_marginal.shape[0]) * 1e-10
         
-        # Calculate joint and marginal probabilities
-        joint_states = np.column_stack([target_future_disc, target_past_disc, source_past_disc])
-        marginal_states = np.column_stack([target_past_disc, source_past_disc])
-        
-        # Calculate probabilities
-        joint_unique, joint_counts = np.unique(joint_states, axis=0, return_counts=True)
-        joint_prob = joint_counts / len(joint_states)
-        
-        marginal_unique, marginal_counts = np.unique(marginal_states, axis=0, return_counts=True)
-        marginal_prob = marginal_counts / len(marginal_states)
+        # Calculate determinants
+        det_joint = np.linalg.det(cov_joint)
+        det_marginal = np.linalg.det(cov_marginal)
         
         # Calculate transfer entropy
-        te = 0.0
-        for i, (t_future, t_past, s_past) in enumerate(joint_unique):
-            p_joint = joint_prob[i]
-            # Find matching marginal state
-            marginal_idx = np.where((marginal_unique[:, 0] == t_past) & 
-                                  (marginal_unique[:, 1] == s_past))[0]
-            if len(marginal_idx) > 0:
-                p_marginal = marginal_prob[marginal_idx[0]]
-                if p_joint > 0 and p_marginal > 0:
-                    te += p_joint * np.log2(p_joint / p_marginal)
-                    
-        return float(max(0.0, te))
+        if det_joint > 0 and det_marginal > 0:
+            te = 0.5 * np.log(det_marginal / det_joint)
+            return float(max(0.0, te))
+        
+        return 0.0
         
     except Exception as e:
         logger.error(f"Error calculating transfer entropy: {str(e)}")

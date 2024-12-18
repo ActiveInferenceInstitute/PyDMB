@@ -1,0 +1,28 @@
+{
+  "synchronization": {
+    "global_sync": 0.15512331052523115,
+    "pairwise_sync": 0.3684696441721203,
+    "phase_coherence": 0.10322414721886285,
+    "temporal_stability": 0.9811676563004481,
+    "temporal_evolution": [
+      0.01604870022783288,
+      0.0494763555884722,
+      0.0630667344816533,
+      0.06934555934223736,
+      0.06109756240179483,
+      0.07149935276446896
+    ]
+  },
+  "network_structure": {
+    "average_degree": 2.4,
+    "clustering_coefficient": 0.0,
+    "average_path_length": Infinity,
+    "density": 0.17894736842105263
+  },
+  "dynamics": {
+    "mean_state": 0.5495969755773965,
+    "state_std": 0.21464485176541784,
+    "state_range": 1.0,
+    "temporal_correlation": 0.9717055300729407
+  }
+}

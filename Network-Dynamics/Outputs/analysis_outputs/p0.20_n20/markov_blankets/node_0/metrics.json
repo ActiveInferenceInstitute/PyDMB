@@ -1,0 +1,32 @@
+{
+  "mutual_information": {
+    "node_internal": 3.1993467404273463,
+    "node_external": 0.9241632373334416,
+    "internal_external": 0.9241632373334416
+  },
+  "transfer_entropy": {
+    "internal_to_node": 11.166351833320071,
+    "external_to_node": 0.1410566197014719,
+    "node_to_internal": 11.166351833320071
+  },
+  "information_flow": {
+    "node_to_internal": 1.3935434275961653,
+    "internal_to_node": 1.3935434275961653,
+    "internal_to_external": 0.1363484642574476,
+    "external_to_internal": 0.1387558746770845,
+    "node_to_external": 0.1363484642574476,
+    "external_to_node": 0.1387558746770845,
+    "net_node_internal": 0.0,
+    "net_node_external": -0.0024074104196369073,
+    "net_internal_external": -0.0024074104196369073,
+    "n_blanket_nodes": 1,
+    "individual_blanket_tes": {
+      "to_blanket": [
+        1.3935434275961653
+      ],
+      "from_blanket": [
+        1.3935434275961653
+      ]
+    }
+  }
+}

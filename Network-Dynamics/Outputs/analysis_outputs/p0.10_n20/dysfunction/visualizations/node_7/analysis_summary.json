@@ -1,0 +1,222 @@
+{
+  "dysfunction_index": 0.15730593867441325,
+  "temporal_analysis": {
+    "temporal_evolution": [
+      {
+        "time": 0,
+        "dysfunction_index": 0.4565551534218523
+      },
+      {
+        "time": 5,
+        "dysfunction_index": 0.42233650641879705
+      },
+      {
+        "time": 10,
+        "dysfunction_index": 0.4580530115621452
+      },
+      {
+        "time": 15,
+        "dysfunction_index": 0.3937379783169865
+      },
+      {
+        "time": 20,
+        "dysfunction_index": 0.4540713790455219
+      },
+      {
+        "time": 25,
+        "dysfunction_index": 0.4198937096463542
+      },
+      {
+        "time": 30,
+        "dysfunction_index": 0.434996700901484
+      },
+      {
+        "time": 35,
+        "dysfunction_index": 0.39625334188289146
+      },
+      {
+        "time": 40,
+        "dysfunction_index": 0.40608378706889614
+      },
+      {
+        "time": 45,
+        "dysfunction_index": 0.47369550396167076
+      },
+      {
+        "time": 50,
+        "dysfunction_index": 0.4615492273824537
+      },
+      {
+        "time": 55,
+        "dysfunction_index": 0.44787301735825163
+      },
+      {
+        "time": 60,
+        "dysfunction_index": 0.42074446999538917
+      },
+      {
+        "time": 65,
+        "dysfunction_index": 0.41767729074699717
+      },
+      {
+        "time": 70,
+        "dysfunction_index": 0.445881647306375
+      },
+      {
+        "time": 75,
+        "dysfunction_index": 0.4753338919932904
+      },
+      {
+        "time": 80,
+        "dysfunction_index": 0.45160093623050096
+      },
+      {
+        "time": 85,
+        "dysfunction_index": 0.3504300548073614
+      },
+      {
+        "time": 90,
+        "dysfunction_index": 0.3395030917053776
+      },
+      {
+        "time": 95,
+        "dysfunction_index": 0.40814724578353373
+      },
+      {
+        "time": 100,
+        "dysfunction_index": 0.4268330839596596
+      },
+      {
+        "time": 105,
+        "dysfunction_index": 0.4085160327625521
+      },
+      {
+        "time": 110,
+        "dysfunction_index": 0.3502844196156239
+      },
+      {
+        "time": 115,
+        "dysfunction_index": 0.395532593769697
+      },
+      {
+        "time": 120,
+        "dysfunction_index": 0.45295915092959194
+      },
+      {
+        "time": 125,
+        "dysfunction_index": 0.4412274329071693
+      },
+      {
+        "time": 130,
+        "dysfunction_index": 0.42455565653180005
+      },
+      {
+        "time": 135,
+        "dysfunction_index": 0.42081761047275756
+      },
+      {
+        "time": 140,
+        "dysfunction_index": 0.38708972702287714
+      },
+      {
+        "time": 145,
+        "dysfunction_index": 0.4672463999988116
+      },
+      {
+        "time": 150,
+        "dysfunction_index": 0.4268330839596595
+      },
+      {
+        "time": 155,
+        "dysfunction_index": 0.3738121251803988
+      },
+      {
+        "time": 160,
+        "dysfunction_index": 0.3552031380718347
+      },
+      {
+        "time": 165,
+        "dysfunction_index": 0.47731316157842985
+      },
+      {
+        "time": 170,
+        "dysfunction_index": 0.49266767921403654
+      },
+      {
+        "time": 175,
+        "dysfunction_index": 0.43149702935705153
+      },
+      {
+        "time": 180,
+        "dysfunction_index": 0.48808000263435897
+      }
+    ],
+    "trend_analysis": {
+      "mean": 0.42580773712168757,
+      "std": 0.03896636254787552,
+      "trend": -6.401679225075428e-05
+    }
+  },
+  "patterns": {
+    "variance_ratio": 1.1535576248404262,
+    "correlation": 0.8903943211600555,
+    "stability": 0.9972926261490307,
+    "mean_response": 1.248982413320009,
+    "response_variability": 0.33482707893489294
+  },
+  "components": {
+    "entropy": 3.0672947294534074,
+    "mutual_info_complement": 0.48250367660774873,
+    "mutual_info_blanket": 0.8684957138946312,
+    "complement_ratio": 0.3571457396384252,
+    "blanket_ratio": 0.6428542602875554
+  },
+  "blanket_metrics": {
+    "blanket_cohesion": {
+      "mean": 0.6132252652666486,
+      "std": 0.0
+    },
+    "node_blanket_sync": {
+      "mean": 0.8066126326333243,
+      "std": 0.19338736736667578
+    },
+    "flow_metrics": {
+      "flow_4": {
+        "forward": 0.40593381059541644,
+        "backward": 0.4713297472094735,
+        "asymmetry": -0.0745453701168641
+      },
+      "flow_7": {
+        "forward": 0.8525103023185862,
+        "backward": 0.8525103023185862,
+        "asymmetry": 0.0
+      }
+    }
+  },
+  "blanket": {
+    "internal": [
+      4,
+      7
+    ],
+    "external": [
+      0,
+      1,
+      2,
+      3,
+      5,
+      6,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ]
+  }
+}

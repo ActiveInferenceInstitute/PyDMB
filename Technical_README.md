@@ -14,42 +14,34 @@ Script that executes the full analysis pipeline in sequence:
   5. Selectability Analysis
   6. Perturbation Recovery Analysis
 
-* Handles dependencies between scripts
-* Manages configuration across pipeline
-* Provides progress tracking
-* Validates outputs between stages
-* Generates summary reports
-
 ### 1. Network Dynamics Simulation (`1_Network_Dynamics_Run.py`)
 
-The foundational simulation engine for generating complex network dynamics. Implements:
+Foundational simulation engine for generating complex network dynamics:
 
-* Stochastic differential equations with configurable coupling
-* Multiple update schemes:
-  - Synchronous network updates
-  - Asynchronous node updates
-  - Event-driven dynamics
-* State evolution parameters:
-  - Connection probability (p)
-  - Node count (n)
+```python
+# Key Parameters
+NODE_COUNTS = [10, 20]  # Network sizes to simulate
+CONNECT_FRAC = [0.1, 0.2]  # Connection probabilities
+SEED = 2024  # Random seed for reproducibility
+NUM_THREADS = 8  # Parallel processing threads
 
-Output artifacts:
-* Network state time series
-* Parameter configurations
-* Simulation metadata
-* Evolution diagnostics
+# Environment Variables
+BURN_IN_STEPS = int(os.getenv('BURN_IN_STEPS', 10))
+TOTAL_STEPS = int(os.getenv('TOTAL_STEPS', 200))
+ANALYSIS_STEPS = int(os.getenv('ANALYSIS_STEPS', 190))
+```
 
 ### 2. Network Information Analysis (`2_Network_Information_Analysis.py`)
 
-Comprehensive information-theoretic analysis framework implementing:
+Information-theoretic analysis framework implementing:
 
 * Multiple estimator types:
   - Kraskov estimator (continuous)
   - Gaussian estimator (normal)
   - Discrete estimator (categorical)
 * Advanced estimation features:
-  - Adaptive binning strategies
-  - Bias correction methods
+  - Adaptive binning
+  - Bias correction
   - Multi-dimensional calculations
   - Transfer entropy estimation
   - Information decomposition
@@ -68,126 +60,159 @@ Output artifacts:
 
 ### 3. Markov Blanket Analysis (`3_Markov_Blanket_Analysis.py`)
 
-Markov blanket structure detection and analysis system providing:
+Core Markov blanket detection and analysis:
 
-* Detection methods:
-  - Information-theoretic measures
-  - Graph-theoretic algorithms
-  - Dynamic coupling analysis
-  - Multi-scale detection
-* Analysis capabilities:
-  - Hierarchical organization
-  - Temporal stability
-  - Cross-validation
-  - Boundary evolution
-* Advanced features:
-  - Adaptive thresholding
-  - Structure validation
-  - Temporal tracking
-  - Stability assessment
+```python
+from Methods.markov_blanket_methods import MarkovBlanket
 
-Output artifacts:
-* Blanket structure maps
-* Hierarchy diagrams
-* Stability metrics
-* Evolution plots
+# Initialize analyzer
+mb = MarkovBlanket(adjacency_matrix)
+
+# Get blankets for all nodes
+blankets = mb.get_all_blankets()
+
+# Analyze blanket information
+metrics = analyze_blanket_information(
+    node_values=node_values,
+    node=node,
+    blanket=blanket
+)
+```
 
 ### 4. Dysfunction Analysis (`4_Dysfunction_Analysis.py`)
 
-Comprehensive system for analyzing network dysfunction patterns:
+Dysfunction analysis using the VFE framework:
 
-* Detection capabilities:
-  - Dysfunction detection
-* Analysis methods:
-  - Temporal evolution
-  - Information disruption
-
-Output artifacts:
-* Dysfunction patterns
-* Recovery assessments
+* Dysfunction Index ψ(t):
+  ```
+  ψ(t) = I(X(t); S\(X(t)∪B(t))) / H(X(t))
+  ```
+  where:
+  - X(t): Node state at time t
+  - B(t): Markov blanket state
+  - S: System state
+  - I(·;·): Mutual information
+  - H(·): Entropy
 
 ### 5. Selectability Analysis (`5_Selectability_Analysis.py`)
 
-Advanced framework for analyzing system autonomy and organization:
+Analysis of system autonomy and organization:
 
-* Core metrics:
-  - Internal consistency
-  - Boundary stability
-  - Causal decoupling
+* Network-Level Analysis:
+  - Global selectability measures
+  - Network-wide free energy
+  - Complexity metrics
+  - Landscape analysis
 
-Output artifacts:
-* Selectability maps
-* Organization diagrams
-* Stability metrics
-* Integration plots
+* Node-Level Analysis:
+  - Individual node selectability
+  - Markov blanket patterns
+  - Local complexity measures
+  - Dysfunction indices
 
 ### 6. Perturbation Recovery Analysis (`6_Perturbation_Recovery.py`)
 
-Sophisticated system for analyzing network resilience:
+Network resilience analysis framework.
 
-* Perturbation types:
-  - Topological
-  - Dynamical
-  - Combined
+## Core Methods Implementation
 
-Output artifacts:
-* Recovery plots
-* Stability maps
-* Threshold diagrams
-* Prediction results
+### Markov Blanket Methods (`Methods/markov_blanket_methods.py`)
 
-## Supporting Infrastructure
+```python
+class MarkovBlanket:
+    """Core class for Markov blanket analysis."""
+    
+    def get_blanket(self, node):
+        """Get Markov blanket for a specific node."""
+        pass
+        
+    def get_all_blankets(self):
+        """Get Markov blankets for all nodes."""
+        pass
+```
 
-### Data Processing Framework
+### Information Theory (`Methods/information_theory/`)
 
-Robust pipeline implementing:
+* Estimators:
+  - `kraskov_estimator`: KSG estimator for continuous variables
+  - `gaussian_estimator`: Gaussian assumption-based estimator
+  - `calculate_transfer_entropy`: Transfer entropy calculation
 
-* Validation and cleaning
-* Missing data handling
-* Outlier detection
-* Dimensionality reduction
-* Feature extraction
-* Time series processing
-* Quality control
+### Network Analysis (`Methods/network_methods.py`)
 
-### Statistical Analysis Engine
+Core network analysis utilities:
 
-Comprehensive statistical tools for:
+```python
+def calculate_network_metrics(graph_matrix):
+    """Calculate key network metrics."""
+    metrics = {
+        'density': nx.density(G),
+        'clustering': nx.average_clustering(G),
+        'efficiency': nx.global_efficiency(G),
+        'assortativity': nx.degree_assortativity_coefficient(G),
+        'modularity': calculate_modularity(G)
+    }
+    return metrics
+```
 
-* Time series analysis
-* Surrogate testing
-* Bootstrap methods
-* Cross-validation
-* Significance testing
-* Effect size calculation
-* Uncertainty quantification
+### Visualization (`Methods/visualization/`)
 
-### Visualization System
+Comprehensive visualization tools:
+- Network structure plots
+- Dynamic evolution animations
+- Information flow diagrams
+- Selectability landscapes
 
-Advanced visualization capabilities:
-
-* Network visualization
-* Time series plots
-* Phase space diagrams
-* Information flow maps
-* Hierarchical structures
-* Statistical distributions
-* Animation generation
-
-## System Configuration
+## Configuration
 
 ### Environment Variables
-* BURN_IN_STEPS: Initial simulation steps to discard
-* TOTAL_STEPS: Total simulation duration
-* ANALYSIS_STEPS: Analysis window size
-* LOG_LEVEL: Logging verbosity control
+
+* `BURN_IN_STEPS`: Initial simulation steps to discard
+* `TOTAL_STEPS`: Total simulation duration
+* `ANALYSIS_STEPS`: Analysis window size
+* `LOG_LEVEL`: Logging verbosity control
 
 ### Configuration Files
-* Network parameters
-* Analysis settings
-* Visualization preferences
-* Output specifications
+
+* `config.py`: Core configuration parameters
+* `requirements.txt`: Production dependencies
+* `requirements-dev.txt`: Development dependencies
 
 ## Output Organization
 
 ### Directory Structure
+
+```
+PyDMB/
+├── Network-Dynamics/
+│   ├── Outputs/
+│   │   ├── simulation_outputs/    # Raw simulation data
+│   │   └── analysis_outputs/      # Analysis results
+│   └── [analysis scripts]
+├── Methods/
+│   ├── analysis/                 # Core analysis utilities
+│   ├── information_theory/       # Information metrics
+│   ├── metrics/                  # Network metrics
+│   └── visualization/            # Plotting utilities
+└── [configuration files]
+```
+
+## Development Guidelines
+
+### Code Style
+
+* PEP 8 compliant
+* Type hints for function arguments
+* Comprehensive docstrings
+* Exception handling with logging
+
+### Performance Considerations
+
+* Some aspects implement parallel processing for intensive calculations
+* Efficient data structures
+* Caching mechanisms
+* Memory management
+
+## API Documentation
+
+See individual module docstrings for detailed API documentation.

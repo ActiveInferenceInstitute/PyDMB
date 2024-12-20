@@ -15,22 +15,37 @@ Imagine a cell in your body. To function properly, it needs to:
 
 A Markov blanket is like the cell's membrane - it creates a boundary that helps the cell maintain its identity while still allowing meaningful interactions with its environment. In complex systems, these boundaries aren't always physical - they can be patterns of information flow that emerge naturally as the system organizes itself.
 
-## Why Study Dynamic Markov Blankets?
-
-Understanding how systems maintain their boundaries while remaining adaptive is crucial for:
-
-- **Neuroscience**: How do brain regions maintain their functional identity while staying flexible?
-- **Biology**: How do cells and organisms preserve their autonomy while interacting with their environment?
-- **Social Systems**: How do communities maintain their cohesion while exchanging information with the outside world?
-- **Artificial Intelligence**: How can we design systems that are both robust and adaptive?
-
-## Key Features
+## Core Features
 
 1. **Boundary Detection**: Identify natural boundaries in complex systems
+   - Information-theoretic measures
+   - Graph-theoretic algorithms
+   - Dynamic coupling analysis
+   - Multi-scale detection
+
 2. **Dynamic Analysis**: Track how these boundaries change over time
+   - Temporal stability analysis
+   - Evolution tracking
+   - State transition analysis
+   - Perturbation response
+
 3. **Information Flow**: Measure how information moves within and between boundaries
+   - Transfer entropy calculation
+   - Mutual information networks
+   - Causal network inference
+   - Information decomposition
+
 4. **Dysfunction Analysis**: Detect when boundaries start to break down
+   - Dysfunction indices
+   - Recovery metrics
+   - Stability assessment
+   - Perturbation recovery
+
 5. **Visualization**: See how systems organize themselves and evolve
+   - Network structure visualization
+   - Dynamic evolution plots
+   - Information flow diagrams
+   - Selectability landscapes
 
 ## Applications
 
@@ -54,13 +69,43 @@ Understanding how systems maintain their boundaries while remaining adaptive is 
 - Investigate self-maintaining systems
 - Research collective behaviors
 
+## Project Structure
+
+```
+PyDMB/
+├── Methods/                    # Core implementation
+│   ├── analysis/              # Analysis utilities
+│   ├── information_theory/    # Information metrics
+│   ├── metrics/              # Network metrics
+│   └── visualization/        # Plotting utilities
+├── Network-Dynamics/          # Network simulation
+├── requirements.txt           # Production dependencies
+└── requirements-dev.txt       # Development dependencies
+```
+
 ## Contributing
 
-We welcome contributions from researchers and developers interested in complex systems, information theory, and network science. See our contributing guidelines for more details.
+We welcome contributions! Please see our [Contributing Guidelines](CONTRIBUTING.md) for details on:
+- Code style
+- Testing requirements
+- Pull request process
+- Development setup
+
+## Citation
+
+If you use PyDMB in your research, please cite:
+
+```bibtex
+@software{pydmb2024,
+  title = {PyDMB: Python Dynamic Markov Blankets},
+  year = {2024},
+  url = {https://github.com/yourusername/PyDMB}
+}
+```
 
 ## License
 
-See the LICENSE file for details.
+This project is licensed under [LICENSE] - see the LICENSE file for details.
 
 ## Acknowledgments
 

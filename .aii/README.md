@@ -34,7 +34,6 @@ Institute repositories without touching this project's own content. The schema i
 - documentation
 - python-scripts
 - research
-- notebooks
 
 ## Portable tasks
 

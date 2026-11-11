@@ -1,7 +1,7 @@
 # AII sidecar — InstituteOS metadata. Schema: aii_platform.aii_sidecar
 meta:
   sidecar_version: 1.2.1
-  updated: '2026-11-10'
+  updated: '2026-11-11'
 repo:
   name: PyDMB
   slug: pydmb
@@ -44,7 +44,6 @@ capabilities:
 - documentation
 - python-scripts
 - research
-- notebooks
 tasks:
   install:
     cmd: pip install -r requirements.txt

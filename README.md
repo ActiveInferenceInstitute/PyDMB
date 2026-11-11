@@ -76,16 +76,52 @@ PyDMB/
 ├── Methods/                    # Core implementation
 │   ├── analysis/              # Analysis utilities
 │   ├── information_theory/    # Information metrics
-│   ├── metrics/              # Network metrics
-│   └── visualization/        # Plotting utilities
-├── Network-Dynamics/          # Network simulation
+│   ├── visualization/         # Plotting utilities
+│   ├── network_metrics.py     # Network metrics
+│   └── markov_blanket_methods.py  # Markov blanket estimation
+├── Network-Dynamics/          # Network simulation drivers
+├── Stuck-State-Landscape/     # Stuck-state landscape experiments
 ├── requirements.txt           # Production dependencies
 └── requirements-dev.txt       # Development dependencies
 ```
 
+## Installation
+
+Install the runtime dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+For development dependencies (testing, linting, notebooks):
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+## Usage
+
+Core methods live under `Methods/` and can be imported into your own analysis
+scripts. The simulation drivers are standalone scripts:
+
+```bash
+python Network-Dynamics/Run_All.py
+```
+
+The stuck-state landscape experiment is run from its own directory:
+
+```bash
+cd Stuck-State-Landscape && python stuck_state_dynamic_landscape.py
+```
+
+## Testing
+
+There is currently no automated test suite in this repository; changes are
+validated by running the driver scripts above and reviewing their outputs.
+
 ## Contributing
 
-We welcome contributions! Please see our [Contributing Guidelines](CONTRIBUTING.md) for details on:
+We welcome contributions! Please open an issue or pull request for details on:
 - Code style
 - Testing requirements
 - Pull request process
@@ -99,13 +135,13 @@ If you use PyDMB in your research, please cite:
 @software{pydmb2024,
   title = {PyDMB: Python Dynamic Markov Blankets},
   year = {2024},
-  url = {https://github.com/yourusername/PyDMB}
+  url = {https://github.com/ActiveInferenceInstitute/PyDMB}
 }
 ```
 
 ## License
 
-This project is licensed under [LICENSE] - see the LICENSE file for details.
+This project is licensed under the [MIT License](LICENSE) - see the LICENSE file for details.
 
 ## Acknowledgments
 
@@ -120,7 +156,7 @@ Special thanks to our contributors and the broader research community.
 
 ---
 
-For technical details, API documentation, and implementation specifics, please see our Technical Documentation.
+For technical details, API documentation, and implementation specifics, please see our [Technical Documentation](Technical_README.md).
 
 ## InstituteOS sidecar
 

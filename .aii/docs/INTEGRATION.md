@@ -41,6 +41,7 @@
 | `AGENTS.md` | `doc` | Agent guidance. |
 | `docs/README.md` | `doc` | Modular documentation index. |
 | `Methods/README.md` | `doc` | Core package folder guide. |
+| `Network-Dynamics/README.md` | `doc` | Simulation/analysis driver guide and output-tree policy. |
 | `Stuck-State-Landscape/README.md` | `doc` | Stuck-state landscape folder guide. |
 | `ToDo.md` | `doc` | Owner plan and verified gaps. |
 

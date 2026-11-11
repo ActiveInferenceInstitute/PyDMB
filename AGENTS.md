@@ -20,7 +20,8 @@ Python framework for understanding complex systems through dynamic information b
   `visualization/`, and the markov blanket, MI, network, perturbation, and
   selectability modules). See [`Methods/README.md`](Methods/README.md).
 - `Network-Dynamics/` — standalone simulation and analysis driver scripts
-  (`Run_All.py` runs the six stages in order).
+  (`Run_All.py` runs the six stages in order). See
+  [`Network-Dynamics/README.md`](Network-Dynamics/README.md).
 - `Stuck-State-Landscape/` — stuck-state landscape experiments. See
   [`Stuck-State-Landscape/README.md`](Stuck-State-Landscape/README.md).
 - `docs/` — modular documentation; start at [`docs/README.md`](docs/README.md).

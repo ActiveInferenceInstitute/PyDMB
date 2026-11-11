@@ -155,7 +155,8 @@ Modular documentation lives in [`docs/`](docs/README.md):
   configuration dataclasses.
 - [`docs/testing.md`](docs/testing.md) — offline checks and how to run the drivers.
 
-Folder guides: [`Methods/README.md`](Methods/README.md) and
+Folder guides: [`Methods/README.md`](Methods/README.md),
+[`Network-Dynamics/README.md`](Network-Dynamics/README.md), and
 [`Stuck-State-Landscape/README.md`](Stuck-State-Landscape/README.md). Open work is
 tracked in [`ToDo.md`](ToDo.md) (the original owner plan plus a verified-gaps
 section).

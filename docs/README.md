@@ -25,6 +25,14 @@ The repository has two halves:
 | [`configuration.md`](configuration.md) | Environment variables and the configuration dataclasses. |
 | [`testing.md`](testing.md) | The offline checks that exist (there is no test suite). |
 
+## Folder guides
+
+- [`../Methods/README.md`](../Methods/README.md) — the importable core package.
+- [`../Network-Dynamics/README.md`](../Network-Dynamics/README.md) — the six
+  simulation/analysis drivers and their generated `Outputs/` trees.
+- [`../Stuck-State-Landscape/README.md`](../Stuck-State-Landscape/README.md) —
+  the standalone stuck-state landscape experiments.
+
 ## Related documents
 
 - [`../README.md`](../README.md) — repository overview and quick start.

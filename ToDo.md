@@ -1,5 +1,49 @@
 # PyDMB Implementation Plan
 
+> This is the owner/implementation plan. A separate list of gaps verified during
+> the documentation pass is at the top; the original plan follows unchanged.
+
+## Verified gaps (documentation pass 3)
+
+### Environment prerequisites
+
+- [ ] `requirements.txt` omits three packages that the source imports, so a clean
+  `pip install -r requirements.txt` is not enough to import or run the code:
+  - **`Pillow`** — `Stuck-State-Landscape/Stuck_State_Config_Methods.py` and
+    `stuck_state_dynamic_landscape.py` do `from PIL import Image`; matplotlib's
+    `PillowWriter` in `Methods/visualization/network_viz.py` also needs it for GIF
+    output.
+  - **`scikit-learn` (`sklearn`)** — imported by `Methods/mi_methods.py`,
+    `Methods/information_theory/estimators.py`,
+    `Methods/information_theory/blanket_estimators.py`,
+    `Methods/dysfunction_methods.py`, `Methods/math_methods.py`, and
+    `Methods/selectability_methods.py`. `Methods/__init__.py` imports
+    `mi_methods`, so `import Methods` fails without it.
+  - **`psutil`** — imported by `Methods/performance.py` and `Methods/utilities.py`.
+- [ ] Decide whether these are true runtime requirements (add them to
+  `requirements.txt`) or optional extras (guard the imports).
+
+### Known defects
+
+- [ ] Three files emit a Python `SyntaxWarning` for the invalid escape sequence
+  `"\("` in the ψ(t) formula: `Methods/dysfunction_methods.py`,
+  `Methods/selectability_methods.py`, and
+  `Network-Dynamics/4_Dysfunction_Analysis.py`. Use a raw string (`r"…"`) or
+  escape the backslash.
+- [ ] `run-drivers` (`python Network-Dynamics/Run_All.py`) requires the external
+  bio/analysis stack at import time and rewrites the committed `Outputs/` trees.
+
+### Documentation gaps
+
+- [x] Add a modular `docs/` tree (overview, architecture, pipeline, stuck-state
+  landscape, installation, configuration, testing).
+- [x] Add folder guides for `Methods/` and `Stuck-State-Landscape/`.
+- [ ] Add a real test suite (see Testing Infrastructure below); today the only
+  offline check is `python3 -m compileall -q Methods Network-Dynamics
+  Stuck-State-Landscape`.
+- [ ] Reconcile `Technical_README.md` with `docs/` once the API reference exists;
+  it currently mixes pipeline notes with API examples.
+
 ## Completed ✓
 ### Core Framework
 - Basic network simulation with configurable parameters

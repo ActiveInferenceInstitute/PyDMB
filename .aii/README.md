@@ -40,6 +40,7 @@ Institute repositories without touching this project's own content. The schema i
 | Task | Command | Working directory | Description |
 | --- | --- | --- | --- |
 | `install` | `pip install -r requirements.txt` | `.` | Install dependencies. |
+| `compile` | `python3 -m compileall -q Methods Network-Dynamics Stuck-State-Landscape` | `.` | Byte-compile the source trees; the only offline check. |
 | `inventory` | `git ls-files` | `.` | List tracked files. |
 
 ## Links

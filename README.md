@@ -2,6 +2,18 @@
 
 A framework for understanding complex systems through the lens of dynamic information boundaries.
 
+## Contents
+
+- [Overview](#overview)
+- [What are Markov Blankets?](#what-are-markov-blankets)
+- [Core Features](#core-features)
+- [Applications](#applications)
+- [Project Structure](#project-structure)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Testing](#testing)
+- [Documentation](#documentation)
+
 ## Overview
 
 PyDMB helps researchers understand how complex systems organize themselves and maintain their boundaries over time. By analyzing how information flows between different parts of a system, we can better understand how networks of neurons, cells, or social agents maintain their identity while interacting with their environment.
@@ -99,6 +111,11 @@ For development dependencies (testing, linting, notebooks):
 pip install -r requirements-dev.txt
 ```
 
+`requirements.txt` does not list every package the code imports: some modules
+import `Pillow`, `scikit-learn`, and `psutil` without declaring them. Install
+those separately if you exercise the affected code paths; see
+[`docs/installation.md`](docs/installation.md) and [`ToDo.md`](ToDo.md).
+
 ## Usage
 
 Core methods live under `Methods/` and can be imported into your own analysis
@@ -117,7 +134,31 @@ cd Stuck-State-Landscape && python stuck_state_dynamic_landscape.py
 ## Testing
 
 There is currently no automated test suite in this repository; changes are
-validated by running the driver scripts above and reviewing their outputs.
+validated by running the driver scripts above and reviewing their outputs. The
+only offline check is a byte-compile of the three source trees:
+
+```bash
+python3 -m compileall -q Methods Network-Dynamics Stuck-State-Landscape
+```
+
+## Documentation
+
+Modular documentation lives in [`docs/`](docs/README.md):
+
+- [`docs/overview.md`](docs/overview.md) — concepts and vocabulary.
+- [`docs/architecture.md`](docs/architecture.md) — `Methods/` package layout.
+- [`docs/pipeline.md`](docs/pipeline.md) — the six `Network-Dynamics/` stages.
+- [`docs/stuck-state-landscape.md`](docs/stuck-state-landscape.md) — the two
+  landscape experiments.
+- [`docs/installation.md`](docs/installation.md) — dependencies and Python version.
+- [`docs/configuration.md`](docs/configuration.md) — environment variables and
+  configuration dataclasses.
+- [`docs/testing.md`](docs/testing.md) — offline checks and how to run the drivers.
+
+Folder guides: [`Methods/README.md`](Methods/README.md) and
+[`Stuck-State-Landscape/README.md`](Stuck-State-Landscape/README.md). Open work is
+tracked in [`ToDo.md`](ToDo.md) (the original owner plan plus a verified-gaps
+section).
 
 ## Contributing
 

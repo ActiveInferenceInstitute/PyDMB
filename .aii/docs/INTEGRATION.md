@@ -39,12 +39,17 @@
 | `README.md` | `doc` | Repository overview. |
 | `LICENSE` | `doc` | License. |
 | `AGENTS.md` | `doc` | Agent guidance. |
+| `docs/README.md` | `doc` | Modular documentation index. |
+| `Methods/README.md` | `doc` | Core package folder guide. |
+| `Stuck-State-Landscape/README.md` | `doc` | Stuck-state landscape folder guide. |
+| `ToDo.md` | `doc` | Owner plan and verified gaps. |
 
 ## Portable tasks
 
 | Task | Command | Working directory | Description |
 | --- | --- | --- | --- |
 | `install` | `pip install -r requirements.txt` | `.` | Install dependencies. |
+| `compile` | `python3 -m compileall -q Methods Network-Dynamics Stuck-State-Landscape` | `.` | Byte-compile the source trees; the only offline check. |
 | `inventory` | `git ls-files` | `.` | List tracked files. |
 
 ## Validation

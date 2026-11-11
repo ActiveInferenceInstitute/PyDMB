@@ -42,8 +42,10 @@ Results are written under `Network-Dynamics/Outputs/`:
   `perturbation_analysis/`, `visualizations/`).
 
 The checked-in `Outputs/` tree contains committed example results
-(`p0.10_n10`, `p0.20_n20`, and simulation JSON) that document the output shape;
-regenerating the analysis rewrites these trees.
+(`p0.10_n10`, `p0.10_n20`, `p0.20_n10`, `p0.20_n20`, and simulation JSON) that
+document the output shape; regenerating the analysis rewrites these trees. See
+[`../Network-Dynamics/README.md`](../Network-Dynamics/README.md) for the
+regeneration rule.
 
 See [`../Technical_README.md`](../Technical_README.md) for per-stage formulas and
 API examples.

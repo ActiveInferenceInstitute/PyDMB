@@ -36,6 +36,9 @@ artifacts:
 - path: Methods/README.md
   kind: doc
   description: Core package folder guide.
+- path: Network-Dynamics/README.md
+  kind: doc
+  description: Simulation/analysis driver guide and output-tree policy.
 - path: Stuck-State-Landscape/README.md
   kind: doc
   description: Stuck-state landscape folder guide.

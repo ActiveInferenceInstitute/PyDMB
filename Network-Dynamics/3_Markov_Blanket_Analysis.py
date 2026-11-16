@@ -30,6 +30,7 @@ from Methods.information_theory.blanket_estimators import (
     calculate_transfer_entropy
 )
 from Methods.network_methods import calculate_network_metrics
+from Methods.execution import run_stage, simulation_inputs, completed_artifacts, stage_cli
 
 # Configure logging
 logging.basicConfig(
@@ -38,9 +39,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Define directories
-INPUT_DIR = Path(__file__).parent / "Outputs" / "simulation_outputs"
-OUTPUT_DIR = Path(__file__).parent / "Outputs" / "analysis_outputs"
 
 def convert_to_serializable(obj: Any) -> Union[Dict, list, str, int, float, bool, None]:
     """Convert objects to JSON serializable format.
@@ -231,8 +229,8 @@ def analyze_node_blanket(node: int,
         logger.error(f"Traceback: {traceback.format_exc()}")
         return {}
 
-def analyze_simulation_results(sim_file: Path, output_dir: Path) -> None:
-    """Analyze Markov blanket results from a simulation file."""
+def analyze_simulation_results(sim_file: Path, output_dir: Path) -> list:
+    """Analyze one input; return newly written artifacts or propagate failure."""
     try:
         # Extract parameters from filename
         params = sim_file.stem.replace('simulation_results_', '')
@@ -335,10 +333,13 @@ def analyze_simulation_results(sim_file: Path, output_dir: Path) -> None:
         except Exception as e:
             logger.error(f"Error in global visualization: {str(e)}")
             logger.error(f"Traceback: {traceback.format_exc()}")
+            raise
             
+        return completed_artifacts(analysis_dir)
     except Exception as e:
         logger.error(f"Error processing {sim_file}: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
+        raise
 
 # Debug the simulation output file
 def inspect_simulation_file(sim_file: Path) -> None:
@@ -356,35 +357,12 @@ def inspect_simulation_file(sim_file: Path) -> None:
     except Exception as e:
         logger.error(f"Error inspecting file: {str(e)}")
 
-def main():
-    """Main function to run Markov blanket analysis."""
-    logger.info("Starting Markov Blanket Analysis")
-    
-    try:
-        # Create output directory
-        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        
-        # Get list of simulation files
-        sim_files = list(INPUT_DIR.glob("simulation_results_*.json"))
-        
-        if not sim_files:
-            logger.error(f"No simulation files found in {INPUT_DIR}")
-            return 1
-            
-        # Debug: Inspect first simulation file
-        inspect_simulation_file(sim_files[0])
-            
-        # Process each simulation file
-        for sim_file in sim_files:
-            logger.info(f"Analyzing results in {sim_file}")
-            analyze_simulation_results(sim_file, OUTPUT_DIR)
-            
-        return 0
-        
-    except Exception as e:
-        logger.error(f"Fatal error: {str(e)}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
-        return 1
+def main(output_root=None, input_files=None):
+    return run_stage(
+        "blankets", lambda: simulation_inputs(input_files),
+        analyze_simulation_results, output_root, ("P1", "P2", "P6"),
+    )
+
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(stage_cli(main))

@@ -42,15 +42,19 @@ def analyze_network_topology(graph_matrix: np.ndarray) -> Dict:
 def analyze_dynamics(node_values: np.ndarray) -> Dict:
     """Analyze network dynamics."""
     try:
+        node_values = np.asarray(node_values, dtype=float)
+        if node_values.ndim != 2 or len(node_values) < 2 or not node_values.shape[1]:
+            raise ValueError("Dynamics require at least two observations of nonempty nodes")
+        if not np.isfinite(node_values).all():
+            raise ValueError("Dynamics inputs must be finite")
         results = {
             'temporal': {
                 str(t): {
                     'mean_state': float(np.mean(node_values[t])),
                     'state_variance': float(np.var(node_values[t])),
-                    'synchronization': float(np.mean(np.corrcoef(
-                        node_values[t].reshape(-1, 1),
-                        node_values[t].reshape(1, -1)
-                    )))
+                    # One instantaneous observation cannot define temporal correlation.
+                    'synchronization': None,
+                    'synchronization_status': 'unavailable: P2/P6 must define instantaneous synchronization'
                 }
                 for t in range(len(node_values))
             },
@@ -68,4 +72,4 @@ def analyze_dynamics(node_values: np.ndarray) -> Dict:
         
     except Exception as e:
         logger.error(f"Error analyzing dynamics: {str(e)}")
-        return {} 
+        raise

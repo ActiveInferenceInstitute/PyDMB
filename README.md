@@ -29,6 +29,12 @@ A Markov blanket is like the cell's membrane - it creates a boundary that helps 
 
 ## Core Features
 
+The following describes research scope, not scientific certification. The
+[bounded engineering tests](docs/testing.md) qualify execution custody, selected
+matrix/temporal boundaries and seeded artifact consistency. Estimator mathematics,
+partition/direction semantics, recovery, intervention and aggregation contracts
+remain open; explicit unsupported APIs are not completed capabilities.
+
 1. **Boundary Detection**: Identify natural boundaries in complex systems
    - Information-theoretic measures
    - Graph-theoretic algorithms
@@ -122,24 +128,25 @@ Core methods live under `Methods/` and can be imported into your own analysis
 scripts. The simulation drivers are standalone scripts:
 
 ```bash
-python Network-Dynamics/Run_All.py
+python Network-Dynamics/Run_All.py --output-root /private/tmp/pydmb-pipeline
 ```
 
 The stuck-state landscape experiment is run from its own directory:
 
 ```bash
-cd Stuck-State-Landscape && python stuck_state_dynamic_landscape.py
+python Stuck-State-Landscape/stuck_state_dynamic_landscape.py --output-root /private/tmp/pydmb-landscape
 ```
 
 ## Testing
 
-There is currently no automated test suite in this repository; changes are
-validated by running the driver scripts above and reviewing their outputs. The
-only offline check is a byte-compile of the three source trees:
+Use the [focused real-input suite](docs/testing.md), not a production driver sweep,
+for bounded engineering acceptance. It covers pipeline receipts and failures,
+process/pipe cleanup, burn-in interfaces, matrix and temporal boundaries, and
+seeded PNG/GIF trace identity. Compilation alone is not runtime proof.
 
-```bash
-python3 -m compileall -q Methods Network-Dynamics Stuck-State-Landscape
-```
+Output roots must be external; runs create fresh directories and preserve the
+committed examples. A successful engineering test is not scientific or release
+qualification.
 
 ## Documentation
 
@@ -163,11 +170,9 @@ section).
 
 ## Contributing
 
-We welcome contributions! Please open an issue or pull request for details on:
-- Code style
-- Testing requirements
-- Pull request process
-- Development setup
+Contribution requirements, real-input regression commands, private-evidence
+handling and scientific boundaries are in [testing](docs/testing.md).
+Keep owner-held dependency and scientific decisions explicit in [ToDo.md](ToDo.md).
 
 ## Citation
 

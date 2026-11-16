@@ -5,9 +5,6 @@ from typing import Dict, List, Tuple, Optional
 import logging
 from pathlib import Path
 from ..information_theory.time_series import calculate_mi_timeseries
-from ..selectability_methods import calculate_selectability_dynamics
-from ..analysis_utils import convert_to_serializable
-from ..dysfunction_methods import analyze_dysfunction
 import traceback
 import json
 from Methods.information_theory.estimators import kraskov_estimator, gaussian_estimator
@@ -71,18 +68,24 @@ def analyze_node_blanket(node: int,
         
     except Exception as e:
         logger.error(f"Error analyzing node {node} blanket: {str(e)}")
-        return {}
+        raise
 
 def calculate_synchronization(node_ts: np.ndarray, blanket_ts: np.ndarray) -> float:
-    """Calculate synchronization between node and blanket."""
-    try:
-        # Calculate correlation between node and mean blanket activity
-        blanket_mean = np.mean(blanket_ts, axis=1)
-        correlation = np.corrcoef(node_ts, blanket_mean)[0, 1]
-        return float(np.abs(correlation))
-    except Exception as e:
-        logger.error(f"Error calculating synchronization: {str(e)}")
-        return 0.0
+    """Retain the existing node/mean-blanket correlation, with explicit admission."""
+    node_ts = np.asarray(node_ts, dtype=float)
+    blanket_ts = np.asarray(blanket_ts, dtype=float)
+    if blanket_ts.ndim == 1:
+        blanket_ts = blanket_ts[:, None]
+    if node_ts.ndim != 1 or blanket_ts.ndim != 2 or not blanket_ts.shape[1]:
+        raise ValueError("Expected a node vector and a (time, members) blanket array")
+    if len(node_ts) < 2 or len(node_ts) != len(blanket_ts):
+        raise ValueError("Correlation requires at least two aligned observations")
+    if not np.isfinite(node_ts).all() or not np.isfinite(blanket_ts).all():
+        raise ValueError("Correlation inputs must be finite")
+    blanket_mean = np.mean(blanket_ts, axis=1)
+    if np.std(node_ts) == 0 or np.std(blanket_mean) == 0:
+        raise ValueError("Synchronization unavailable for zero-variance observations")
+    return float(abs(np.corrcoef(node_ts, blanket_mean)[0, 1]))
 
 def calculate_stability(node_ts: np.ndarray, blanket_ts: np.ndarray) -> float:
     """Calculate stability metric for node and blanket."""
@@ -96,37 +99,43 @@ def calculate_stability(node_ts: np.ndarray, blanket_ts: np.ndarray) -> float:
         logger.error(f"Error calculating stability: {str(e)}")
         return 0.0
 
-def calculate_temporal_metrics(node_values: np.ndarray, 
-                             node: int, 
-                             blanket: List[int],
-                             window_size: int = 20) -> List[Dict]:
-    """Calculate temporal metrics for node and blanket."""
-    try:
-        temporal_metrics = []
-        n_windows = len(node_values) - window_size + 1
-        
-        for t in range(0, n_windows, window_size // 2):  # 50% overlap
-            window = node_values[t:t+window_size]
-            node_window = window[:, node]
-            blanket_window = window[:, blanket]
-            
-            # Calculate metrics for this window
-            metrics = {
-                'time': t,
-                'synchronization': calculate_synchronization(
-                    node_window, 
-                    blanket_window
-                ),
-                'node_variance': float(np.var(node_window)),
-                'blanket_variance': float(np.mean(np.var(blanket_window, axis=0)))
-            }
-            temporal_metrics.append(metrics)
-        
-        return temporal_metrics
-        
-    except Exception as e:
-        logger.error(f"Error calculating temporal metrics: {str(e)}")
-        return []
+def _admit_temporal_window(node_values, node, blanket, window_size):
+    values = np.asarray(node_values, dtype=float)
+    if values.ndim != 2 or not values.shape[1] or not np.isfinite(values).all():
+        raise ValueError("Temporal data must be finite with shape (time, nodes)")
+    if isinstance(window_size, bool) or not isinstance(window_size, (int, np.integer)) or window_size < 2:
+        raise ValueError("Temporal window must contain at least two observations")
+    if len(values) < window_size:
+        raise ValueError("Time series is shorter than the requested temporal window")
+    if not isinstance(node, (int, np.integer)) or isinstance(node, bool) or not 0 <= node < values.shape[1]:
+        raise ValueError("Invalid focal node index")
+    if isinstance(blanket, dict):
+        raise ValueError("P2: supply explicit blanket member indices, not an unresolved partition")
+    members = list(blanket)
+    if not members or any(
+        not isinstance(member, (int, np.integer)) or isinstance(member, bool)
+        or not 0 <= member < values.shape[1] for member in members
+    ) or len(set(members)) != len(members):
+        raise ValueError("Blanket members must be nonempty, distinct, valid node indices")
+    return values, members
+
+
+def calculate_temporal_metrics(node_values: np.ndarray,
+                               node: int,
+                               blanket: List[int],
+                               window_size: int = 20) -> List[Dict]:
+    """Retain complete half-overlapping windows; reject short/undefined inputs."""
+    values, members = _admit_temporal_window(node_values, node, blanket, window_size)
+    temporal_metrics = []
+    for t in range(0, len(values) - window_size + 1, window_size // 2):
+        window = values[t:t + window_size]
+        temporal_metrics.append({
+            "time": t,
+            "synchronization": calculate_synchronization(window[:, node], window[:, members]),
+            "node_variance": float(np.var(window[:, node])),
+            "blanket_variance": float(np.mean(np.var(window[:, members], axis=0))),
+        })
+    return temporal_metrics
 
 def calculate_modularity(graph: nx.Graph) -> float:
     """Calculate modularity of a graph."""
@@ -452,64 +461,40 @@ def calculate_blanket_stability(node_values: np.ndarray,
         return 0.0
 
 def analyze_temporal_evolution(node_values: np.ndarray,
-                             node: int,
-                             blanket: List[int]) -> Dict:
-    """Analyze temporal evolution of blanket dynamics."""
-    try:
-        if not blanket:
-            logger.warning(f"Empty blanket for node {node}")
-            return {'temporal_metrics': []}
-            
-        # Calculate appropriate window size
-        window_size = min(20, len(node_values) // 10)
-        logger.debug(f"Using window size {window_size} for temporal analysis of node {node}")
-        
-        temporal_metrics = []
-        
-        # Calculate metrics for each time window
-        for t in range(window_size, len(node_values), window_size // 2):  # 50% overlap
-            window_start = t - window_size
-            node_window = node_values[window_start:t, node]
-            blanket_window = node_values[window_start:t, blanket]
-            
-            try:
-                # Handle single-node blankets specially
-                if len(blanket) == 1:
-                    sync_value = 1.0  # Perfect synchronization with self
-                else:
-                    # Calculate synchronization using correlation matrix
-                    sync_matrix = np.corrcoef(blanket_window.T)
-                    # Only get upper triangle if we have a valid 2D matrix
-                    if sync_matrix.ndim == 2 and sync_matrix.shape[0] > 1:
-                        sync_value = np.mean(np.abs(sync_matrix[np.triu_indices_from(sync_matrix, k=1)]))
-                    else:
-                        sync_value = 1.0
-                
-                metrics = {
-                    'time': t,
-                    'node_variance': float(np.var(node_window)),
-                    'blanket_variance': float(np.var(np.mean(blanket_window, axis=1))),
-                    'synchronization': float(sync_value)
-                }
-                
-                # Validate synchronization value
-                if not np.isnan(sync_value) and not np.isinf(sync_value):
-                    temporal_metrics.append(metrics)
-                    logger.debug(f"Node {node}, time {t}: sync={sync_value:.3f}")
-                else:
-                    logger.warning(f"Invalid sync value for node {node} at time {t}")
-                    
-            except Exception as e:
-                logger.warning(f"Error calculating metrics for node {node} at time {t}: {str(e)}")
-                continue
-                
-        logger.info(f"Generated {len(temporal_metrics)} temporal metrics for node {node}")
-        return {'temporal_metrics': temporal_metrics}
-        
-    except Exception as e:
-        logger.error(f"Error analyzing temporal evolution for node {node}: {str(e)}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
-        return {'temporal_metrics': []}
+                               node: int,
+                               blanket: List[int]) -> Dict:
+    """Preserve the existing window rule without inventing singleton correlation."""
+    values = np.asarray(node_values, dtype=float)
+    if values.ndim != 2:
+        raise ValueError("Temporal data must have shape (time, nodes)")
+    window_size = min(20, len(values) // 10)
+    values, members = _admit_temporal_window(values, node, blanket, window_size)
+    temporal_metrics = []
+    for end in range(window_size, len(values) + 1, window_size // 2):
+        window = values[end - window_size:end]
+        blanket_window = window[:, members]
+        synchronization = None
+        reason = None
+        if len(members) < 2:
+            reason = "Pairwise synchronization unavailable for a singleton blanket; P2/P6 remain open"
+        elif np.any(np.std(blanket_window, axis=0) == 0):
+            reason = "Pairwise synchronization unavailable for zero-variance members"
+        else:
+            correlation = np.corrcoef(blanket_window, rowvar=False)
+            synchronization = float(np.mean(np.abs(
+                correlation[np.triu_indices(len(members), k=1)]
+            )))
+            if not np.isfinite(synchronization):
+                raise ValueError("Non-finite pairwise synchronization")
+        temporal_metrics.append({
+            "time": end,
+            "node_variance": float(np.var(window[:, node])),
+            "blanket_variance": float(np.var(np.mean(blanket_window, axis=1))),
+            "synchronization": synchronization,
+            "synchronization_status": "unavailable" if reason else "computed_unqualified",
+            "synchronization_reason": reason,
+        })
+    return {"temporal_metrics": temporal_metrics, "scientific_status": "unqualified"}
 
 def analyze_information_flow(node_values: np.ndarray,
                            node: int,
@@ -658,4 +643,4 @@ def analyze_blanket_dynamics(node_values: np.ndarray,
         
     except Exception as e:
         logger.error(f"Error in analyze_blanket_dynamics: {str(e)}")
-        return {}
+        raise

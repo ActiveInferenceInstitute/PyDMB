@@ -65,6 +65,7 @@ from Methods.analysis_utils import convert_to_serializable
 from Methods.selectability_methods import SelectabilityAnalyzer, analyze_network_selectability
 from Methods.visualization.selectability_viz import plot_selectability_analysis
 from Methods.config import SimulationConfig
+from Methods.execution import run_stage, simulation_inputs, completed_artifacts, stage_cli
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -73,9 +74,6 @@ logger = logging.getLogger(__name__)
 # Load simulation config
 SIM_CONFIG = SimulationConfig()
 
-# Define directories
-INPUT_DIR = Path(__file__).parent / "Outputs" / "simulation_outputs"
-OUTPUT_DIR = Path(__file__).parent / "Outputs" / "analysis_outputs"
 
 def load_simulation_data(sim_file: Path) -> tuple:
     """
@@ -107,8 +105,9 @@ def load_simulation_data(sim_file: Path) -> tuple:
                 node_values = full_node_values[SIM_CONFIG.burn_in_steps:]
                 logger.info(f"Removed {SIM_CONFIG.burn_in_steps} burn-in steps from analysis")
             else:
-                logger.warning(f"Time series shorter than burn-in period ({SIM_CONFIG.burn_in_steps} steps)")
-                node_values = full_node_values
+                raise ValueError(
+                    f"Time series must exceed the existing {SIM_CONFIG.burn_in_steps}-step burn-in"
+                )
                 
             if node_values.ndim != 2:
                 logger.error(f"Invalid node_values shape: {node_values.shape}")
@@ -143,13 +142,11 @@ def load_simulation_data(sim_file: Path) -> tuple:
         logger.error(f"Traceback: {traceback.format_exc()}")
         return None, None
 
-def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
-    """Analyze simulation results for selectability patterns."""
+def analyze_simulation_results(simulation_files, output_dir: Path) -> list:
+    """Analyze explicitly selected files; a partial failure is not success."""
     try:
-        simulation_files = list(input_dir.glob("simulation_results_*.json"))
         if not simulation_files:
-            logger.error("No simulation files found in directory: %s", input_dir)
-            return
+            raise ValueError("No simulation files selected")
             
         logger.info(f"Found {len(simulation_files)} simulation files to analyze")
         logger.info(f"Using burn-in period of {SIM_CONFIG.burn_in_steps} steps")
@@ -161,8 +158,7 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
                 # Load simulation data (now with burn-in handling)
                 node_values, graph_matrix = load_simulation_data(sim_file)
                 if node_values is None or graph_matrix is None:
-                    logger.error(f"Failed to load valid data from {sim_file.name}")
-                    continue
+                    raise ValueError(f"Failed to load valid data from {sim_file.name}")
                     
                 # Extract parameters and create output directory
                 params = extract_simulation_params(sim_file)
@@ -250,7 +246,7 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
                     except Exception as e:
                         logger.error(f"Error analyzing node {node} selectability: {str(e)}")
                         logger.error(f"Traceback: {traceback.format_exc()}")
-                        node_results[str(node)] = {}
+                        raise
                     
                 # Calculate network-wide statistics
                 if any(len(metrics) > 0 for metrics in global_metrics.values()):
@@ -265,12 +261,7 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
                         'std_curvature': float(np.std(global_metrics['landscape_curvatures'])) if global_metrics['landscape_curvatures'] else 0.0
                     }
                 else:
-                    network_stats = {
-                        'mean_dysfunction': 0.0, 'std_dysfunction': 0.0,
-                        'mean_recovery': 0.0, 'std_recovery': 0.0,
-                        'mean_selectability': 0.0, 'std_selectability': 0.0,
-                        'mean_curvature': 0.0, 'std_curvature': 0.0
-                    }
+                    raise ValueError("No selectability statistics available")
                 
                 # Combine results
                 results = {
@@ -294,11 +285,13 @@ def analyze_simulation_results(input_dir: Path, output_dir: Path) -> None:
             except Exception as e:
                 logger.error(f"Error processing {sim_file.name}: {str(e)}")
                 logger.error(f"Traceback: {traceback.format_exc()}")
-                continue
+                raise
                 
+        return completed_artifacts(output_dir)
     except Exception as e:
         logger.error(f"Fatal error in analysis: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
+        raise
 
 def plot_summary_statistics(stats: Dict, output_dir: Path) -> None:
     """
@@ -374,33 +367,13 @@ def plot_summary_statistics(stats: Dict, output_dir: Path) -> None:
         logger.error(f"Error plotting summary statistics: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
 
-def main():
-    """Main function to run selectability analysis."""
-    logger.info("Starting Selectability Analysis")
-    
-    try:
-        # Validate directories
-        if not INPUT_DIR.exists():
-            logger.error(f"Input directory does not exist: {INPUT_DIR}")
-            return 1
-            
-        # Create output directory
-        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        logger.info(f"Output directory: {OUTPUT_DIR}")
-        
-        # Run analysis
-        start_time = time.time()
-        analyze_simulation_results(INPUT_DIR, OUTPUT_DIR)
-        execution_time = time.time() - start_time
-        
-        logger.info(f"Analysis complete. Total execution time: {execution_time:.2f} seconds")
-        
-    except Exception as e:
-        logger.error(f"Fatal error: {str(e)}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
-        return 1
-        
-    return 0
+def main(output_root=None, input_files=None):
+    return run_stage(
+        "selectability", lambda: simulation_inputs(input_files),
+        lambda sim_file, directory: analyze_simulation_results([sim_file], directory),
+        output_root, ("P1", "P2", "P4", "P6"),
+    )
+
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(stage_cli(main))

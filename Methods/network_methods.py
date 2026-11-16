@@ -118,10 +118,17 @@ def calculate_synchronization(time_series):
     Returns:
         dict: Dictionary containing various synchronization metrics
     """
+    time_series = np.asarray(time_series, dtype=float)
     if len(time_series.shape) != 2:
         raise ValueError("Time series must be 2D array with shape (n_timesteps, n_nodes)")
     
     n_timesteps, n_nodes = time_series.shape
+    if n_timesteps < 8 or n_nodes < 2:
+        raise ValueError("Synchronization requires at least eight timesteps and two nodes under the existing window rule")
+    if not np.isfinite(time_series).all():
+        raise ValueError("Synchronization inputs must be finite")
+    if np.any(np.std(time_series, axis=0) == 0) or np.any(np.std(np.diff(time_series, axis=0), axis=0) == 0):
+        raise ValueError("Correlation unavailable for constant states or constant increments")
     
     # 1. Global synchronization (Kuramoto order parameter)
     mean_field = np.mean(time_series, axis=1)

@@ -35,10 +35,14 @@ def load_and_validate_data(file_path: Path) -> Tuple[np.ndarray, np.ndarray, Dic
         # Validate shapes
         if len(node_values.shape) != 2:
             raise ValueError(f"Invalid node values shape: {node_values.shape}")
-        if graph_matrix.shape[0] != graph_matrix.shape[1]:
+        if graph_matrix.ndim != 2 or graph_matrix.shape[0] != graph_matrix.shape[1]:
             raise ValueError(f"Non-square graph matrix: {graph_matrix.shape}")
         if node_values.shape[1] != graph_matrix.shape[0]:
             raise ValueError("Mismatch between node values and graph matrix dimensions")
+        if not np.issubdtype(node_values.dtype, np.number) or not np.issubdtype(graph_matrix.dtype, np.number):
+            raise ValueError("Simulation arrays must be numeric")
+        if not np.isfinite(node_values).all() or not np.isfinite(graph_matrix).all():
+            raise ValueError("Simulation arrays must be finite")
             
         return node_values, graph_matrix, data
         

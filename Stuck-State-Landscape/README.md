@@ -17,14 +17,14 @@ landscape that drifts over time changes the outcome.
 
 ## How to run
 
-Both scripts import `Stuck_State_Config_Methods` by bare module name, so run
-them from this directory:
+Select an existing scientific Python runtime and an external output root. Both
+scripts accept `--output-root`; programmatic bounded runs additionally select
+`seed` and `num_iterations`. See the [experiment contract](../docs/stuck-state-landscape.md)
+and [bounded tests](../docs/testing.md) before authorizing a full run.
 
-```bash
-cd Stuck-State-Landscape
-python stuck_state.py
-python stuck_state_dynamic_landscape.py
-```
+The retained seeded trace drives both PNG and GIF; their metadata binds the same
+identity. New invocations do not overwrite prior runs. Failed GIF publication
+preserves frames. Never regenerate the committed examples merely to test a change.
 
 Both use `matplotlib` (Agg backend) and `PIL`; `Pillow` is not declared in
 `requirements.txt` (see [`../docs/installation.md`](../docs/installation.md)).

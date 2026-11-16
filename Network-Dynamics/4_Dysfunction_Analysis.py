@@ -1,4 +1,4 @@
-"""
+r"""
 Dysfunction Analysis Script
 
 This script analyzes the dysfunction in Markov blankets within a network of coupled oscillators.
@@ -64,6 +64,7 @@ from Methods.dysfunction_methods import (
     plot_dysfunction_analysis,
     analyze_temporal_dysfunction
 )
+from Methods.execution import run_stage, simulation_inputs, completed_artifacts, stage_cli
 
 # Type aliases for clarity
 NodeValues = NDArray[np.float64]
@@ -767,90 +768,30 @@ def extract_params_from_filename(filename: str) -> SimulationParams:
         logger.error(f"Error extracting parameters from filename {filename}: {str(e)}")
         return {'p': 0.0, 'n': 0}
 
-def main() -> int:
-    """
-    Main execution function for dysfunction analysis.
-    
-    Workflow:
-    1. Find simulation result files
-    2. For each file:
-        a. Load simulation data
-        b. Extract parameters
-        c. Create output directories
-        d. Create blanket structure
-        e. Run dysfunction analysis
-        f. Save results and visualizations
-    
-    Returns:
-        0 on success, 1 on error
-        
-    Note:
-        Processes all simulation files matching pattern:
-        'simulation_results_p{p}_n{n}.json'
-        in the simulation_outputs directory
-    """
-    try:
-        # Set up directories
-        base_dir = Path(__file__).parent / "Outputs"
-        sim_dir = base_dir / "simulation_outputs"
-        
-        logger.info("Starting dysfunction analysis")
-        logger.info(f"Simulation directory: {sim_dir}")
-        
-        # Find simulation files
-        sim_files = list(sim_dir.glob("simulation_results_*.json"))
-        if not sim_files:
-            logger.error(f"No simulation files found in {sim_dir}")
-            return 1
-            
-        logger.info(f"Found {len(sim_files)} simulation files")
-        
-        # Process each simulation file
-        for sim_file in sim_files:
-            try:
-                logger.info(f"\nProcessing {sim_file.name}")
-                
-                # Load simulation data
-                data = load_simulation_data(sim_file)
-                if not data:
-                    logger.error(f"Failed to load data from {sim_file}")
-                    continue
-                
-                # Extract parameters and process file
-                params = extract_params_from_filename(sim_file.name)
-                param_str = format_param_string(params)
-                
-                # Create output directories
-                output_dirs = create_output_dirs(base_dir, param_str)
-                
-                # Create blanket structure if not present
-                if 'blanket_structure' not in data:
-                    data['blanket_structure'] = create_blanket_structure(data['graph_matrix'])
-                
-                # Run analysis
-                results = analyze_dysfunction(
-                    data['node_values'],
-                    data['blanket_structure'],
-                    output_dirs,
-                    params
-                )
-                
-                if not results:
-                    logger.error(f"Analysis failed for {sim_file.name}")
-                    continue
-                    
-                logger.info(f"Analysis completed for {sim_file.name}")
-                logger.info(f"Results saved to {output_dirs['base']}")
-                
-            except Exception as e:
-                logger.error(f"Error processing {sim_file}: {str(e)}")
-                continue
-        
-        return 0
-        
-    except Exception as e:
-        logger.error(f"Error in main execution: {str(e)}")
-        return 1
+def main(output_root=None, input_files=None):
+    def process(sim_file, directory):
+        data = load_simulation_data(sim_file)
+        if not data:
+            raise ValueError(f"Failed to load {sim_file}")
+        params = extract_params_from_filename(sim_file.name)
+        output_dirs = create_output_dirs(directory, format_param_string(params))
+        if not output_dirs:
+            raise ValueError("Could not create analysis directories")
+        blanket_structure = data.get("blanket_structure")
+        if blanket_structure is None:
+            blanket_structure = create_blanket_structure(data["graph_matrix"])
+        if not blanket_structure:
+            raise ValueError("No blanket structure available")
+        results = analyze_dysfunction(data["node_values"], blanket_structure, output_dirs, params)
+        if not results or not results.get("node_results"):
+            raise ValueError("Dysfunction analysis returned no node results")
+        return completed_artifacts(directory)
+
+    return run_stage(
+        "dysfunction", lambda: simulation_inputs(input_files), process,
+        output_root, ("P1", "P2", "P4", "P6"),
+    )
+
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(stage_cli(main))

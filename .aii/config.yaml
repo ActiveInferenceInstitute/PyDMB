@@ -1,7 +1,7 @@
 # AII sidecar — InstituteOS metadata. Schema: aii_platform.aii_sidecar
 meta:
   sidecar_version: 1.2.1
-  updated: '2026-11-12'
+  updated: '2026-11-13'
 repo:
   name: PyDMB
   slug: pydmb
@@ -65,7 +65,10 @@ tasks:
     description: Install dependencies.
   compile:
     cmd: python3 -m compileall -q Methods Network-Dynamics Stuck-State-Landscape
-    description: Byte-compile the source trees; the only offline check.
+    description: Byte-compile the source trees; this does not replace the bounded real-input tests.
+  test:
+    cmd: env PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg BURN_IN_STEPS=10 TOTAL_STEPS=200 ANALYSIS_STEPS=190 python -B -m pytest -q -p no:cacheprovider tests/test_pipeline_execution.py tests/test_process_streaming.py tests/test_burn_in_contract.py tests/test_math_api.py tests/test_temporal_admission.py tests/test_landscape_artifacts.py
+    description: Run bounded engineering regressions; no production sweep or scientific qualification.
   inventory:
     cmd: git ls-files
     description: List tracked files.

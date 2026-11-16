@@ -4,17 +4,10 @@ import logging
 from pathlib import Path
 from typing import Dict, Tuple, Any
 import json
-from dataclasses import dataclass
+from .data_structures import AnalysisResult
 
 logger = logging.getLogger(__name__)
 
-@dataclass
-class AnalysisResult:
-    """Container for analysis results."""
-    success: bool
-    data: Dict
-    message: str
-    details: Dict = None
 
 def extract_simulation_params(file_path: Path) -> Dict:
     """Extract simulation parameters from results file."""
@@ -107,36 +100,8 @@ def convert_to_serializable(obj: Any) -> Any:
     return obj 
 
 def aggregate_analysis_results(base_dir: Path) -> Dict:
-    """Aggregate results from all analyses into a single summary."""
-    try:
-        summary = {
-            'mutual_information': {},
-            'markov_blanket': {},
-            'dysfunction': {},
-            'perturbation': {}
-        }
-        
-        # Collect results from each analysis type
-        for p_dir in base_dir.glob("p*_n*"):
-            params = extract_params(p_dir)
-            key = f"p{params['p']:.2f}_n{params['n']}"
-            
-            # Aggregate MI results
-            mi_file = p_dir / "mutual_information/mi_scores.json"
-            if mi_file.exists():
-                with open(mi_file) as f:
-                    summary['mutual_information'][key] = json.load(f)
-                    
-            # Aggregate MB results
-            mb_file = p_dir / "markov_blanket/markov_blanket_analysis.json"
-            if mb_file.exists():
-                with open(mb_file) as f:
-                    summary['markov_blanket'][key] = json.load(f)
-                    
-            # Add other analyses...
-            
-        return summary
-        
-    except Exception as e:
-        logger.error(f"Error aggregating results: {str(e)}")
-        return {}
+    """Do not interpret historical filenames as a current, complete analysis."""
+    raise NotImplementedError(
+        "P6/PT60: aggregation requires an owner-qualified output schema and "
+        "explicit current stage receipts; historical directories are not evidence."
+    )

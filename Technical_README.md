@@ -1,5 +1,12 @@
 # PyDMB: Python Dynamic Markov Blankets - Technical Documentation
 
+These older scientific descriptions are research scope, not a complete API or
+scientific qualification. The current [pipeline contract](docs/pipeline.md) and
+[bounded tests](docs/testing.md) define verified execution/status behavior.
+Information factories and aggregation without settled scientific contracts
+remain explicitly unsupported; estimator, partition, recovery and intervention
+decisions are still open.
+
 ## Core Analysis Pipeline
 
 ### Run All Scripts (`Run_All.py`)
@@ -23,7 +30,7 @@ Foundational simulation engine for generating complex network dynamics:
 NODE_COUNTS = [10, 20]  # Network sizes to simulate
 CONNECT_FRAC = [0.1, 0.2]  # Connection probabilities
 SEED = 2024  # Random seed for reproducibility
-NUM_THREADS = 8  # Parallel processing threads
+NUM_THREADS = 8  # Retained setting; the current sweep loops are serial.
 
 # Environment Variables
 BURN_IN_STEPS = int(os.getenv('BURN_IN_STEPS', 10))
@@ -118,18 +125,9 @@ Network resilience analysis framework.
 
 ### Markov Blanket Methods (`Methods/markov_blanket_methods.py`)
 
-```python
-class MarkovBlanket:
-    """Core class for Markov blanket analysis."""
-    
-    def get_blanket(self, node):
-        """Get Markov blanket for a specific node."""
-        pass
-        
-    def get_all_blankets(self):
-        """Get Markov blankets for all nodes."""
-        pass
-```
+Use the actual module's public signatures. Comprehensive blanket APIs and their
+partition/direction semantics remain owner-held; no placeholder implementation
+is an executable example.
 
 ### Information Theory (`Methods/information_theory/`)
 
@@ -180,22 +178,12 @@ Comprehensive visualization tools:
 
 ## Output Organization
 
-### Directory Structure
+### Current-run custody
 
-```
-PyDMB/
-├── Network-Dynamics/
-│   ├── Outputs/
-│   │   ├── simulation_outputs/    # Raw simulation data
-│   │   └── analysis_outputs/      # Analysis results
-│   └── [analysis scripts]
-├── Methods/
-│   ├── analysis/                 # Core analysis utilities
-│   ├── information_theory/       # Information metrics
-│   ├── metrics/                  # Network metrics
-│   └── visualization/            # Plotting utilities
-└── [configuration files]
-```
+Supply an external output root. Each invocation records fresh artifacts and an
+`execution.json` receipt; only current producer artifacts flow to later stages.
+Committed `Network-Dynamics/Outputs/` trees are historical examples and are not
+overwritten by the new driver contract. See [pipeline](docs/pipeline.md).
 
 ## Development Guidelines
 
@@ -208,10 +196,9 @@ PyDMB/
 
 ### Performance Considerations
 
-* Some aspects implement parallel processing for intensive calculations
-* Efficient data structures
-* Caching mechanisms
-* Memory management
+* Current sweep execution is serial; `NUM_THREADS` is not parallelism evidence.
+* Performance, caching and memory improvements require an admitted workload and
+  measurements, not inferred speedups.
 
 ## API Documentation
 

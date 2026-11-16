@@ -17,14 +17,17 @@ changes that outcome.
 
 ## Run
 
-Each script imports `Stuck_State_Config_Methods` by bare module name, so it must
-be run from inside the directory:
+Run a script with an explicit external output root after approving the experiment's
+scope. The bounded regression suite uses only one or two iterations; it does not
+run the default production experiment.
 
 ```bash
-cd Stuck-State-Landscape && python stuck_state_dynamic_landscape.py
+python Stuck-State-Landscape/stuck_state_dynamic_landscape.py --output-root /private/tmp/pydmb-landscape
 ```
 
-The static experiment is run the same way with `python stuck_state.py`.
+Both programs expose `simulate_trace(seed=0, num_iterations=...)` and
+`main(output_root=..., seed=0, num_iterations=...)`. A seed is required to reproduce
+the trace; neither program consumes NumPy's global random state.
 
 ## Dependencies
 
@@ -34,6 +37,10 @@ Both scripts use `matplotlib` (Agg backend) and `PIL` (`from PIL import Image`).
 
 ## Outputs
 
-Each experiment writes frame PNGs to a temporary output directory, assembles
-them into an `optimizer_trace_lr0.015_iter300_wiggle0.1` GIF, and removes the
-frames. The two `*_Outputs/` directories hold the committed example results.
+One retained trace drives the still plot and every animation frame. Its identity
+binds positions, landscape values, seed, parameters, RNG and NumPy version.
+The PNG Description and GIF comment carry that trace identity. Each run uses a
+fresh output directory, so a repeated seed does not overwrite a previous run.
+GIF publication is atomic; frames are deleted only after success and remain
+available when encoding/publication fails. The two committed output directories
+remain historical examples. See [testing](testing.md) for proof and its limits.

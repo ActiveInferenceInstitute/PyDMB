@@ -15,6 +15,9 @@ import numpy as np
 import psutil
 import matplotlib.gridspec as gridspec
 import re
+import threading
+import signal
+from .execution import external_output_root, fresh_output_directory
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +52,8 @@ def check_requirements() -> bool:
 
 def setup_logging(logs_dir: Path) -> None:
     """Set up logging configuration."""
-    logs_dir.mkdir(exist_ok=True)
+    logs_dir = external_output_root(logs_dir)
+    logs_dir.mkdir(parents=True, exist_ok=True)
     
     file_handler = logging.FileHandler(logs_dir / 'run_all.log')
     file_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(name)s - %(message)s'))
@@ -87,117 +91,135 @@ def parse_log_level(line: str) -> Tuple[str, str]:
     # Most messages should be INFO by default
     return "INFO", line
 
-def run_script(script_path: Path, logs_dir: Path, sim_config: SimulationConfig) -> Tuple[bool, float]:
-    """Run script with validation and output capture."""
-    script_name = script_path.name
-    script_num = script_name.split('_')[0]
-    log_file = logs_dir / f"script_{script_num}.log"
-    
-    start_time = time.time()
-    logger.info(f"Starting {script_name} with burn-in={sim_config.burn_in_steps}")
-    
+def run_script(script_path: Path, logs_dir: Path, sim_config: SimulationConfig,
+               output_root=None, timeout=None) -> Tuple[bool, float]:
+    """Require a current receipt; allow at most five seconds for process/pipe teardown."""
+    start_time = time.monotonic()
+    process = None
+    threads = []
+    handler = None
+    script_logger = None
+    receipts = []
+    reader_errors = []
+    return_code = None
+    stop_readers = threading.Event()
     try:
-        # Configure script logging
-        script_logger = logging.getLogger(script_name)
-        fh = logging.FileHandler(log_file)
-        fh.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
-        script_logger.addHandler(fh)
-        
-        # Set environment variables
-        env = os.environ.copy()
-        env['BURN_IN_STEPS'] = str(sim_config.burn_in_steps)
-        env['TOTAL_STEPS'] = str(sim_config.total_steps)
-        env['ANALYSIS_STEPS'] = str(sim_config.analysis_steps)
-        env['PYTHONPATH'] = str(project_root)
-        
-        # Run script with real-time output capture
-        process = subprocess.Popen(
-            [sys.executable, str(script_path)],
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            bufsize=1,
-            universal_newlines=True
+        if not sim_config.validate():
+            raise ValueError("Invalid simulation configuration")
+        logs_dir = external_output_root(logs_dir)
+        invocation_dir = fresh_output_directory(output_root, "process")
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        script_path = Path(script_path).resolve()
+        script_logger = logging.getLogger(f"pydmb.child.{invocation_dir.name}")
+        script_logger.setLevel(logging.DEBUG)
+        script_logger.propagate = False
+        handler = logging.FileHandler(
+            logs_dir / f"{invocation_dir.name}-{script_path.stem}.log", encoding="utf-8"
         )
-        
-        # Stream output in real-time with proper logging
-        stdout_lines = []
-        stderr_lines = []
-        
-        # Handle stdout
-        for line in process.stdout:
-            line = line.strip()
-            if line:
-                level, message = parse_log_level(line)
-                if level == "ERROR":
-                    logger.error(message)
-                elif level == "WARNING":
-                    logger.warning(message)
-                elif level == "DEBUG":
-                    logger.debug(message)
-                else:
-                    logger.info(message)
-                stdout_lines.append(line)
-                
-        # Handle stderr
-        stderr_output = process.stderr.read()
-        if stderr_output:
-            for line in stderr_output.splitlines():
-                if line:
-                    # Stderr messages are typically errors or warnings
-                    if "ERROR" in line or any(err in line.lower() for err in ["error", "exception", "failed"]):
-                        logger.error(line)
-                    else:
-                        logger.warning(line)
-                    stderr_lines.append(line)
-        
-        # Get return code
-        return_code = process.wait()
-        
-        if return_code != 0:
-            logger.error(f"Script failed with return code {return_code}")
-            if stderr_lines:
-                logger.error("Error output:")
-                for line in stderr_lines:
-                    logger.error(line)
-            return False, time.time() - start_time
-            
-        # Validate outputs if this is the simulation script
-        if script_name == "1_Network_Dynamics_Run.py":
-            output_dir = script_path.parent / "Outputs" / "simulation_outputs"
-            if not output_dir.exists():
-                logger.error(f"Output directory not found: {output_dir}")
-                return False, time.time() - start_time
-                
-            sim_files = list(output_dir.glob("simulation_results_*.json"))
-            if not sim_files:
-                logger.error("No simulation results files generated")
-                return False, time.time() - start_time
-                
-            for sim_file in sim_files:
-                try:
-                    with open(sim_file, 'r') as f:
-                        data = json.load(f)
-                    if not validate_simulation_data(data, sim_config):
-                        logger.error(f"Invalid simulation data in {sim_file}")
-                        return False, time.time() - start_time
-                    logger.debug(f"Validated simulation data in {sim_file}")
-                except Exception as e:
-                    logger.error(f"Error validating {sim_file}: {str(e)}")
-                    return False, time.time() - start_time
-        
-        execution_time = time.time() - start_time
-        logger.info(f"Completed {script_name} in {execution_time:.2f} seconds")
-        return True, execution_time
-        
-    except Exception as e:
-        logger.error(f"Error running {script_name}: {str(e)}")
-        logger.error(traceback.format_exc())
-        return False, time.time() - start_time
+        script_logger.addHandler(handler)
+        env = os.environ.copy()
+        env.update({
+            "BURN_IN_STEPS": str(sim_config.burn_in_steps),
+            "TOTAL_STEPS": str(sim_config.total_steps),
+            "ANALYSIS_STEPS": str(sim_config.analysis_steps),
+            "PYDMB_OUTPUT_ROOT": str(invocation_dir),
+            "PYTHONPATH": os.pathsep.join(filter(None, (str(project_root), env.get("PYTHONPATH")))),
+        })
+        process = subprocess.Popen(
+            [sys.executable, str(script_path)], env=env, cwd=invocation_dir,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace", bufsize=1,
+            start_new_session=(os.name == "posix"),
+        )
+
+        def drain(stream, name):
+            try:
+                with stream:
+                    for line in stream:
+                        if stop_readers.is_set():
+                            break
+                        script_logger.info("%s: %s", name, line.rstrip("\n"))
+                        if name == "stdout":
+                            try:
+                                payload = json.loads(line)
+                            except json.JSONDecodeError:
+                                continue
+                            if isinstance(payload, dict) and "stage" in payload:
+                                receipts.append(payload)
+            except Exception as exc:
+                reader_errors.append(f"{name}: {type(exc).__name__}: {exc}")
+
+        for name, stream in (("stdout", process.stdout), ("stderr", process.stderr)):
+            thread = threading.Thread(target=drain, args=(stream, name), daemon=True)
+            thread.start()
+            threads.append(thread)
+        return_code = process.wait(timeout=timeout)
+    except Exception as exc:
+        logger.error("Error running %s: %s", script_path, exc)
     finally:
-        if 'script_logger' in locals():
-            script_logger.handlers.clear()
+        deadline = time.monotonic() + 5.0
+        if process is not None:
+            if os.name == "posix":
+                # The session belongs to this invocation. Kill the group even if
+                # its leader exited: descendants may still hold both pipe ends.
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    if return_code == 0:
+                        reader_errors.append("Child exited with unfinished descendants")
+                except ProcessLookupError:
+                    pass
+                except OSError as exc:
+                    reader_errors.append(f"Process-group teardown failed: {exc}")
+            if process.poll() is None:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+                except OSError as exc:
+                    reader_errors.append(f"Child termination failed: {exc}")
+            try:
+                process.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                reader_errors.append("Child did not terminate within the teardown deadline")
+        for thread in threads:
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+        if any(thread.is_alive() for thread in threads):
+            reader_errors.append("Inherited pipes remained open after the teardown deadline")
+        # Do not close a stream from this thread: a blocked reader may hold its
+        # lock. Daemon readers stop on their next read on non-POSIX/escaped trees.
+        stop_readers.set()
+        if handler is not None:
+            script_logger.removeHandler(handler)
+            handler.close()
+    if return_code != 0 or reader_errors or len(receipts) != 1:
+        if reader_errors:
+            logger.error("Child teardown/read failures: %s", "; ".join(reader_errors))
+        return False, time.monotonic() - start_time
+    try:
+        receipt = receipts[0]
+        items = receipt.get("items", [])
+        receipt_dir = Path(receipt["output_dir"]).resolve()
+        valid = (
+            receipt.get("status") == "succeeded"
+            and receipt.get("attempted", 0) > 0
+            and receipt.get("attempted") == receipt.get("succeeded") == len(items)
+            and receipt.get("failed") == 0 and not receipt.get("errors")
+            and invocation_dir in receipt_dir.parents
+            and json.loads((receipt_dir / "execution.json").read_text(encoding="utf-8")) == receipt
+            and all(
+                item.get("status") == "succeeded" and not item.get("errors")
+                and bool(item.get("artifacts"))
+                and all(
+                    receipt_dir in Path(path).resolve().parents and Path(path).is_file()
+                    for path in item["artifacts"]
+                )
+                for item in items
+            )
+        )
+        return bool(valid), time.monotonic() - start_time
+    except Exception as exc:
+        logger.error("Invalid child receipt from %s: %s", script_path, exc)
+        return False, time.monotonic() - start_time
 
 def summarize_burn_in_effects(output_dir: Path) -> Dict:
     """Create summary of burn-in effects across all analyses."""
@@ -286,120 +308,84 @@ def visualize_burn_in(data: np.ndarray,
     except Exception as e:
         logger.error(f"Error creating burn-in visualization: {str(e)}")
 
-def validate_burn_in_data(data: Dict, 
-                         expected_burn_in: int,
-                         filename: str) -> Tuple[bool, str]:
-    """Validate burn-in handling in data."""
+def validate_burn_in_data(data: Dict, expected_burn_in: int, filename: str) -> Tuple[bool, str]:
+    """Validate the existing full_node_values/analysis suffix contract."""
     try:
-        sim_params = data.get('simulation_params', {})
-        actual_burn_in = sim_params.get('burn_in_steps', 0)
-        
-        if actual_burn_in != expected_burn_in:
-            return False, f"Burn-in mismatch in {filename}: expected {expected_burn_in}, got {actual_burn_in}"
-            
-        if 'full_node_values' not in data:
-            return False, f"Missing full node values in {filename}"
-            
-        if 'node_values' not in data:
-            return False, f"Missing burned-in node values in {filename}"
-            
-        full_len = len(data['full_node_values'])
-        burned_len = len(data['node_values'])
-        expected_len = full_len - expected_burn_in
-        
-        if burned_len != expected_len:
-            return False, f"Incorrect burned data length in {filename}: expected {expected_len}, got {burned_len}"
-            
-        return True, "Burn-in validation passed"
-        
-    except Exception as e:
-        return False, f"Error validating burn-in: {str(e)}"
+        if isinstance(expected_burn_in, bool) or not isinstance(expected_burn_in, int) or expected_burn_in < 0:
+            raise ValueError("burn_in_steps must be a non-negative integer")
+        if data["simulation_params"]["burn_in_steps"] != expected_burn_in:
+            raise ValueError("Burn-in metadata mismatch")
+        full = np.asarray(data["full_node_values"], dtype=float)
+        analysis = np.asarray(data["node_values"], dtype=float)
+        if full.ndim != 2 or analysis.ndim != 2 or not full.shape[1]:
+            raise ValueError("Full and analysis data must have shape (time, nodes)")
+        if len(full) <= expected_burn_in or not len(analysis):
+            raise ValueError("No post-burn-in observations")
+        if not np.isfinite(full).all() or not np.isfinite(analysis).all():
+            raise ValueError("Burn-in data must be finite")
+        if not np.array_equal(full[expected_burn_in:], analysis):
+            raise ValueError("node_values is not the declared full_node_values suffix")
+        return True, "Burn-in field consistency passed; producer ownership remains P6"
+    except Exception as exc:
+        return False, f"{filename}: {type(exc).__name__}: {exc}"
 
 def generate_burn_in_report(output_dir: Path, sim_config: SimulationConfig) -> Dict:
-    """Generate comprehensive burn-in analysis report."""
+    """Report every selected file's field consistency, not scientific burn-in validity."""
     report = {
         "configuration": {
             "burn_in_steps": sim_config.burn_in_steps,
             "total_steps": sim_config.total_steps,
-            "analysis_steps": sim_config.analysis_steps
+            "analysis_steps": sim_config.analysis_steps,
         },
-        "validation_results": [],
-        "data_statistics": {},
-        "visualizations": []
+        "status": "no_work", "attempted": 0, "succeeded": 0, "failed": 0,
+        "scientific_status": "unqualified", "scientific_blockers": ["P6"],
+        "validation_results": [], "data_statistics": {}, "visualizations": [], "errors": [],
     }
-    
     try:
-        # Create burn-in analysis directory
-        burn_in_dir = output_dir / "burn_in_analysis"
-        burn_in_dir.mkdir(parents=True, exist_ok=True)
-        
-        # Check simulation outputs directory
-        sim_outputs_dir = output_dir / "simulation_outputs"
-        if not sim_outputs_dir.exists():
-            logger.error(f"Simulation outputs directory not found: {sim_outputs_dir}")
-            return report
-            
-        # Check all simulation files
-        sim_files = list(sim_outputs_dir.glob("simulation_results_*.json"))
-        if not sim_files:
-            logger.error("No simulation result files found")
-            return report
-            
-        for sim_file in sim_files:
+        output_dir = external_output_root(output_dir)
+        if not sim_config.validate():
+            raise ValueError("Invalid simulation configuration")
+        files = sorted((output_dir / "simulation_outputs").glob("simulation_results_*.json"))
+        burn_in_dir = fresh_output_directory(output_dir, "burn-in")
+        for sim_file in files:
+            report["attempted"] += 1
+            row = {"file": sim_file.name, "valid": False, "message": ""}
+            report["validation_results"].append(row)
             try:
-                with open(sim_file, 'r') as f:
-                    data = json.load(f)
-                    
-                # Validate burn-in
-                valid, message = validate_burn_in_data(
-                    data, 
-                    sim_config.burn_in_steps,
-                    sim_file.name
-                )
-                
-                report["validation_results"].append({
-                    "file": sim_file.name,
-                    "valid": valid,
-                    "message": message
-                })
-                
-                if valid:
-                    # Calculate statistics
-                    full_data = np.array(data['burn_in_data'])
-                    burned_data = np.array(data['node_values'])
-                    
-                    stats = {
-                        "full_mean": float(np.mean(full_data)),
-                        "burned_mean": float(np.mean(burned_data)),
-                        "full_std": float(np.std(full_data)),
-                        "burned_std": float(np.std(burned_data)),
-                        "burn_in_effect": float(
-                            abs(np.mean(full_data) - np.mean(burned_data))
-                        )
-                    }
-                    
-                    report["data_statistics"][sim_file.name] = stats
-                    
-                    # Create visualization
-                    vis_path = burn_in_dir / f"{sim_file.stem}_burn_in.png"
-                    visualize_burn_in_phases(data, vis_path)
-                    report["visualizations"].append(str(vis_path))
-                    
-            except Exception as e:
-                logger.error(f"Error processing {sim_file}: {str(e)}")
-                continue
-        
-        # Save report
-        report_path = burn_in_dir / "burn_in_report.json"
-        with open(report_path, 'w') as f:
-            json.dump(report, f, indent=2)
-            
-        logger.info(f"Burn-in analysis report saved to {report_path}")
-        return report
-        
-    except Exception as e:
-        logger.error(f"Error generating burn-in report: {str(e)}")
-        return report
+                with sim_file.open() as handle:
+                    data = json.load(handle)
+                valid, message = validate_burn_in_data(data, sim_config.burn_in_steps, sim_file.name)
+                if not valid:
+                    raise ValueError(message)
+                if not validate_simulation_data(data, sim_config):
+                    raise ValueError("Simulation lengths do not match the supplied configuration")
+                full_data = np.asarray(data["full_node_values"])
+                analysis_data = np.asarray(data["node_values"])
+                vis_path = burn_in_dir / f"{sim_file.stem}_burn_in.png"
+                visualize_burn_in_phases(data, vis_path)
+                report["data_statistics"][sim_file.name] = {
+                    "full_mean": float(np.mean(full_data)),
+                    "burned_mean": float(np.mean(analysis_data)),
+                    "full_std": float(np.std(full_data)),
+                    "burned_std": float(np.std(analysis_data)),
+                    "burn_in_effect": float(abs(np.mean(full_data) - np.mean(analysis_data))),
+                }
+                report["visualizations"].append(str(vis_path))
+                row.update(valid=True, message=message)
+                report["succeeded"] += 1
+            except Exception as exc:
+                row["message"] = f"{type(exc).__name__}: {exc}"
+                report["failed"] += 1
+        report["status"] = (
+            "failed" if report["failed"] else "succeeded" if report["attempted"] else "no_work"
+        )
+        (burn_in_dir / "burn_in_report.json").write_text(
+            json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+        )
+    except Exception as exc:
+        report["status"] = "failed"
+        report["errors"].append(f"{type(exc).__name__}: {exc}")
+    return report
 
 def set_visualization_style():
     """Set consistent style for all visualizations."""
@@ -438,21 +424,19 @@ def visualize_burn_in_phases(data: Dict, output_path: Path) -> None:
     try:
         set_visualization_style()
         
-        burn_in_data = np.array(data['burn_in_data'])
-        analysis_data = np.array(data['node_values'])
         burn_in_steps = data['simulation_params']['burn_in_steps']
-        
-        # Validate data shapes
-        if burn_in_data.ndim > 2 or analysis_data.ndim > 2:
-            burn_in_data = burn_in_data.reshape(burn_in_data.shape[0], -1)
-            analysis_data = analysis_data.reshape(analysis_data.shape[0], -1)
+        valid, message = validate_burn_in_data(data, burn_in_steps, str(output_path))
+        if not valid:
+            raise ValueError(message)
+        full_data = np.asarray(data['full_node_values'])
+        burn_in_data = full_data[:burn_in_steps]
+        analysis_data = np.asarray(data['node_values'])
         
         fig = plt.figure(figsize=(20, 8))
         gs = gridspec.GridSpec(1, 3, width_ratios=[2, 1, 1])
         
         # Plot 1: Full time series with burn-in marker
         ax1 = fig.add_subplot(gs[0])
-        full_data = np.concatenate([burn_in_data, analysis_data])
         times = np.arange(len(full_data))
         
         for i in range(full_data.shape[1]):
@@ -490,11 +474,14 @@ def visualize_burn_in_phases(data: Dict, output_path: Path) -> None:
         ax3.set_ylabel('Node State')
         
         # Add summary statistics
-        stats_text = (
-            f'Summary Statistics:\n'
+        burn_stats = (
             f'Burn-in Variance: {np.var(burn_in_data):.3f}\n'
-            f'Analysis Variance: {np.var(analysis_data):.3f}\n'
             f'State Change: {np.mean(np.abs(analysis_data - burn_in_data[-1])):.3f}'
+            if burn_in_steps else 'Burn-in statistics: unavailable (zero burn-in steps)'
+        )
+        stats_text = (
+            f'Summary Statistics:\n{burn_stats}\n'
+            f'Analysis Variance: {np.var(analysis_data):.3f}'
         )
         
         plt.figtext(0.02, 0.02, stats_text, fontsize=12,
@@ -512,39 +499,19 @@ def visualize_burn_in_phases(data: Dict, output_path: Path) -> None:
         
     except Exception as e:
         logger.error(f"Error creating burn-in visualization: {str(e)}")
+        raise
+    finally:
+        if 'fig' in locals():
+            plt.close(fig)
 
 def validate_simulation_data(data: Dict, sim_config: SimulationConfig) -> bool:
-    """Validate simulation data structure and burn-in."""
-    try:
-        # Check required fields
-        required_fields = ['burn_in_data', 'node_values', 'simulation_params']
-        if not all(field in data for field in required_fields):
-            logger.error(f"Missing required fields: {[f for f in required_fields if f not in data]}")
-            return False
-            
-        # Validate burn-in length
-        burn_in_data = np.array(data['burn_in_data'])
-        if len(burn_in_data) != sim_config.burn_in_steps:
-            logger.error(f"Burn-in length mismatch: expected {sim_config.burn_in_steps}, got {len(burn_in_data)}")
-            return False
-            
-        # Validate analysis data length
-        analysis_data = np.array(data['node_values'])
-        if len(analysis_data) != sim_config.analysis_steps:
-            logger.error(f"Analysis data length mismatch: expected {sim_config.analysis_steps}, got {len(analysis_data)}")
-            return False
-            
-        # Validate simulation parameters
-        params = data['simulation_params']
-        if params.get('burn_in_steps') != sim_config.burn_in_steps:
-            logger.error("Burn-in steps mismatch in parameters")
-            return False
-            
-        return True
-        
-    except Exception as e:
-        logger.error(f"Error validating simulation data: {str(e)}")
-        return False
+    """Check the already-declared full trace contract without manufacturing fields."""
+    valid, _ = validate_burn_in_data(data, sim_config.burn_in_steps, "simulation")
+    return (
+        sim_config.validate() and valid
+        and len(data["full_node_values"]) == sim_config.total_steps
+        and len(data["node_values"]) == sim_config.analysis_steps
+    )
 
 def monitor_performance(func):
     """Decorator to monitor function performance."""
@@ -627,35 +594,3 @@ def load_simulation_data(file_path: Path) -> Dict[str, Any]:
     except Exception as e:
         logger.error(f"Error loading simulation data from {file_path}: {str(e)}")
         raise
-
-def visualize_burn_in_phases(time_series: np.ndarray, 
-                           burn_in_steps: int,
-                           output_path: Path) -> None:
-    """Visualize network dynamics with burn-in phase highlighted."""
-    try:
-        import matplotlib.pyplot as plt
-        
-        plt.figure(figsize=(12, 6))
-        
-        # Plot all trajectories
-        for i in range(time_series.shape[1]):
-            plt.plot(time_series[:, i], alpha=0.3)
-            
-        # Add vertical line for burn-in
-        plt.axvline(x=burn_in_steps, color='r', linestyle='--', 
-                   label='Burn-in threshold')
-        
-        plt.title('Network Dynamics with Burn-in Phase')
-        plt.xlabel('Time Step')
-        plt.ylabel('Node State')
-        plt.legend()
-        plt.grid(True, alpha=0.3)
-        
-        # Save plot
-        plt.savefig(output_path, dpi=300, bbox_inches='tight')
-        plt.close()
-        
-        logger.info(f"Burn-in visualization saved to {output_path}")
-        
-    except Exception as e:
-        logger.error(f"Error visualizing burn-in phases: {str(e)}")

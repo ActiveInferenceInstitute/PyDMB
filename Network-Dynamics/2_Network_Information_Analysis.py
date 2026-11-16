@@ -17,6 +17,7 @@ project_root = Path(__file__).resolve().parent.parent
 sys.path.append(str(project_root))
 
 from Methods.utilities import load_simulation_data
+from Methods.execution import run_stage, simulation_inputs, completed_artifacts, stage_cli
 from Methods.information_theory.estimators import (
     calculate_transfer_entropy,
     compare_estimators
@@ -26,9 +27,6 @@ from Methods.information_theory.estimators import (
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
-# Define input/output directories
-INPUT_DIR = Path(__file__).parent / "Outputs" / "simulation_outputs"
-OUTPUT_DIR = Path(__file__).parent / "Outputs" / "analysis_outputs"
 
 def analyze_estimator_performance(x: np.ndarray, y: np.ndarray, 
                                 n_bootstraps: int = 100) -> Dict:
@@ -650,59 +648,24 @@ def extract_params_from_filename(filename: str) -> Dict[str, float]:
         logger.error(f"Error extracting parameters from filename: {str(e)}")
         return {'p': 0, 'n': 0}
 
-def main():
-    """Main execution function."""
-    try:
-        logger.info("Starting Network Information Analysis")
-        
-        # Create output directories
-        INPUT_DIR.mkdir(parents=True, exist_ok=True)
-        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        
-        # Find simulation files
-        sim_files = list(INPUT_DIR.glob("simulation_results_*.json"))
-        if not sim_files:
-            logger.error(f"No simulation files found in {INPUT_DIR}")
-            return
-            
-        logger.info(f"Found {len(sim_files)} simulation files")
-        
-        # Process each simulation file
-        for sim_file in sim_files:
-            logger.info(f"\nProcessing {sim_file.name}")
-            
-            # Extract parameters from filename
-            params = extract_params_from_filename(sim_file.name)
-            param_str = f"p{params['p']:.2f}_n{int(params['n'])}"
-            
-            # Create output directories
-            output_dirs = create_output_dirs(OUTPUT_DIR, param_str)
-            logger.info(f"Created output directories under {output_dirs['base']}")
-            
-            # Load data
-            data = load_simulation_data(sim_file)
-            if not data:
-                logger.error(f"Failed to load data from {sim_file}")
-                continue
-                
-            # Run analysis
-            results = analyze_network_information(
-                data['node_values'],
-                data['graph_matrix'],
-                output_dirs
-            )
-            
-            if results:
-                logger.info(f"Analysis completed for {sim_file.name}")
-                logger.info(f"Results saved to {output_dirs['base']}")
-            else:
-                logger.error(f"Analysis failed for {sim_file.name}")
-            
-    except Exception as e:
-        logger.error(f"Error in main execution: {str(e)}")
-        return 1
-    
-    return 0
+def main(output_root=None, input_files=None):
+    """Account for every selected file without accepting stale analysis outputs."""
+    def process(sim_file, directory):
+        params = extract_params_from_filename(sim_file.name)
+        output_dirs = create_output_dirs(directory, f"p{params['p']:.2f}_n{int(params['n'])}")
+        data = load_simulation_data(sim_file)
+        if not data:
+            raise ValueError(f"Failed to load {sim_file}")
+        results = analyze_network_information(data["node_values"], data["graph_matrix"], output_dirs)
+        if not results or any(not node for node in results.values()):
+            raise ValueError("Network information analysis returned incomplete results")
+        return completed_artifacts(directory)
+
+    return run_stage(
+        "information", lambda: simulation_inputs(input_files), process,
+        output_root, ("P1", "P6", "P9"),
+    )
+
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(stage_cli(main))

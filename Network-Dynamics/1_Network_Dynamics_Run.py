@@ -21,6 +21,7 @@ from Methods.network_methods import (
     process_p_value
 )
 from Methods.config import SimulationConfig
+from Methods.execution import run_stage, completed_artifacts, stage_cli
 from Methods.visualization.network_viz import (
     plot_network_structure,
     create_network_animation,
@@ -28,15 +29,7 @@ from Methods.visualization.network_viz import (
     plot_network_synchronization
 )
 
-# Configure logging with more detailed format
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - [%(name)s] - %(message)s',
-    handlers=[
-        logging.StreamHandler(),
-        logging.FileHandler('network_dynamics.log')
-    ]
-)
+# Importing a driver must not open a log file or create output directories.
 logger = logging.getLogger(__name__)
 
 # Get simulation config from environment variables or use defaults
@@ -52,10 +45,6 @@ CONNECT_FRAC = [.1, .2]
 SEED = 2024
 NUM_THREADS = 8
 
-# Define directories
-OUTPUT_DIR = Path(__file__).parent / "Outputs"
-SIMULATION_DIR = OUTPUT_DIR / "simulation_outputs"
-ANALYSIS_DIR = OUTPUT_DIR / "analysis_outputs"
 
 def generate_network_visualizations(node_values: np.ndarray,
                                  graph_matrix: np.ndarray,
@@ -173,61 +162,35 @@ def simulate_network(p: float, n: int) -> Tuple[np.ndarray, np.ndarray, Dict]:
         logger.error(f"Error in network simulation: {str(e)}")
         raise
 
-def main():
-    """Main function to run network dynamics simulation and visualization."""
-    try:
-        logger.info("Starting Network Dynamics Simulation")
-        
-        # Create output directories
-        SIMULATION_DIR.mkdir(parents=True, exist_ok=True)
-        ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
-        logger.info("Output directories created")
-        
-        # Process each parameter combination
-        for p in CONNECT_FRAC:
-            for n in NODE_COUNTS:
-                try:
-                    logger.info(f"Processing network with p={p:.2f}, n={n}")
-                    
-                    # Run simulation
-                    graph_matrix, node_values, params = simulate_network(p, n)
-                    logger.info("Simulation completed")
-                    
-                    # Save simulation results
-                    results = {
-                        'graph_matrix': graph_matrix.tolist(),
-                        'node_values': node_values.tolist(),
-                        'params': params
-                    }
-                    
-                    sim_file = SIMULATION_DIR / f"simulation_results_p{p:.2f}_n{n}.json"
-                    with open(sim_file, 'w') as f:
-                        json.dump(results, f)
-                    logger.info(f"Simulation results saved to {sim_file}")
-                        
-                    # Generate visualizations
-                    analysis_dir = ANALYSIS_DIR / f"p{p:.2f}_n{n}"
-                    generate_network_visualizations(
-                        node_values,
-                        graph_matrix,
-                        analysis_dir,
-                        params
-                    )
-                    
-                    logger.info(f"Completed analysis for p={p:.2f}, n={n}")
-                    
-                except Exception as e:
-                    logger.error(f"Error processing p={p:.2f}, n={n}: {str(e)}")
-                    logger.error(f"Traceback: {traceback.format_exc()}")
-                    continue
-                    
-        logger.info("Network dynamics simulation and visualization complete")
-        return 0
-        
-    except Exception as e:
-        logger.error(f"Fatal error: {str(e)}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
-        return 1
+def main(output_root=None, parameter_sets=None):
+    """Run the existing transition with explicit, per-input execution evidence."""
+    def inputs():
+        if not SIM_CONFIG.validate():
+            raise ValueError("Invalid simulation configuration")
+        selected = parameter_sets if parameter_sets is not None else [
+            (p, n) for p in CONNECT_FRAC for n in NODE_COUNTS
+        ]
+        return [(f"p={p!r},n={n!r}", (p, n)) for p, n in selected]
+
+    def process(parameters, directory):
+        p, n = parameters
+        graph_matrix, node_values, params = simulate_network(p, n)
+        simulation_dir = directory / "simulation_outputs"
+        simulation_dir.mkdir()
+        sim_file = simulation_dir / f"simulation_results_p{p:.2f}_n{n}.json"
+        with sim_file.open("w") as handle:
+            json.dump({
+                "graph_matrix": graph_matrix.tolist(),
+                "node_values": node_values.tolist(),
+                "params": params,
+            }, handle, allow_nan=False)
+        generate_network_visualizations(
+            node_values, graph_matrix, directory / "analysis_outputs", params
+        )
+        return completed_artifacts(directory)
+
+    return run_stage("simulation", inputs, process, output_root, ("P6",))
+
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(stage_cli(main))

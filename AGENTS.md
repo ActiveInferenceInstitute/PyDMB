@@ -34,15 +34,16 @@ Python framework for understanding complex systems through dynamic information b
 | `install` | `pip install -r requirements.txt` | `.` |
 | `install-dev` | `pip install -r requirements-dev.txt` | `.` |
 | `compile` | `python3 -m compileall -q Methods Network-Dynamics Stuck-State-Landscape` | `.` |
-| `run-drivers` | `python Network-Dynamics/Run_All.py` | `.` |
+| `run-drivers` | `python Network-Dynamics/Run_All.py --output-root /private/tmp/pydmb-pipeline` — explicit experiment authorization required | `.` |
 | `inventory` | `git ls-files` | `.` |
 
-There is no automated test suite in this repository; `compile` is the only
-offline check. It does not prove imports work — `Pillow`, `scikit-learn`, and
-`psutil` are imported but not declared in `requirements.txt` (see
-[`docs/installation.md`](docs/installation.md)). Validate real changes by running
-the driver scripts and reviewing their outputs. Note that `run-drivers` rewrites
-the committed `Network-Dynamics/Outputs/` trees.
+Use the focused real-input suite in [`docs/testing.md`](docs/testing.md), with
+an explicit prepared runtime and private external output/cache roots. GitVault
+project execution requires `execute --classification test`; compilation alone
+is not runtime proof. Pillow, scikit-learn and psutil remain undeclared dependency
+policy decisions. Do not install them implicitly or run production sweeps as tests.
+Drivers require external output roots and fresh receipts; preserve committed
+`Outputs/` examples. Engineering acceptance does not settle scientific contracts.
 
 ## InstituteOS sidecar
 

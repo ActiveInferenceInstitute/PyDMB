@@ -25,26 +25,30 @@
 
 ### Known defects
 
-- [ ] Three files emit a Python `SyntaxWarning` for the invalid escape sequence
-  `"\("` in the ψ(t) formula: `Methods/dysfunction_methods.py`,
-  `Methods/selectability_methods.py`, and
-  `Network-Dynamics/4_Dysfunction_Analysis.py`. Use a raw string (`r"…"`) or
-  escape the backslash.
-- [ ] `run-drivers` (`python Network-Dynamics/Run_All.py`) requires the external
-  bio/analysis stack at import time and rewrites the committed `Outputs/` trees.
+- [x] Use raw formula docstrings in the three affected files without changing
+  the mathematics; exercised by the focused engineering suite.
+- [x] Require external fresh output roots, explicit stage statuses, current-run
+  producer forwarding and matching receipts instead of rewriting committed outputs.
+  Full scientific pipeline qualification remains open.
 
 ### Documentation gaps
 
 - [x] Add a modular `docs/` tree (overview, architecture, pipeline, stuck-state
   landscape, installation, configuration, testing).
 - [x] Add folder guides for `Methods/` and `Stuck-State-Landscape/`.
-- [ ] Add a real test suite (see Testing Infrastructure below); today the only
-  offline check is `python3 -m compileall -q Methods Network-Dynamics
-  Stuck-State-Landscape`.
+- [x] Add and execute the focused real-input engineering suite documented in
+  [`docs/testing.md`](docs/testing.md). Full task/CI wiring, broad integration and
+  scientific acceptance remain open.
 - [ ] Reconcile `Technical_README.md` with `docs/` once the API reference exists;
   it currently mixes pipeline notes with API examples.
 
 ## Completed ✓
+
+Historical capability list below is retained as owner history, not a fresh
+qualification. In particular the sweep is serial, and burn-in science, information
+estimators, dysfunction, recovery and comprehensive error coverage remain
+unqualified. The 2026-11-13 bounded acceptance establishes execution custody,
+matrix/temporal boundaries and seeded artifact identity only.
 ### Core Framework
 - Basic network simulation with configurable parameters
 - Multi-threaded execution (8 threads)
@@ -118,7 +122,8 @@
 - [ ] Set up PyPI package
 - [ ] Create conda distribution
 - [ ] Add version management
-- [ ] Create contribution guidelines
+- [x] Create contribution guidelines in [`docs/testing.md`](docs/testing.md),
+  including private custody, real regressions and scientific-contract boundaries.
 - [ ] Set up community forums
 
 ## Future Extensions

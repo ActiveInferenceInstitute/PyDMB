@@ -1,21 +1,21 @@
+import matplotlib
+matplotlib.use('Agg')
 import numpy as np
 import matplotlib.pyplot as plt
 import os
 import logging
 from PIL import Image
+import argparse
+import json
 from Stuck_State_Config_Methods import (
-    setup_output_directory, save_gif, cleanup_frames,
-    generate_output_filename, NUM_ITERATIONS, LEARNING_RATE, WIGGLE_AMPLITUDE
+    setup_output_directory, save_gif, cleanup_frames, create_run_directory, LandscapeTrace,
+    generate_output_filename, DEFAULT_SEED, NUM_ITERATIONS, LEARNING_RATE, WIGGLE_AMPLITUDE
 )
 
-import matplotlib
-# Set the backend to 'Agg' before importing pyplot
-matplotlib.use('Agg')
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
-OUTPUT_DIR = 'stuck_state_dynamic_landscape_outputs'
 
 def free_energy_landscape(x, t):
     """
@@ -51,7 +51,7 @@ def gradient(x, t):
     c = 5 + 0.01 * t
     return 4 * a * x**3 + 2 * b * x + c
 
-def gradient_descent_step(x, t, learning_rate, wiggle_amplitude):
+def gradient_descent_step(x, t, learning_rate, wiggle_amplitude, *, rng):
     """
     Perform a single step of gradient descent with a small stochastic wiggle.
     
@@ -65,134 +65,131 @@ def gradient_descent_step(x, t, learning_rate, wiggle_amplitude):
         float: New x position after the gradient descent step.
     """
     grad = gradient(x, t)
-    wiggle = np.random.normal(0, wiggle_amplitude)
+    wiggle = rng.normal(0, wiggle_amplitude)
     return x - learning_rate * grad + wiggle
 
-def create_frame(x, y, trace1, trace2, i, initial_x1, initial_x2):
+def create_frame(x, y, trace, i):
     """
     Create a single frame for the animation.
     
     Args:
         x (np.array): x-coordinates for plotting the landscape.
         y (np.array): y-coordinates for plotting the landscape.
-        trace1 (np.array): Trace of the first ball.
-        trace2 (np.array): Trace of the second ball.
+        trace (LandscapeTrace): The shared retained trajectory.
         i (int): Current iteration.
-        initial_x1 (float): Initial x-coordinate of the first ball.
-        initial_x2 (float): Initial x-coordinate of the second ball.
     
     Returns:
         matplotlib.figure.Figure: The created figure.
     """
     fig, ax = plt.subplots(figsize=(10, 6))
     ax.plot(x, y, label='Free Energy Landscape')
-    ax.plot(trace1[i], free_energy_landscape(trace1[i], i), 'ro', label=f'Ball from x1={initial_x1:.2f}')
-    ax.plot(trace2[i], free_energy_landscape(trace2[i], i), 'bo', label=f'Ball from x2={initial_x2:.2f}')
+    ax.plot(trace.positions[i, 0], free_energy_landscape(trace.positions[i, 0], i),
+            'ro', label=f'Ball from x1={trace.positions[0, 0]:.2f}')
+    ax.plot(trace.positions[i, 1], free_energy_landscape(trace.positions[i, 1], i),
+            'bo', label=f'Ball from x2={trace.positions[0, 1]:.2f}')
     ax.set_xlabel('x')
     ax.set_ylabel('Free Energy')
     ax.set_title(f'Dynamic Free Energy Landscape and Local Optimizer Trace\n'
-                 f'(Step {i}, LR={LEARNING_RATE}, Wiggle={WIGGLE_AMPLITUDE})')
+                 f'(Step {i}, LR={trace.learning_rate}, Wiggle={trace.wiggle_amplitude})')
     ax.legend()
     ax.grid(True)
 
     # Add text box with parameters
     props = dict(boxstyle='round', facecolor='wheat', alpha=0.5)
-    ax.text(0.05, 0.95, f'Learning Rate: {LEARNING_RATE}\n'
-                        f'Iterations: {NUM_ITERATIONS}\n'
-                        f'Wiggle Amplitude: {WIGGLE_AMPLITUDE}',
+    ax.text(0.05, 0.95, f'Learning Rate: {trace.learning_rate}\n'
+                        f'Iterations: {trace.num_iterations}\n'
+                        f'Wiggle Amplitude: {trace.wiggle_amplitude}',
             transform=ax.transAxes, fontsize=9,
             verticalalignment='top', bbox=props)
 
     return fig
 
-def create_gif():
-    """Create a GIF showing the path of the optimizing balls as they roll on the dynamic landscape."""
-    output_dir = setup_output_directory(OUTPUT_DIR)
+def simulate_trace(seed=DEFAULT_SEED, num_iterations=NUM_ITERATIONS,
+                   learning_rate=LEARNING_RATE, wiggle_amplitude=WIGGLE_AMPLITUDE):
+    """Keep the existing interleaved updates, with one explicit local RNG."""
+    if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+        raise ValueError("seed must be an explicit non-negative integer")
+    if isinstance(num_iterations, bool) or not isinstance(num_iterations, int) or num_iterations < 1:
+        raise ValueError("num_iterations must be a positive integer")
+    rng = np.random.default_rng(seed)
+    positions = np.empty((num_iterations + 1, 2))
+    positions[0] = (-1, 1)
+    for step in range(num_iterations):
+        for ball in range(2):
+            positions[step + 1, ball] = gradient_descent_step(
+                positions[step, ball], step, learning_rate, wiggle_amplitude, rng=rng
+            )
+    return LandscapeTrace("dynamic", seed, learning_rate, wiggle_amplitude, positions)
+
+
+def create_gif(trace, output_dir):
+    """Render only the supplied trace; failed GIF publication retains the frames."""
+    output_dir = setup_output_directory(output_dir)
     x = np.linspace(-3, 3, 400)
-    
-    initial_x1, initial_x2 = -1, 1
-
-    trace1 = [initial_x1]
-    trace2 = [initial_x2]
-
-    for i in range(NUM_ITERATIONS):
-        trace1.append(gradient_descent_step(trace1[-1], i, LEARNING_RATE, WIGGLE_AMPLITUDE))
-        trace2.append(gradient_descent_step(trace2[-1], i, LEARNING_RATE, WIGGLE_AMPLITUDE))
-
-    logging.info(f"Trace1 length: {len(trace1)}, Trace2 length: {len(trace2)}")
-
     frames = []
-    for i in range(NUM_ITERATIONS + 1):  # +1 to include the initial state
-        y = free_energy_landscape(x, i)
-        fig = create_frame(x, y, trace1, trace2, i, initial_x1, initial_x2)
+    try:
+        for index in range(len(trace.positions)):
+            fig = create_frame(x, free_energy_landscape(x, index), trace, index)
+            try:
+                frame_path = output_dir / f"frame_{index:03d}.png"
+                fig.savefig(frame_path, metadata={"Description": trace.trace_id})
+            finally:
+                plt.close(fig)
+            with Image.open(frame_path) as image:
+                frames.append(image.copy())
+        output_path = output_dir / generate_output_filename(trace)
+        save_gif(frames, output_path, trace_id=trace.trace_id)
+    finally:
+        for frame in frames:
+            frame.close()
+    cleanup_frames(output_dir, len(trace.positions))
+    return output_path
 
-        frame_path = os.path.join(output_dir, f'frame_{i:03d}.png')
-        plt.savefig(frame_path)
+
+def create_time_series_plot(trace, output_dir):
+    output_dir = setup_output_directory(output_dir)
+    fig, ax = plt.subplots(figsize=(10, 6))
+    try:
+        for ball, color in enumerate(("r", "b")):
+            values = [free_energy_landscape(position, step)
+                      for step, position in enumerate(trace.positions[:, ball])]
+            ax.plot(range(len(values)), values, color + "-",
+                    label=f"Ball from x={trace.positions[0, ball]:.2f}")
+        ax.set(xlabel="Time Step", ylabel="Free Energy",
+               title="Time Series of Ball Positions in Dynamic Free Energy Landscape",
+               xlim=(0, trace.num_iterations))
+        ax.legend()
+        ax.grid(True)
+        output_path = output_dir / ("time_series_" + generate_output_filename(trace).replace(".gif", "_dynamic.png"))
+        fig.savefig(output_path, metadata={"Description": trace.trace_id})
+        return output_path
+    finally:
         plt.close(fig)
 
-        frames.append(Image.open(frame_path))
-        logging.debug(f"Frame {i} saved: {frame_path}")
 
-    output_filename = generate_output_filename(LEARNING_RATE, NUM_ITERATIONS, WIGGLE_AMPLITUDE)
-    output_path = os.path.join(output_dir, output_filename)
-    save_gif(frames, output_path)
-    cleanup_frames(output_dir, NUM_ITERATIONS + 1)
+def main(output_root=None, seed=DEFAULT_SEED, num_iterations=NUM_ITERATIONS):
+    selected = output_root if output_root is not None else os.environ.get("PYDMB_OUTPUT_ROOT")
+    if selected is None:
+        raise ValueError("Supply an external output_root or PYDMB_OUTPUT_ROOT")
+    root = setup_output_directory(selected)
+    trace = simulate_trace(seed=seed, num_iterations=num_iterations)
+    directory = create_run_directory(trace, root)
+    logging.info("Retaining trace %s in %s", trace.trace_id, directory)
+    plot = create_time_series_plot(trace, directory)
+    gif = create_gif(trace, directory)
+    receipt = {
+        "status": "succeeded", "scientific_status": "unqualified",
+        "trace_id": trace.trace_id, "trace": str(directory / "trace.json"),
+        "plot": str(plot), "gif": str(gif),
+    }
+    (directory / "artifacts.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    return receipt
 
-def create_time_series_plot(trace1, trace2, initial_x1, initial_x2):
-    """
-    Create a time series plot of the Y positions (free energy values) of both balls.
-    
-    Args:
-        trace1 (list): Trace of the first ball's x-positions.
-        trace2 (list): Trace of the second ball's x-positions.
-        initial_x1 (float): Initial x-coordinate of the first ball.
-        initial_x2 (float): Initial x-coordinate of the second ball.
-    """
-    logging.info("Creating time series plot of ball positions for dynamic landscape.")
-    
-    # Calculate free energy values for each position in the traces
-    y1 = [free_energy_landscape(x, t) for t, x in enumerate(trace1)]
-    y2 = [free_energy_landscape(x, t) for t, x in enumerate(trace2)]
-    
-    # Create the plot
-    fig, ax = plt.subplots(figsize=(10, 6))
-    ax.plot(range(NUM_ITERATIONS + 1), y1, 'r-', label=f'Ball from x1={initial_x1:.2f}')
-    ax.plot(range(NUM_ITERATIONS + 1), y2, 'b-', label=f'Ball from x2={initial_x2:.2f}')
-    
-    ax.set_xlabel('Time Step')
-    ax.set_ylabel('Free Energy')
-    ax.set_title('Time Series of Ball Positions in Dynamic Free Energy Landscape')
-    ax.legend()
-    ax.grid(True)
-    
-    # Add x-axis limits
-    ax.set_xlim(0, NUM_ITERATIONS)
-    
-    # Add y-axis limits (if needed)
-    y_min = min(min(y1), min(y2))
-    y_max = max(max(y1), max(y2))
-    y_range = y_max - y_min
-    ax.set_ylim(y_min - 0.1 * y_range, y_max + 0.1 * y_range)
-    
-    # Generate an informative filename for the time series plot
-    output_filename = generate_output_filename(LEARNING_RATE, NUM_ITERATIONS, WIGGLE_AMPLITUDE)
-    output_filename = f"time_series_{output_filename.replace('.gif', '_dynamic.png')}"
-    output_path = os.path.join(OUTPUT_DIR, output_filename)
-    plt.savefig(output_path)
-    plt.close(fig)
-    logging.info(f"Time series plot for dynamic landscape saved at: {output_path}")
 
 if __name__ == "__main__":
-    logging.info("Starting GIF creation for dynamic landscape.")
-    create_gif()
-    logging.info("GIF creation for dynamic landscape finished.")
-    
-    # Add the time series plot creation
-    initial_x1, initial_x2 = -1, 1
-    trace1 = [initial_x1]
-    trace2 = [initial_x2]
-    for i in range(NUM_ITERATIONS):
-        trace1.append(gradient_descent_step(trace1[-1], i, LEARNING_RATE, WIGGLE_AMPLITUDE))
-        trace2.append(gradient_descent_step(trace2[-1], i, LEARNING_RATE, WIGGLE_AMPLITUDE))
-    create_time_series_plot(trace1, trace2, initial_x1, initial_x2)
-    logging.info("Time series plot creation for dynamic landscape finished.")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output-root", default=os.environ.get("PYDMB_OUTPUT_ROOT"))
+    parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    parser.add_argument("--iterations", type=int, default=NUM_ITERATIONS)
+    args = parser.parse_args()
+    print(json.dumps(main(args.output_root, args.seed, args.iterations)))

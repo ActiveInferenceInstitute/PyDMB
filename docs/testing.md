@@ -1,43 +1,42 @@
 # Testing and validation
 
-There is **no automated test suite** in this repository. `requirements-dev.txt`
-declares `pytest`, but no `tests/` directory or test module is tracked.
-
-## Offline check
-
-The only fast, offline, network-free check is a byte-compile of every module.
-It catches syntax errors and import-time parse problems without importing
-third-party packages:
+The focused suite uses real files, scientific libraries, subprocesses and image
+encoders. Select an already prepared Python environment; the dependency-policy
+gap for Pillow, scikit-learn and psutil remains open in [installation](installation.md).
+On GitVault, run project commands through `execute --classification test`, with
+private external output/cache roots and an explicit off-repository pytest basetemp.
 
 ```bash
-python3 -m compileall -q Methods Network-Dynamics Stuck-State-Landscape
+PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg \
+  BURN_IN_STEPS=10 TOTAL_STEPS=200 ANALYSIS_STEPS=190 \
+  python -B -m pytest -o addopts= -q -ra -p no:cacheprovider \
+  tests/test_pipeline_execution.py tests/test_process_streaming.py \
+  tests/test_burn_in_contract.py tests/test_math_api.py \
+  tests/test_temporal_admission.py tests/test_landscape_artifacts.py
 ```
 
-A zero exit status means every `.py` file compiled. It does **not** prove the
-code imports or runs — `scikit-learn`, `psutil`, and `Pillow` are needed at
-import time (see [`installation.md`](installation.md)).
+The bounded engineering selection passed on 2026-11-13 under Python 3.14.10.
+It exercises current-run receipts and producer forwarding, failed/no-work
+statuses, external-output containment, concurrent pipe draining, process-group
+cleanup after both a timeout and an already-exited leader, burn-in shape
+admission, matrix operations, temporal boundaries, and seeded one/two-step
+landscape artifacts. The process tests require bounded return, no surviving
+reader threads and termination of the owned descendant.
 
-## Interpreter warnings
+PNG and GIF metadata bind the same retained trace. The static and dynamic PNGs
+were visually inspected; this is not scientific validation of their landscape.
+The suite does not certify estimator mathematics, partition/direction semantics,
+recovery units, intervention design, complete production pipelines, performance,
+or release readiness. Full CI/task integration remains open.
 
-Three files emit a Python `SyntaxWarning` for an invalid escape sequence
-(`"\("` inside the ψ(t) docstrings/formulas):
+Formula docstrings now use raw strings without changing their mathematics.
+Compilation alone is not import, runtime, or scientific proof.
 
-- `Methods/dysfunction_methods.py`
-- `Methods/selectability_methods.py`
-- `Network-Dynamics/4_Dysfunction_Analysis.py`
+## Contributions
 
-`compileall` succeeds despite the warnings; they are recorded in
-[`../ToDo.md`](../ToDo.md) rather than fixed here.
-
-## Running the code
-
-Because there is no suite, changes are validated by running the drivers and
-reviewing their outputs:
-
-```bash
-python Network-Dynamics/Run_All.py
-cd Stuck-State-Landscape && python stuck_state_dynamic_landscape.py
-```
-
-These regenerate or overwrite the `Outputs/` trees and need the undeclared
-runtime dependencies.
+Keep private inputs and evidence private. State the exact producer API and
+scientific assumptions before changing an estimator. Add isolated real-input
+regressions for consumer-visible failures, preserve checked-in historical
+outputs, and report the interpreter, source binding, command, exit and limits.
+Do not use a production sweep as a smoke test. See [pipeline](pipeline.md) and
+[landscape](stuck-state-landscape.md) for output custody.

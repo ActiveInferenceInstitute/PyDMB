@@ -1,4 +1,4 @@
-"""Methods for analyzing dysfunction in Markov blankets.
+r"""Methods for analyzing dysfunction in Markov blankets.
 
 The dysfunction index ψ(t) measures how much a node's state depends on nodes outside its Markov blanket,
 normalized by the node's entropy:
@@ -82,7 +82,7 @@ def calculate_dysfunction_index(node_values: np.ndarray,
                              blanket: Dict[str, List[int]], 
                              node: int,
                              time_window: int = None) -> float:
-    """
+    r"""
     Calculate dysfunction index ψ(t) according to:
     ψ(t) = I(X(t); S\(X(t)∪B(t))) / H(X(t))
     
@@ -275,7 +275,7 @@ def analyze_blanket_dysfunction(node_values: np.ndarray,
 def analyze_dysfunction_components(node_values: np.ndarray,
                                 blanket: Dict[str, List[int]],
                                 node: int) -> Dict:
-    """
+    r"""
     Analyze individual components of the dysfunction index.
     
     Calculates:

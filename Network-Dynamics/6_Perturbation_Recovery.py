@@ -21,6 +21,7 @@ from Methods.selectability_methods import (
 )
 from Methods.information_theory.estimators import calculate_mutual_information
 from Methods.network_methods import calculate_network_metrics
+from Methods.execution import run_stage, simulation_inputs, completed_artifacts, stage_cli
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -420,6 +421,8 @@ def validate_simulation_data(data: dict) -> tuple[bool, str]:
     # Check if data is nested
     if 'simulation_data' in data:
         data = data['simulation_data']
+    if not isinstance(data, dict):
+        return False, "simulation_data is not a dictionary"
     
     # Check required fields with alternative names
     required_fields = {
@@ -447,6 +450,12 @@ def validate_simulation_data(data: dict) -> tuple[bool, str]:
             
         if len(adj_matrix.shape) != 2 or adj_matrix.shape[0] != adj_matrix.shape[1]:
             return False, f"Invalid {matrix_key} shape: {adj_matrix.shape}"
+        if not node_values.size or not adj_matrix.size or node_values.shape[1] != adj_matrix.shape[0]:
+            return False, "Empty or mismatched node/graph dimensions"
+        if not np.issubdtype(node_values.dtype, np.number) or not np.issubdtype(adj_matrix.dtype, np.number):
+            return False, "Simulation arrays must be numeric"
+        if not np.isfinite(node_values).all() or not np.isfinite(adj_matrix).all():
+            return False, "Simulation arrays must be finite"
             
     except Exception as e:
         return False, f"Error converting data to arrays: {str(e)}"
@@ -494,15 +503,13 @@ def extract_simulation_params(filename: Path) -> Dict:
     except Exception as e:
         raise ValueError(f"Error extracting parameters from {filename}: {str(e)}")
 
-def load_network_data(input_dir: Path) -> Dict:
-    """Load network data from simulation outputs."""
+def load_network_data(simulation_files) -> Dict:
+    """Load explicitly selected simulation inputs without silently dropping failures."""
     try:
         network_data = {}
-        simulation_files = list(input_dir.glob("simulation_results_*.json"))
         
         if not simulation_files:
-            logger.error("No simulation files found")
-            return {}
+            raise ValueError("No simulation files selected")
             
         for sim_file in simulation_files:
             try:
@@ -513,8 +520,7 @@ def load_network_data(input_dir: Path) -> Dict:
                 # Validate data structure
                 valid, message = validate_simulation_data(raw_data)
                 if not valid:
-                    logger.error(f"Invalid data in {sim_file}: {message}")
-                    continue
+                    raise ValueError(f"Invalid data in {sim_file}: {message}")
                 
                 # Extract data from nested structure if necessary
                 if 'simulation_data' in raw_data:
@@ -531,23 +537,21 @@ def load_network_data(input_dir: Path) -> Dict:
                     
                     # Validate array dimensions
                     if len(node_values.shape) != 2:
-                        logger.error(f"Invalid node_values shape: {node_values.shape}")
-                        continue
+                        raise ValueError(f"Invalid node_values shape: {node_values.shape}")
                         
                     if len(graph_matrix.shape) != 2 or graph_matrix.shape[0] != graph_matrix.shape[1]:
-                        logger.error(f"Invalid {matrix_key} shape: {graph_matrix.shape}")
-                        continue
+                        raise ValueError(f"Invalid {matrix_key} shape: {graph_matrix.shape}")
                         
                 except Exception as e:
                     logger.error(f"Error converting data to arrays: {str(e)}")
-                    continue
+                    raise
                 
                 # Extract parameters from filename
                 try:
                     params = extract_simulation_params(sim_file)
                 except ValueError as e:
                     logger.error(str(e))
-                    continue
+                    raise
                 
                 # Calculate network properties
                 G = nx.from_numpy_array(graph_matrix)
@@ -573,7 +577,7 @@ def load_network_data(input_dir: Path) -> Dict:
             except Exception as e:
                 logger.error(f"Error processing {sim_file}: {str(e)}")
                 logger.error(f"Traceback: {traceback.format_exc()}")
-                continue
+                raise
                 
         if not network_data:
             logger.error("No valid network data could be loaded")
@@ -585,28 +589,11 @@ def load_network_data(input_dir: Path) -> Dict:
     except Exception as e:
         logger.error(f"Error loading network data: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
-        return {}
+        raise
 
-def main():
-    """Main function to run perturbation recovery analysis with parameter sweeps."""
+def analyze_network_data(network_data: Dict, base_output_dir: Path) -> list:
+    """Run the existing sweep in a fresh item's directory; preserve science choices."""
     try:
-        # Set up directories
-        input_dir = Path(__file__).parent / "Outputs" / "simulation_outputs"
-        base_output_dir = Path(__file__).parent / "Outputs" / "analysis_outputs"
-        
-        # Validate input directory
-        if not input_dir.exists():
-            logger.error(f"Input directory not found: {input_dir}")
-            return 1
-            
-        # Load network data
-        logger.info(f"Loading network data from {input_dir}")
-        network_data = load_network_data(input_dir)
-        
-        if not network_data:
-            logger.error("Failed to load any valid network data")
-            return 1
-        
         # Define parameter sweeps
         perturbation_types = ['topology', 'dynamics', 'combined']
         perturbation_magnitudes = [0.05, 0.1]
@@ -680,8 +667,7 @@ def main():
                                         )
                                         
                                         if perturbed_graph is None or perturbed_values is None:
-                                            logger.error(f"Failed trial {trial + 1} for {param_str}")
-                                            continue
+                                            raise RuntimeError(f"Failed trial {trial + 1} for {param_str}")
                                             
                                         # Analyze recovery
                                         results = analyze_perturbation_recovery(
@@ -693,6 +679,8 @@ def main():
                                         
                                         if results:
                                             trial_results.append(results)
+                                        else:
+                                            raise ValueError(f"No recovery results for trial {trial + 1}")
                                     
                                     if trial_results:
                                         # Average results across trials
@@ -794,15 +782,14 @@ def main():
             except Exception as e:
                 logger.error(f"Error analyzing network {key}: {str(e)}")
                 logger.error(f"Traceback: {traceback.format_exc()}")
-                continue
+                raise
         
-        logger.info("\nPerturbation recovery analysis complete")
-        return 0
+        return completed_artifacts(base_output_dir)
         
     except Exception as e:
         logger.error(f"Fatal error in perturbation recovery analysis: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
-        return 1
+        raise
 
 def plot_comparative_analysis(results: Dict, output_dir: Path):
     """Create comparative visualizations across different conditions."""
@@ -857,5 +844,18 @@ def plot_comparative_analysis(results: Dict, output_dir: Path):
         logger.error(f"Error creating comparative analysis plots: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
 
+def main(output_root=None, input_files=None):
+    def process(sim_file, directory):
+        data = load_network_data([sim_file])
+        if not data:
+            raise ValueError(f"No valid network data in {sim_file}")
+        return analyze_network_data(data, directory)
+
+    return run_stage(
+        "recovery", lambda: simulation_inputs(input_files), process,
+        output_root, ("P1", "P2", "P4", "P5", "P6"),
+    )
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(stage_cli(main))

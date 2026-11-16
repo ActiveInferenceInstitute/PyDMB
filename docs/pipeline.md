@@ -6,9 +6,12 @@ them in order. Each driver adds the project root to `sys.path` and imports from
 
 ## `Run_All.py`
 
-Runs the six scripts sequentially by loading each file with
-`importlib`, calling its `main()` when present, and stopping on the first
-non-zero return or exception. It creates `Network-Dynamics/Outputs/` first.
+Runs the six scripts sequentially through their `StageResult` interface and stops
+on `failed` or `no_work`. Stage 1 accepts `main(output_root=None, parameter_sets=None)`;
+stages 2–6 accept `main(output_root=None, input_files=None)`. Only artifacts from
+the current successful producer are forwarded. Missing return values, exceptions,
+empty selections and stale files are not successful work. `Run_All.main()` returns
+0 for `succeeded`, 1 for `failed`, and 2 for `no_work`.
 
 ## Stages
 
@@ -20,6 +23,11 @@ non-zero return or exception. It creates `Network-Dynamics/Outputs/` first.
 | 4 | `4_Dysfunction_Analysis.py` | Dysfunction index ψ(t) per node and per network, with distribution and flow visuals. |
 | 5 | `5_Selectability_Analysis.py` | Network- and node-level selectability, complexity, and landscape metrics. |
 | 6 | `6_Perturbation_Recovery.py` | Perturbation experiments (topology/dynamics/combined) and averaged recovery analysis. |
+
+These are the stages' intended scientific roles, not a qualification of their
+estimators. Information factories and aggregation that lack a settled contract
+raise explicit `NotImplementedError`; they are not completed analyses. Estimator,
+partition, recovery, intervention and producer-schema decisions remain open.
 
 ## Simulation parameters
 
@@ -34,18 +42,21 @@ Stage 1 reads these environment variables, falling back to the defaults shown
 
 ## Outputs
 
-Results are written under `Network-Dynamics/Outputs/`:
+Supply an external `output_root`, `PYDMB_OUTPUT_ROOT`, or `--output-root`.
+Repository-contained paths, including paths reached through symlinks, are refused.
+Each invocation creates a fresh directory and an `execution.json` receipt recording
+status, attempted/succeeded/failed counts, per-item artifacts and errors. Successful
+validation requires the current matching receipt and actual nonempty artifacts;
+`ValidationResult` truthiness follows its `valid` field.
 
-- `simulation_outputs/simulation_results_p<p>_n<n>.json` — raw simulations.
-- `analysis_outputs/p<p>_n<n>/…` — per-parameter analysis trees
-  (`information/`, `markov_blankets/`, `dysfunction/`, `selectability/`,
-  `perturbation_analysis/`, `visualizations/`).
+The checked-in `Network-Dynamics/Outputs/` tree is historical evidence, not the
+default destination or a source of current success. Do not replace or rebind it.
+The bounded suite in [testing](testing.md) is not a production sweep.
 
-The checked-in `Outputs/` tree contains committed example results
-(`p0.10_n10`, `p0.10_n20`, `p0.20_n10`, `p0.20_n20`, and simulation JSON) that
-document the output shape; regenerating the analysis rewrites these trees. See
-[`../Network-Dynamics/README.md`](../Network-Dynamics/README.md) for the
-regeneration rule.
+`Methods.utilities.run_script` drains stdout and stderr concurrently. On POSIX it
+owns a new process group, terminates descendants even after the leader exits, and
+allows at most five seconds for teardown. Elapsed time includes cleanup; missing
+receipts, incomplete readers or unfinished descendants fail the invocation.
 
 See [`../Technical_README.md`](../Technical_README.md) for per-stage formulas and
 API examples.

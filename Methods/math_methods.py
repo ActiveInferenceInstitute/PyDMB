@@ -3,7 +3,7 @@ import logging
 import os
 from typing import Callable, Any, Dict, Tuple
 import networkx as nx
-from sklearn.feature_selection import mutual_info_regression
+from scipy import linalg
 
 logger = logging.getLogger(__name__)
 
@@ -84,174 +84,77 @@ def calculate_matrix_power(matrix: np.ndarray, n: int) -> np.ndarray:
 
 def calculate_matrix_exponential(matrix: np.ndarray) -> np.ndarray:
     """Calculate the matrix exponential of the given matrix."""
-    return np.linalg.expm(matrix)
+    return linalg.expm(matrix)
 
 def calculate_matrix_logarithm(matrix: np.ndarray) -> np.ndarray:
     """Calculate the matrix logarithm of the given matrix."""
-    return np.linalg.logm(matrix)
+    return linalg.logm(matrix)
 
 def calculate_matrix_sine(matrix: np.ndarray) -> np.ndarray:
     """Calculate the matrix sine of the given matrix."""
-    return np.sin(matrix)
+    return linalg.sinm(matrix)
 
 def calculate_matrix_cosine(matrix: np.ndarray) -> np.ndarray:
     """Calculate the matrix cosine of the given matrix."""
-    return np.cos(matrix)
+    return linalg.cosm(matrix)
 
 def calculate_matrix_tangent(matrix: np.ndarray) -> np.ndarray:
     """Calculate the matrix tangent of the given matrix."""
-    return np.tan(matrix)
+    return linalg.tanm(matrix)
+
+_ESTIMATOR_PREREQUISITE = (
+    "P1: an owner-qualified estimator API (axes, units, neighbors, lag and "
+    "invalid-input semantics) is required; math_methods does not select one."
+)
+
 
 def calculate_mi(X: np.ndarray, Y: np.ndarray, method: str = 'ksg') -> float:
-    """
-    Calculate mutual information between X and Y using the specified method.
+    """Unsupported until the estimator producer contract is qualified."""
+    raise NotImplementedError(_ESTIMATOR_PREREQUISITE)
 
-    Args:
-        X (np.ndarray): First variable array.
-        Y (np.ndarray): Second variable array.
-        method (str): The mutual information estimation method to use.
-
-    Returns:
-        float: The estimated mutual information.
-    """
-    from .PyDMB_information_methods import estimate_mutual_information  # Corrected import
-    return estimate_mutual_information(X, Y, method)
 
 def compute_entropy(X: np.ndarray) -> float:
-    from .PyDMB_information_methods import compute_entropy  # Local import to prevent circular dependency
-    return compute_entropy(X)
+    """Unsupported until the estimator producer contract is qualified."""
+    raise NotImplementedError(_ESTIMATOR_PREREQUISITE)
+
 
 def apply_all_MI_measures(G: nx.Graph) -> dict:
-    from .PyDMB_information_methods import apply_all_MI_measures  # Local import to prevent circular dependency
-    return apply_all_MI_measures(G)
+    """Unsupported until the estimator producer contract is qualified."""
+    raise NotImplementedError(_ESTIMATOR_PREREQUISITE)
+
 
 def calculate_mi_matrix(G: nx.Graph, method: str = 'ksg') -> Dict[str, np.ndarray]:
-    """
-    Calculate the Mutual Information matrix for the given graph G using specified MI estimation methods.
+    """Unsupported; neither estimator selection nor matrix schema is inferred."""
+    raise NotImplementedError(_ESTIMATOR_PREREQUISITE)
 
-    Args:
-        G (nx.Graph): The input graph with simulation traces attached to each node.
-        method (str): The mutual information estimation method to use.
-
-    Returns:
-        Dict[str, np.ndarray]: A dictionary mapping method names to their corresponding MI matrices.
-    """
-    from .PyDMB_information_methods import estimate_mutual_information  # Corrected import
-
-    nodes = list(G.nodes())
-    n_nodes = len(nodes)
-    mi_matrix = np.zeros((n_nodes, n_nodes))
-
-    logging.info(f"Calculating Mutual Information matrix using method: {method}")
-
-    for i in range(n_nodes):
-        for j in range(i, n_nodes):
-            node_i = nodes[i]
-            node_j = nodes[j]
-            try:
-                X = np.array(G.nodes[node_i]['trace'])
-                Y = np.array(G.nodes[node_j]['trace'])
-                mi = estimate_mutual_information(X, Y, method=method)
-                mi_matrix[i, j] = mi
-                mi_matrix[j, i] = mi  # Symmetric matrix
-                logging.info(f"MI between Node {node_i} and Node {node_j}: {mi}")
-            except Exception as e:
-                mi_matrix[i, j] = np.nan
-                mi_matrix[j, i] = np.nan
-                logging.error(f"Error calculating MI between Node {node_i} and Node {node_j}: {e}")
-
-    return mi_matrix
 
 def node_pair_mi(G: nx.Graph, node1: int, node2: int, method: str = 'ksg') -> float:
-    """
-    Calculate the Mutual Information between two specific nodes.
+    """Unsupported until the estimator producer contract is qualified."""
+    raise NotImplementedError(_ESTIMATOR_PREREQUISITE)
 
-    Args:
-        G (nx.Graph): The input graph with simulation traces attached to each node.
-        node1 (int): The first node.
-        node2 (int): The second node.
-        method (str): The mutual information estimation method to use.
-
-    Returns:
-        float: The estimated mutual information between node1 and node2.
-    """
-    from .PyDMB_information_methods import estimate_mutual_information  # Corrected import
-
-    try:
-        X = np.array(G.nodes[node1]['trace'])
-        Y = np.array(G.nodes[node2]['trace'])
-        mi = estimate_mutual_information(X, Y, method=method)
-        logging.info(f"MI between Node {node1} and Node {node2}: {mi}")
-        return mi
-    except Exception as e:
-        logging.error(f"Error calculating MI between Node {node1} and Node {node2}: {e}")
-        return np.nan
 
 def calculate_mutual_information(x: np.ndarray, y: np.ndarray) -> float:
-    """
-    Calculate mutual information between two continuous variables.
+    """Unsupported; flattening multivariate observations is not an API contract."""
+    raise NotImplementedError(_ESTIMATOR_PREREQUISITE)
 
-    Args:
-        x (np.ndarray): First variable array.
-        y (np.ndarray): Second variable array.
-
-    Returns:
-        float: Estimated mutual information.
-    """
-    try:
-        # Reshape for sklearn functions
-        x_reshaped = x.reshape(-1, 1)
-        y = y  # Target variable
-
-        # Calculate MI using mutual_info_regression
-        mi = mutual_info_regression(x_reshaped, y, discrete_features=False)[0]
-        logger.debug(f"Calculated MI between variables: {mi}")
-        return mi
-    except Exception as e:
-        logger.error(f"Error calculating mutual information: {e}")
-        return np.nan
 
 class AlgorithmFactory:
-    """Factory class to create algorithm instances based on specified algorithms."""
+    """Recognize historical names without resolving nonexistent implementations."""
 
     @staticmethod
     def get_algorithm(name: str) -> Callable:
-        """
-        Retrieve the algorithm function by name.
-
-        Args:
-            name (str): The name of the algorithm.
-
-        Returns:
-            Callable: The corresponding algorithm function.
-
-        Raises:
-            ValueError: If the algorithm name is not recognized.
-        """
-        algorithms = {
-            "kl_entropy": kl_entropy,
-            "three_kl_mutual_information": three_kl_mutual_information,
-            "ksg1_mutual_information": ksg1_mutual_information,
-            "ksg2_mutual_information": ksg2_mutual_information,
-            "biksg_mutual_information": biksg_mutual_information,
-            "gknn_mutual_information": gknn_mutual_information,
-            "gknnnew_mutual_information": gknnnew_mutual_information,
-            "discrete_continuous_mutual_information": discrete_continuous_mutual_information,
-            "ross_discrete_continuous_mutual_information": ross_discrete_continuous_mutual_information,
-            "dc_gknn_entropy": dc_gknn_entropy,
-            "dc_mi_gknn": dc_mi_gknn,
-            "dc_mi_gknn2": dc_mi_gknn2,
-            "kldirect": kldirect,
-            "kldirect2": kldirect2,
-            "multi_kl_new": multi_kl_new,
-            "gao_mixed_mutual_information": gao_mixed_mutual_information,
-            "discrete_continuous_mi_estimate": discrete_continuous_mi_estimate,
-            "adaptive_mutual_information": adaptive_mutual_information,
-            "gknnimproved_mutual_information": gknnimproved_mutual_information
+        unsupported = {
+            "kl_entropy", "three_kl_mutual_information",
+            "ksg1_mutual_information", "ksg2_mutual_information",
+            "biksg_mutual_information", "gknn_mutual_information",
+            "gknnnew_mutual_information", "discrete_continuous_mutual_information",
+            "ross_discrete_continuous_mutual_information", "dc_gknn_entropy",
+            "dc_mi_gknn", "dc_mi_gknn2", "kldirect", "kldirect2",
+            "multi_kl_new", "gao_mixed_mutual_information",
+            "discrete_continuous_mi_estimate", "adaptive_mutual_information",
+            "gknnimproved_mutual_information",
         }
-
-        if name in algorithms:
-            return algorithms[name]
-        else:
-            raise ValueError(f"Algorithm '{name}' is not recognized.")
+        if name in unsupported:
+            raise NotImplementedError(_ESTIMATOR_PREREQUISITE)
+        raise ValueError(f"Algorithm '{name}' is not recognized.")
 

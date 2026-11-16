@@ -389,7 +389,7 @@ class SelectabilityAnalyzer:
                                  node_values: np.ndarray,
                                  node: int,
                                  blanket: Dict[str, set]) -> float:
-        """
+        r"""
         Calculate dysfunction index ψ(t).
         
         ψ(t) = I(X(t); S\(X(t) ∪ B(t))) / H(X(t))

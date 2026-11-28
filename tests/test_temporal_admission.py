@@ -1,4 +1,5 @@
 import numpy as np
+from PIL import Image
 import pytest
 
 from Methods.analysis.core import analyze_dynamics
@@ -6,6 +7,7 @@ from Methods.analysis.markov_blanket import (
     analyze_temporal_evolution, calculate_synchronization, calculate_temporal_metrics,
 )
 from Methods.network_methods import calculate_synchronization as network_synchronization
+from Methods.mi_methods import calculate_mi_timeseries, generate_faceted_mi_timeseries
 
 
 def observations(count):
@@ -68,3 +70,31 @@ def test_instantaneous_correlation_is_not_invented_for_multivariate_states():
 def test_network_synchronization_rejects_short_or_undefined_correlations(values):
     with pytest.raises(ValueError):
         network_synchronization(values)
+
+
+def test_mi_timeseries_includes_the_first_and_last_complete_windows():
+    samples = np.arange(21.0)
+    values = np.column_stack((samples, samples))
+    exact = calculate_mi_timeseries(values[:20], window_size=20)['gaussian'][:, 0]
+    assert np.count_nonzero(exact) == 1
+    assert exact[-1] > 0
+
+    values[-1, 1] = -20
+    longer = calculate_mi_timeseries(values, window_size=20)['gaussian'][:, 0]
+    np.testing.assert_array_equal(longer[:-1], exact)
+    assert 0 < longer[-1] < longer[-2]
+
+
+def test_faceted_mi_outputs_render_from_real_node_states(tmp_path):
+    values = np.column_stack(([0.1, 0.2, 0.3], [0.3, 0.2, 0.1]))
+    generate_faceted_mi_timeseries({0.5: {2: {'node_values': values, 'graph_matrix': np.ones((2, 2))}}}, tmp_path)
+
+    assert {path.name for path in (tmp_path / 'p0.50_n2').iterdir()} == {
+        'mi_timeseries.png', 'mi_heatmap.png', 'dyad_traces.png', 'static_network.png', 'network_evolution.gif',
+    }
+    for path in tmp_path.rglob('*.png'):
+        with Image.open(path) as image:
+            image.verify()
+    assert (tmp_path / 'faceted_mi_timeseries.png').is_file()
+    with Image.open(tmp_path / 'p0.50_n2' / 'network_evolution.gif') as image:
+        assert image.n_frames == len(values)

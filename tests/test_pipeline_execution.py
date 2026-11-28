@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 
 from Methods.analysis_utils import aggregate_analysis_results
@@ -215,3 +216,24 @@ def test_recovery_loader_rejects_mismatched_and_nested_invalid_data(load_source,
         path.write_text(json.dumps(data), encoding="utf-8")
         with pytest.raises(ValueError):
             driver.load_network_data([path])
+
+
+def test_topology_intervention_changes_the_counterfactual_recovery(load_source):
+    driver = load_source('Network-Dynamics/6_Perturbation_Recovery.py')
+    graph = np.eye(4)
+    values = np.tile([0.1, 0.3, 0.6, 0.9], (25, 1))
+    common = dict(p=0.5, n=4, target_nodes=[0, 1, 2, 3], type='topology', eta=0, sigma=0)
+    no_change = driver.PerturbationConfig(**common, magnitude=0)
+    fully_rewired = driver.PerturbationConfig(**common, magnitude=1)
+
+    baseline_graph, baseline = driver.run_counterfactual_simulation(no_change, graph, values)
+    new_graph, counterfactual = driver.run_counterfactual_simulation(fully_rewired, graph, values)
+
+    np.testing.assert_array_equal(baseline_graph, graph)
+    np.testing.assert_array_equal(baseline, values)
+    np.testing.assert_array_equal(new_graph, np.ones((4, 4)))
+    np.testing.assert_array_equal(counterfactual[0], values[0])
+    np.testing.assert_allclose(counterfactual[1], 0.8 * values[0] + 0.2 * values[0].mean())
+    recovery = driver.analyze_perturbation_recovery(values, counterfactual, new_graph, fully_rewired)
+    assert recovery['free_energy']['difference'] > 0
+    assert recovery['selectability']['theoretical_max'] == 4

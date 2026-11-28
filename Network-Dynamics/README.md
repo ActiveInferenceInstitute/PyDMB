@@ -17,7 +17,7 @@ pipeline, not an installed package CLI.
 | [`4_Dysfunction_Analysis.py`](4_Dysfunction_Analysis.py) | Dysfunction index ψ(t) per node and per network, with distribution and flow visuals. |
 | [`5_Selectability_Analysis.py`](5_Selectability_Analysis.py) | Network- and node-level selectability, complexity, and landscape metrics. |
 | [`6_Perturbation_Recovery.py`](6_Perturbation_Recovery.py) | Perturbation experiments (topology/dynamics/combined) and averaged recovery analysis. |
-| [`Outputs/`](Outputs) | Generated result trees: `simulation_outputs/` (raw JSON) and `analysis_outputs/` (per-parameter analysis). |
+| [`Outputs/`](Outputs) | Committed examples of simulation and analysis artifacts from earlier runs. |
 
 Every driver adds the repository root to `sys.path` and imports from `Methods/`,
 so run them from anywhere but keep the repository layout intact.
@@ -30,12 +30,15 @@ Run the whole pipeline, in order, from the repository root:
 python Network-Dynamics/Run_All.py --output-root /path/to/new-pipeline-output
 ```
 
-Or run a single stage from inside this directory, after its inputs exist:
+To run stage 1 separately, stay at the repository root:
 
 ```bash
-cd Network-Dynamics
-python 1_Network_Dynamics_Run.py --output-root /path/to/new-stage-output
+python Network-Dynamics/1_Network_Dynamics_Run.py --output-root /path/to/new-stage-output
 ```
+
+For stages 2–6, use `--input-dir /path/to/current-item/simulation_outputs` or
+`PYDMB_INPUT_DIR` to select a directory containing current simulation JSON
+files. The [pipeline contract](../docs/pipeline.md) describes the input selection.
 
 Running the pipeline needs the declared dependencies in
 [`../requirements.txt`](../requirements.txt) plus the undeclared imports

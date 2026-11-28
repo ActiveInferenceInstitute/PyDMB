@@ -131,7 +131,7 @@ scripts. The simulation drivers are standalone scripts:
 python Network-Dynamics/Run_All.py --output-root /path/to/new-pipeline-output
 ```
 
-The stuck-state landscape experiment is run from its own directory:
+Run the stuck-state landscape experiment from the repository root as well:
 
 ```bash
 python Stuck-State-Landscape/stuck_state_dynamic_landscape.py --output-root /path/to/new-landscape-output
@@ -203,7 +203,8 @@ Special thanks to our contributors and the broader research community.
 
 ---
 
-For technical details, API documentation, and implementation specifics, please see our [Technical Documentation](Technical_README.md).
+For current execution and configuration, see the [documentation index](docs/README.md).
+Earlier scientific and implementation notes are in the [technical summary](Technical_README.md).
 
 ## InstituteOS sidecar
 

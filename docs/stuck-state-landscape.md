@@ -26,8 +26,9 @@ python Stuck-State-Landscape/stuck_state_dynamic_landscape.py --output-root /pat
 ```
 
 Both programs expose `simulate_trace(seed=0, num_iterations=...)` and
-`main(output_root=..., seed=0, num_iterations=...)`. A seed is required to reproduce
-the trace; neither program consumes NumPy's global random state.
+`main(output_root=..., seed=0, num_iterations=...)`. The command line accepts
+`--seed` and `--iterations`, with defaults of `0` and `300`. Both programs use a
+local NumPy generator seeded for the run.
 
 ## Dependencies
 

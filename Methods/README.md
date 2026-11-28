@@ -31,8 +31,8 @@ from Methods.config import SimulationConfig
 ```
 
 `Methods/__init__.py` re-exports the MI, analysis-util, utility, and
-perturbation helpers. Note that importing the package pulls in `scikit-learn`
-via `mi_methods`; see [`../docs/installation.md`](../docs/installation.md).
+perturbation helpers. Importing the package loads `scikit-learn` via `mi_methods`
+and `psutil` via `utilities`. See the [dependency guide](../docs/installation.md).
 
 Full module and subpackage descriptions are in
 [`../docs/architecture.md`](../docs/architecture.md).

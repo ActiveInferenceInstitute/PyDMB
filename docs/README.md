@@ -23,7 +23,7 @@ The repository has two halves:
 | [`stuck-state-landscape.md`](stuck-state-landscape.md) | The standalone stuck-state landscape experiments. |
 | [`installation.md`](installation.md) | Dependencies (including undeclared imports) and how to install them. |
 | [`configuration.md`](configuration.md) | Environment variables and the configuration dataclasses. |
-| [`testing.md`](testing.md) | The offline checks that exist (there is no test suite). |
+| [`testing.md`](testing.md) | Bounded real-input engineering tests and the limits of their coverage. |
 
 ## Folder guides
 
@@ -36,7 +36,7 @@ The repository has two halves:
 ## Related documents
 
 - [`../README.md`](../README.md) — repository overview and quick start.
-- [`../Technical_README.md`](../Technical_README.md) — pipeline-by-pipeline
-  technical notes (kept as-is; this `docs/` tree is the modular reference).
+- [`../Technical_README.md`](../Technical_README.md) — older scientific and
+  pipeline notes. This `docs/` tree describes current execution behavior.
 - [`../AGENTS.md`](../AGENTS.md) — agent guidance and declared tasks.
 - [`../ToDo.md`](../ToDo.md) — owner/implementation plan and verified gaps.

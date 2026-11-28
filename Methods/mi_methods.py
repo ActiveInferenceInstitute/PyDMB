@@ -265,19 +265,21 @@ def plot_mi_heatmap(mi_matrix: np.ndarray, connect_frac: float, n: int, output_p
     plt.close()
     logger.info(f"MI heatmap plot saved to {output_path}")
 
-def calculate_mi_timeseries(node_states, mi_methods, connect_frac, n):
+def calculate_expanding_mi_timeseries(node_states, mi_methods, connect_frac, n):
+    """Return an expanding-window dyad matrix for each requested estimator."""
+    node_states = np.asarray(node_states)
     logger.info(f"Starting calculation of mutual information timeseries for connect_frac={connect_frac:.2f}, n={n}")
     num_nodes = len(node_states[0])
     num_timesteps = len(node_states)
     mi_timeseries = {method: np.zeros((num_timesteps, num_nodes, num_nodes)) for method in mi_methods}
     
-    for t in range(num_timesteps):
+    for t in range(1, num_timesteps):
         if t % 10 == 0:
             logger.info(f"Calculating MI for time step {t}/{num_timesteps} (connect_frac={connect_frac:.2f}, n={n})")
         for i in range(num_nodes):
             for j in range(i+1, num_nodes):
-                x = np.array([step[i] for step in node_states[:t+1]])
-                y = np.array([step[j] for step in node_states[:t+1]])
+                x = node_states[:t+1, i]
+                y = node_states[:t+1, j]
                 for method, func in mi_methods.items():
                     try:
                         mi = func(x, y)
@@ -289,45 +291,12 @@ def calculate_mi_timeseries(node_states, mi_methods, connect_frac, n):
     logger.info(f"Completed calculation of mutual information timeseries for connect_frac={connect_frac:.2f}, n={n}")
     return mi_timeseries
 
-def plot_faceted_mi_timeseries(all_mi_scores: Dict, output_path: Path) -> None:
-    """Create faceted plot of MI time series."""
-    try:
-        n_plots = len(all_mi_scores)
-        if n_plots == 0:
-            logger.warning("No MI scores to plot")
-            return
-            
-        fig, axes = plt.subplots(n_plots, 1, figsize=(12, 6*n_plots))
-        if n_plots == 1:
-            axes = [axes]
-            
-        for (p, n_dict), ax in zip(all_mi_scores.items(), axes):
-            for n, mi_scores in n_dict.items():
-                if isinstance(mi_scores, np.ndarray):
-                    for i in range(mi_scores.shape[1]):
-                        ax.plot(mi_scores[:, i], alpha=0.5, label=f'Pair {i}')
-                        
-                ax.set_title(f'MI Time Series (p={p}, n={n})')
-                ax.set_xlabel('Time Step')
-                ax.set_ylabel('Mutual Information')
-                ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
-                ax.grid(True, alpha=0.3)
-                
-        plt.tight_layout()
-        plt.savefig(output_path, dpi=300, bbox_inches='tight')
-        plt.close()
-        
-        logger.info(f"Faceted MI timeseries plot saved to {output_path}")
-        
-    except Exception as e:
-        logger.error(f"Error generating faceted MI plot: {str(e)}")
-
 def plot_dyad_traces(scores_array: np.ndarray, p: float, n: int, output_path: Path):
     """
     Plot traces of each dyad through time for a single MI method.
     
     Args:
-        scores_array (np.ndarray): 2D array of MI scores with shape (time_steps, node_pairs).
+        scores_array (np.ndarray): MI matrices with shape (time_steps, nodes, nodes).
         p (float): Connectivity fraction.
         n (int): Number of nodes.
         output_path (Path): Path to save the plot.
@@ -391,27 +360,34 @@ def generate_faceted_mi_timeseries(simulation_results: Dict, output_dir: Path):
     for connect_frac, n_results in simulation_results.items():
         all_mi_scores[connect_frac] = {}
         for n, result in n_results.items():
-            node_states = np.array(result['node_states'])
-            mi_scores = calculate_mi_timeseries(node_states, {
-                'kraskov': kraskov_mi,
-                'histogram': mutual_information_histogram,
-                'correlation': correlation_based_mi
-            }, connect_frac, n)
-            all_mi_scores[connect_frac][n] = mi_scores
+            node_states = np.asarray(result.get('node_states', result.get('node_values')))
+            graph_matrix = np.asarray(result['graph_matrix'])
+            if node_states.ndim != 2 or not node_states.shape[0] or node_states.shape[1] != n:
+                raise ValueError('Node states must have shape (time_steps, n) with at least one step')
+            if graph_matrix.shape != (n, n):
+                raise ValueError('Graph matrix must have shape (n, n)')
+            mi_scores = calculate_expanding_mi_timeseries(
+                node_states, {'histogram': mutual_information_histogram}, connect_frac, n
+            )
+            # Use the same histogram estimates across each graph's detailed plots.
+            histogram_scores = mi_scores['histogram']
+            dyads = np.triu_indices(n, k=1)
+            all_mi_scores[connect_frac][n] = histogram_scores[:, dyads[0], dyads[1]]
             
             # Create graph-specific output directory
             graph_output_dir = output_dir / f"p{connect_frac:.2f}_n{n}"
             graph_output_dir.mkdir(parents=True, exist_ok=True)
             
             # Generate individual plots
-            plot_mi_timeseries(mi_scores, graph_output_dir / f'mi_timeseries.png')
-            plot_mi_heatmap(mi_scores[-1]['mi_matrix'], connect_frac, n, graph_output_dir / f'mi_heatmap.png')
-            plot_dyad_traces(mi_scores, connect_frac, n, graph_output_dir / f'dyad_traces.png')
+            plot_mi_timeseries(all_mi_scores[connect_frac][n], graph_output_dir / 'mi_timeseries.png',
+                               title='Histogram Mutual Information Time Series')
+            plot_mi_heatmap(histogram_scores[-1], connect_frac, n, graph_output_dir / 'mi_heatmap.png')
+            plot_dyad_traces(histogram_scores, connect_frac, n, graph_output_dir / 'dyad_traces.png')
             
             # Generate static and dynamic network visualizations
-            G = nx.from_numpy_array(result['graph_matrix'])
+            G = nx.from_numpy_array(graph_matrix)
             create_static_network_visualization(G, graph_output_dir / f'static_network.png')
-            create_network_animation_gif(G, result['node_values'], graph_output_dir / f'network_evolution.gif')
+            create_network_animation_gif(G, node_states, graph_output_dir / 'network_evolution.gif')
     
     # Generate faceted plot in the main output directory
     plot_faceted_mi_timeseries(all_mi_scores, output_dir / 'faceted_mi_timeseries.png')
@@ -1064,12 +1040,13 @@ def analyze_perturbation_effects(original_values: np.ndarray,
         }
 
 def calculate_mi_timeseries(node_values: np.ndarray, window_size: int = 20) -> Dict[str, np.ndarray]:
-    """Calculate MI time series using multiple estimators with sliding window."""
+    """Calculate MI for trailing windows, indexed by their last observation."""
+    if not isinstance(node_values, np.ndarray) or node_values.ndim != 2:
+        raise ValueError('Node values must be a 2D numpy array')
+    if isinstance(window_size, (bool, np.bool_)) or not isinstance(window_size, (int, np.integer)) or window_size < 2:
+        raise ValueError('Window size must be an integer of at least 2')
+    n_timesteps, n_nodes = node_values.shape
     try:
-        if not isinstance(node_values, np.ndarray):
-            raise ValueError("Input must be numpy array")
-            
-        n_timesteps, n_nodes = node_values.shape
         if n_timesteps < window_size:
             raise ValueError(f"Not enough timesteps ({n_timesteps}) for window size {window_size}")
             
@@ -1085,8 +1062,8 @@ def calculate_mi_timeseries(node_values: np.ndarray, window_size: int = 20) -> D
         }
         
         # Calculate MI for each time window
-        for t in range(window_size, n_timesteps):
-            window = node_values[t-window_size:t]
+        for t in range(window_size - 1, n_timesteps):
+            window = node_values[t-window_size+1:t+1]
             pair_idx = 0
             
             for i in range(n_nodes):
@@ -1102,13 +1079,13 @@ def calculate_mi_timeseries(node_values: np.ndarray, window_size: int = 20) -> D
                             
                         # 1. Kraskov estimator
                         mi_scores['kraskov'][t, pair_idx] = mutual_info_regression(
-                            x, y, random_state=42, n_neighbors=3
+                            x, y, random_state=42, n_neighbors=min(3, window_size - 1)
                         )[0]
                         
                         # 2. Binned estimator
                         hist_2d = np.histogram2d(
                             x.ravel(), y, 
-                            bins=min(20, len(x)//5),
+                            bins=max(1, min(20, len(x)//5)),
                             density=True
                         )[0]
                         mi_scores['binned'][t, pair_idx] = calculate_binned_mi(hist_2d)
@@ -1180,35 +1157,10 @@ def calculate_binned_mi(hist_2d: np.ndarray) -> float:
         return 0.0
 
 def calculate_gaussian_mi(x: np.ndarray, y: np.ndarray) -> float:
-    """Calculate MI assuming Gaussian distributions with robust handling."""
-    try:
-        if len(x) == 0 or len(y) == 0:
-            return 0.0
-            
-        # Add small noise to prevent constant values
-        x = x + np.random.normal(0, 1e-10, x.shape)
-        y = y + np.random.normal(0, 1e-10, y.shape)
-        
-        # Calculate correlation coefficient with bounds checking
-        if np.std(x) == 0 or np.std(y) == 0:
-            return 0.0
-            
-        corr = np.corrcoef(x, y)[0,1]
-        
-        # Handle invalid correlation
-        if np.isnan(corr) or np.isinf(corr):
-            return 0.0
-            
-        # MI for Gaussian variables
-        if abs(corr) >= 1:
-            return 0.0
-            
-        mi = -0.5 * np.log(1 - corr**2)
-        return float(np.clip(mi, 0.0, None))
-        
-    except Exception as e:
-        logger.error(f"Error in Gaussian MI calculation: {str(e)}")
+    """Calculate the bounded Gaussian estimate from the Pearson correlation."""
+    if len(x) < 2 or len(y) < 2:
         return 0.0
+    return correlation_based_mi(x, y)
 
 def analyze_mi_dynamics(mi_scores: Dict[str, np.ndarray]) -> Dict:
     """

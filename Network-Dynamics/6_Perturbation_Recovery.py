@@ -355,9 +355,33 @@ def plot_recovery_analysis(results: Dict, output_path: Path):
         logger.error(f"Error plotting recovery analysis: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
 
+def _neighbor_weights(graph_matrix: np.ndarray) -> np.ndarray:
+    neighbors = graph_matrix > 0
+    degree = neighbors.sum(axis=1, keepdims=True)
+    # An isolated node retains its state in the deterministic transition.
+    return np.divide(neighbors, degree, out=np.eye(len(neighbors)), where=degree > 0)
+
+
+def _replay_topology(graph_matrix: np.ndarray, perturbed_graph: np.ndarray,
+                     node_values: np.ndarray) -> np.ndarray:
+    """Reuse the producer's transition with observed step residuals held fixed."""
+    original_weights = _neighbor_weights(graph_matrix)
+    perturbed_weights = _neighbor_weights(perturbed_graph)
+    original_drift = 0.8 * node_values[:-1] + 0.2 * (node_values[:-1] @ original_weights.T)
+    residuals = node_values[1:] - original_drift
+    replay = np.empty_like(node_values, dtype=float)
+    replay[0] = node_values[0]
+    for step, residual in enumerate(residuals, start=1):
+        previous = replay[step - 1]
+        drift = 0.8 * previous + 0.2 * (perturbed_weights @ previous)
+        replay[step] = np.clip(drift + residual, 0.0, 1.0)
+    return replay
+
+
 def run_counterfactual_simulation(config: PerturbationConfig,
                                 graph_matrix: np.ndarray,
-                                node_values: np.ndarray) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
+                                node_values: np.ndarray,
+                                rng: Optional[np.random.Generator] = None) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
     """Run counterfactual simulation with selectability-enhanced perturbation."""
     try:
         # Initialize analyzer
@@ -370,8 +394,9 @@ def run_counterfactual_simulation(config: PerturbationConfig,
         )
         
         # Make copies to avoid modifying originals
+        rng = rng if rng is not None else np.random.default_rng(config.seed)
         perturbed_graph = graph_matrix.copy()
-        perturbed_values = node_values.copy()
+        perturbed_values = node_values.astype(float, copy=True)
         
         # Calculate initial selectability
         F_initial = np.sum(np.abs(np.diff(node_values, axis=0)), axis=1)
@@ -383,29 +408,31 @@ def run_counterfactual_simulation(config: PerturbationConfig,
         
         # Apply perturbation based on type
         if config.type == 'topology' or config.type == 'combined':
-            # Randomly modify connections for target nodes
-            for node in config.target_nodes:
-                mask = np.random.random(len(perturbed_graph)) < config.magnitude
-                perturbed_graph[node, mask] = 1 - perturbed_graph[node, mask]
-                perturbed_graph[mask, node] = perturbed_graph[node, mask]  # Maintain symmetry
+            # Visit each undirected edge once, including edges between two targets.
+            rows, cols = np.triu_indices(len(perturbed_graph), k=1)
+            eligible = np.isin(rows, config.target_nodes) | np.isin(cols, config.target_nodes)
+            rows, cols = rows[eligible], cols[eligible]
+            changed = rng.random(len(rows)) < config.magnitude
+            rows, cols = rows[changed], cols[changed]
+            perturbed_graph[rows, cols] = perturbed_graph[rows, cols] <= 0
+            perturbed_graph[cols, rows] = perturbed_graph[rows, cols]
+            if rows.size:
+                perturbed_values = _replay_topology(graph_matrix, perturbed_graph, node_values)
                 
         if config.type == 'dynamics' or config.type == 'combined':
             # Add noise to node dynamics
             for node in config.target_nodes:
-                noise = config.magnitude * np.random.randn(len(perturbed_values))
+                noise = config.magnitude * rng.standard_normal(len(perturbed_values))
                 perturbed_values[:, node] += noise
                 
-        # Calculate adaptive perturbation with selectability
-        u = calculate_adaptive_perturbation(
-            current_state=perturbed_values[-1],
-            optimal_state=node_values[-1],
-            selectability=S_initial,
-            config=config,
-            analyzer=analyzer
-        )
-        
-        # Apply adaptive correction
-        perturbed_values[-1] += u
+        if not np.array_equal(perturbed_values[-1], node_values[-1]):
+            perturbed_values[-1] += calculate_adaptive_perturbation(
+                current_state=perturbed_values[-1],
+                optimal_state=node_values[-1],
+                selectability=S_initial,
+                config=config,
+                analyzer=analyzer
+            )
         
         return perturbed_graph, perturbed_values
         
@@ -655,6 +682,7 @@ def analyze_network_data(network_data: Dict, base_output_dir: Path) -> list:
                                     # Run multiple trials for statistical significance
                                     n_trials = 3
                                     trial_results = []
+                                    rng = np.random.default_rng(config.seed)
                                     
                                     for trial in range(n_trials):
                                         logger.info(f"Running trial {trial + 1}/{n_trials} for {param_str}")
@@ -663,7 +691,8 @@ def analyze_network_data(network_data: Dict, base_output_dir: Path) -> list:
                                         perturbed_graph, perturbed_values = run_counterfactual_simulation(
                                             config,
                                             data['graph_matrix'],
-                                            data['node_values']
+                                            data['node_values'],
+                                            rng=rng
                                         )
                                         
                                         if perturbed_graph is None or perturbed_values is None:
@@ -673,7 +702,7 @@ def analyze_network_data(network_data: Dict, base_output_dir: Path) -> list:
                                         results = analyze_perturbation_recovery(
                                             data['node_values'],
                                             perturbed_values,
-                                            data['graph_matrix'],
+                                            perturbed_graph,
                                             config
                                         )
                                         

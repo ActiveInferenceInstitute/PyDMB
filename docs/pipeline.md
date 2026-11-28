@@ -29,6 +29,12 @@ estimators. Information factories and aggregation that lack a settled contract
 raise explicit `NotImplementedError`; they are not completed analyses. Estimator,
 partition, recovery, intervention and producer-schema decisions remain open.
 
+Stage 6 replays each topology intervention from the observed initial state with
+the modified graph. It uses the producer's state update and holds the observed
+step residuals fixed across the original and modified graphs. These residuals
+include any effect of clipping in the original observations. The replay uses
+the modified graph for the recovery complexity calculation.
+
 ## Simulation parameters
 
 Stage 1 reads these environment variables, falling back to the defaults shown

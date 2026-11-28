@@ -3,13 +3,14 @@
 The focused suite uses real files, scientific libraries, subprocesses and image
 encoders. Select an already prepared Python environment; the dependency-policy
 gap for Pillow, scikit-learn and psutil remains open in [installation](installation.md).
-On GitVault, run project commands through `execute --classification test`, with
-private external output/cache roots and an explicit off-repository pytest basetemp.
+Use a private temporary directory outside the checkout for test outputs and
+the Matplotlib cache.
 
 ```bash
-PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg \
+pydmb_test_scratch="$(mktemp -d)" &&
+PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg MPLCONFIGDIR="$pydmb_test_scratch/matplotlib" \
   BURN_IN_STEPS=10 TOTAL_STEPS=200 ANALYSIS_STEPS=190 \
-  python -B -m pytest -o addopts= -q -ra -p no:cacheprovider \
+  python -B -m pytest -o addopts= -q -ra -p no:cacheprovider --basetemp "$pydmb_test_scratch/pytest" \
   tests/test_pipeline_execution.py tests/test_process_streaming.py \
   tests/test_burn_in_contract.py tests/test_math_api.py \
   tests/test_temporal_admission.py tests/test_landscape_artifacts.py

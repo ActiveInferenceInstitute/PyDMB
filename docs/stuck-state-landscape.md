@@ -22,7 +22,7 @@ scope. The bounded regression suite uses only one or two iterations; it does not
 run the default production experiment.
 
 ```bash
-python Stuck-State-Landscape/stuck_state_dynamic_landscape.py --output-root /private/tmp/pydmb-landscape
+python Stuck-State-Landscape/stuck_state_dynamic_landscape.py --output-root /path/to/new-landscape-output
 ```
 
 Both programs expose `simulate_trace(seed=0, num_iterations=...)` and

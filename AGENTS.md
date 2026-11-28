@@ -34,14 +34,14 @@ Python framework for understanding complex systems through dynamic information b
 | `install` | `pip install -r requirements.txt` | `.` |
 | `install-dev` | `pip install -r requirements-dev.txt` | `.` |
 | `compile` | `python3 -m compileall -q Methods Network-Dynamics Stuck-State-Landscape` | `.` |
-| `run-drivers` | `python Network-Dynamics/Run_All.py --output-root /private/tmp/pydmb-pipeline` — explicit experiment authorization required | `.` |
+| `run-drivers` | `python Network-Dynamics/Run_All.py --output-root /path/to/new-output-root` — explicit experiment authorization required | `.` |
 | `inventory` | `git ls-files` | `.` |
 
 Use the focused real-input suite in [`docs/testing.md`](docs/testing.md), with
-an explicit prepared runtime and private external output/cache roots. GitVault
-project execution requires `execute --classification test`; compilation alone
-is not runtime proof. Pillow, scikit-learn and psutil remain undeclared dependency
-policy decisions. Do not install them implicitly or run production sweeps as tests.
+an explicitly selected Python environment and private directories outside the
+checkout for test output and caches. Run the suite for runtime verification.
+The project's dependency policy for Pillow, scikit-learn and psutil is open.
+Do not install them implicitly or run production sweeps as tests.
 Drivers require external output roots and fresh receipts; preserve committed
 `Outputs/` examples. Engineering acceptance does not settle scientific contracts.
 

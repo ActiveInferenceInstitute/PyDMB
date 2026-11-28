@@ -46,6 +46,13 @@ Stage 1 reads these environment variables, falling back to the defaults shown
 | `TOTAL_STEPS` | `200` |
 | `ANALYSIS_STEPS` | `190` |
 
+When running a later stage separately, pass `--input-dir` with the directory
+that directly contains the selected stage 1 `simulation_results_*.json` files.
+Stage 1 writes that directory as `simulation_outputs/` under each fresh `item-*`
+subdirectory. The CLI searches only the selected directory. Use the stage 1 receipt
+to identify the current files, or pass their paths as `input_files` to the later
+stage's Python API.
+
 ## Outputs
 
 Supply an external `output_root`, `PYDMB_OUTPUT_ROOT`, or `--output-root`.

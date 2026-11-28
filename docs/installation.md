@@ -53,6 +53,6 @@ This is recorded, not fixed, by the documentation pass; see
 
 ## Python version
 
-The code uses dataclasses and modern typing, so a current Python 3 interpreter
-is expected. The repository does not pin a version; the offline check described
-in [`testing.md`](testing.md) is interpreter-agnostic.
+The repository leaves the Python version unpinned. See the
+[testing guide](testing.md) for the interpreter used in bounded verification
+and the scientific libraries and process behavior those tests exercise.

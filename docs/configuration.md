@@ -1,19 +1,20 @@
 # Configuration
 
-Two layers decide how a run behaves: environment variables read by the drivers,
-and the configuration dataclasses in `Methods/config.py`.
+The drivers read environment variables for run inputs and destinations.
+[`Methods/config.py`](../Methods/config.py) defines the configuration dataclasses.
 
 ## Environment variables
 
-Read by `Network-Dynamics/1_Network_Dynamics_Run.py` (and passed through by the
-later stages):
-
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `BURN_IN_STEPS` | `10` | Initial simulation steps discarded before analysis. |
-| `TOTAL_STEPS` | `200` | Total simulation duration. |
-| `ANALYSIS_STEPS` | `190` | Analysis window size (must equal `TOTAL_STEPS - BURN_IN_STEPS`). |
-| `LOG_LEVEL` | `INFO` | Logging verbosity. |
+| `BURN_IN_STEPS` | `10` | Initial simulation steps discarded before analysis. Stage 1 reads this when imported. |
+| `TOTAL_STEPS` | `200` | Total simulation duration. Stage 1 reads this when imported. |
+| `ANALYSIS_STEPS` | `190` | Analysis window size. Stage 1 requires `TOTAL_STEPS - BURN_IN_STEPS`. Set it explicitly when changing the other two settings. |
+| `PYDMB_OUTPUT_ROOT` | None | External output root when no `--output-root` or API `output_root` is supplied. |
+| `PYDMB_INPUT_DIR` | None | Explicit directory containing `simulation_results_*.json` for a standalone stage 2–6 run. `--input-dir` or API `input_files` takes precedence. |
+
+Set simulation values before launching the process. `Run_All.py` passes the
+current producer's files directly to stages 2–6. See the [pipeline guide](pipeline.md).
 
 ## Configuration dataclasses (`Methods/config.py`)
 

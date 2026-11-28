@@ -27,14 +27,14 @@ so run them from anywhere but keep the repository layout intact.
 Run the whole pipeline, in order, from the repository root:
 
 ```bash
-python Network-Dynamics/Run_All.py --output-root /private/tmp/pydmb-pipeline
+python Network-Dynamics/Run_All.py --output-root /path/to/new-pipeline-output
 ```
 
 Or run a single stage from inside this directory, after its inputs exist:
 
 ```bash
 cd Network-Dynamics
-python 1_Network_Dynamics_Run.py --output-root /private/tmp/pydmb-stage
+python 1_Network_Dynamics_Run.py --output-root /path/to/new-stage-output
 ```
 
 Running the pipeline needs the declared dependencies in

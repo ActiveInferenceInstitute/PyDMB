@@ -128,13 +128,13 @@ Core methods live under `Methods/` and can be imported into your own analysis
 scripts. The simulation drivers are standalone scripts:
 
 ```bash
-python Network-Dynamics/Run_All.py --output-root /private/tmp/pydmb-pipeline
+python Network-Dynamics/Run_All.py --output-root /path/to/new-pipeline-output
 ```
 
 The stuck-state landscape experiment is run from its own directory:
 
 ```bash
-python Stuck-State-Landscape/stuck_state_dynamic_landscape.py --output-root /private/tmp/pydmb-landscape
+python Stuck-State-Landscape/stuck_state_dynamic_landscape.py --output-root /path/to/new-landscape-output
 ```
 
 ## Testing

@@ -33,9 +33,8 @@ and import from it (for example
 | `information_theory/` | `estimators.py` (KSG, Gaussian, discrete MI), `blanket_estimators.py` (blanket MI/TE/flow), `time_series.py` (MI time series), `analysis.py` (MI analysis helpers), `visualization.py` (MI plots). |
 | `visualization/` | `network_viz.py` (network structure and animation), `markov_blanket_viz.py` (blanket structure/flow plots), `selectability_viz.py` (selectability landscapes). |
 
-## Import graph warning
+## Import graph
 
-`Methods/__init__.py` eagerly imports `mi_methods`, which imports
-`scikit-learn`, and several other modules import `scikit-learn` and `psutil`.
-Those packages are **not** declared in `requirements.txt`; see
-[`installation.md`](installation.md) and [`../ToDo.md`](../ToDo.md).
+`Methods/__init__.py` eagerly imports `mi_methods` and `utilities`, which
+need `scikit-learn` and `psutil` even for a top-level `import Methods`.
+See the [runtime dependency guide](installation.md).

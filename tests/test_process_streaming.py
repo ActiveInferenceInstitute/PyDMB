@@ -4,6 +4,7 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+from textwrap import dedent
 import time
 
 import pytest
@@ -76,21 +77,56 @@ def test_timeout_terminates_descendants_holding_both_pipes(tmp_path, leader_exit
         f"{'sys.exit(0)' if leader_exits else 'time.sleep(60)'}\n",
         encoding="utf-8",
     )
-    observer_code = (
-        "import json, sys, threading, time\n"
-        "from pathlib import Path\n"
-        "from Methods.config import SimulationConfig\n"
-        "from Methods.utilities import run_script\n"
-        "before = {thread.ident for thread in threading.enumerate()}\n"
-        "started = time.monotonic()\n"
-        "root = Path(sys.argv[2])\n"
-        "success, elapsed = run_script(Path(sys.argv[1]), root / 'logs', SimulationConfig(),\n"
-        "                              output_root=root / 'runs', timeout=3)\n"
-        "print(json.dumps({'success': success, 'elapsed': elapsed,\n"
-        "                  'wall': time.monotonic() - started,\n"
-        "                  'surviving_readers': [thread.name for thread in threading.enumerate()\n"
-        "                                        if thread.ident not in before]}), flush=True)\n"
-    )
+    observer_code = dedent("""\
+        import json
+        import os
+        import sys
+        import threading
+        import time
+        from pathlib import Path
+
+        from Methods.config import SimulationConfig
+        from Methods.utilities import run_script
+
+        subreaper_enabled = False
+        if sys.platform == "linux":
+            import ctypes
+
+            # Adopt this test's orphaned descendant when the host permits it.
+            libc = ctypes.CDLL(None)
+            pr_set_child_subreaper = 36
+            enabled = ctypes.c_ulong(1)
+            unused = ctypes.c_ulong(0)
+            subreaper_enabled = libc.prctl(pr_set_child_subreaper, enabled, unused, unused, unused) == 0
+
+        before = {thread.ident for thread in threading.enumerate()}
+        started = time.monotonic()
+        root = Path(sys.argv[2])
+        success, elapsed = run_script(
+            Path(sys.argv[1]), root / "logs", SimulationConfig(),
+            output_root=root / "runs", timeout=3,
+        )
+        result = {
+            "success": success,
+            "elapsed": elapsed,
+            "wall": time.monotonic() - started,
+            "surviving_readers": [
+                thread.name for thread in threading.enumerate() if thread.ident not in before
+            ],
+        }
+        custody = root / "process-group.json"
+        if subreaper_enabled and custody.is_file():
+            descendant = json.loads(custody.read_text())["descendant"]
+            deadline = time.monotonic() + 5
+            while True:
+                reaped, status = os.waitpid(descendant, os.WNOHANG)
+                if reaped:
+                    assert os.WIFSIGNALED(status), "Expected the owned descendant to be killed"
+                    break
+                assert time.monotonic() < deadline, "Owned descendant survived process-group cleanup"
+                time.sleep(0.05)
+        print(json.dumps(result), flush=True)
+    """)
     root = Path(__file__).resolve().parents[1]
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", MPLBACKEND="Agg",
                MPLCONFIGDIR=str(tmp_path / "matplotlib"))

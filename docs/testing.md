@@ -22,9 +22,9 @@ statuses, external-output containment, concurrent pipe draining, process-group
 cleanup after both a timeout and an already-exited leader, burn-in shape
 admission, matrix operations, temporal boundaries, and seeded one/two-step
 landscape artifacts. The process tests require bounded return, no surviving
-reader threads and disappearance of the owned descendant's PID. On POSIX, use
-a host or container with an init process that reaps orphaned children. An exited
-descendant can retain a zombie PID when the container's PID 1 does not reap it.
+reader threads and disappearance of the owned descendant's PID. On Linux, the
+test observer adopts and reaps its own orphaned descendant so the regression
+also works in containers where PID 1 does not reap children.
 
 PNG and GIF metadata bind the same retained trace. The static and dynamic PNGs
 were visually inspected; this is not scientific validation of their landscape.

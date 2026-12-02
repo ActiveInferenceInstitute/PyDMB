@@ -21,7 +21,7 @@ The repository has two halves:
 | [`architecture.md`](architecture.md) | The `Methods/` package: subpackages and the modules that make up each area. |
 | [`pipeline.md`](pipeline.md) | The `Network-Dynamics/` six-stage analysis pipeline and `Run_All.py`. |
 | [`stuck-state-landscape.md`](stuck-state-landscape.md) | The standalone stuck-state landscape experiments. |
-| [`installation.md`](installation.md) | Dependencies (including undeclared imports) and how to install them. |
+| [`installation.md`](installation.md) | Runtime and development dependencies and how to install them. |
 | [`configuration.md`](configuration.md) | Environment variables and the configuration dataclasses. |
 | [`testing.md`](testing.md) | Bounded real-input engineering tests and the limits of their coverage. |
 

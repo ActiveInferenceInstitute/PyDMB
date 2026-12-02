@@ -117,10 +117,8 @@ For development dependencies (testing, linting, notebooks):
 pip install -r requirements-dev.txt
 ```
 
-`requirements.txt` does not list every package the code imports: some modules
-import `Pillow`, `scikit-learn`, and `psutil` without declaring them. Install
-those separately if you exercise the affected code paths; see
-[`docs/installation.md`](docs/installation.md) and [`ToDo.md`](ToDo.md).
+See [`docs/installation.md`](docs/installation.md) for the runtime package
+roles.
 
 ## Usage
 

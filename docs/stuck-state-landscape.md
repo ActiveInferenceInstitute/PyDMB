@@ -32,9 +32,8 @@ local NumPy generator seeded for the run.
 
 ## Dependencies
 
-Both scripts use `matplotlib` (Agg backend) and `PIL` (`from PIL import Image`).
-`Pillow` is **not** declared in `requirements.txt`; see
-[`installation.md`](installation.md).
+Both scripts use Matplotlib with the Agg backend and import `PIL.Image`
+from Pillow. See the [runtime dependency guide](installation.md).
 
 ## Outputs
 

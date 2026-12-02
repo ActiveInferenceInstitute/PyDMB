@@ -1,10 +1,9 @@
 # Testing and validation
 
 The focused suite uses real files, scientific libraries, subprocesses and image
-encoders. Select an already prepared Python environment; the dependency-policy
-gap for Pillow, scikit-learn and psutil remains open in [installation](installation.md).
-Use a private temporary directory outside the checkout for test outputs and
-the Matplotlib cache.
+encoders. Select an environment with the [runtime dependencies](installation.md)
+and `pytest`. Use a private temporary directory outside the checkout for test
+outputs and the Matplotlib cache.
 
 ```bash
 pydmb_test_scratch="$(mktemp -d)" &&

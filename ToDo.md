@@ -7,24 +7,14 @@
 
 ### Environment prerequisites
 
-- [ ] `requirements.txt` omits three packages that the source imports, so a clean
-  `pip install -r requirements.txt` is not enough to import or run the code:
-  - **`Pillow`** — `Stuck-State-Landscape/Stuck_State_Config_Methods.py` and
-    `stuck_state_dynamic_landscape.py` do `from PIL import Image`; matplotlib's
-    `PillowWriter` in `Methods/visualization/network_viz.py` also needs it for GIF
-    output.
-  - **`scikit-learn` (`sklearn`)** — imported by `Methods/mi_methods.py`,
-    `Methods/information_theory/estimators.py`,
-    `Methods/information_theory/blanket_estimators.py`,
-    `Methods/dysfunction_methods.py`, `Methods/math_methods.py`, and
-    `Methods/selectability_methods.py`. `Methods/__init__.py` imports
-    `mi_methods`, so `import Methods` fails without it.
-  - **`psutil`** — imported by `Methods/performance.py` and `Methods/utilities.py`.
-- [ ] Decide whether these are true runtime requirements (add them to
-  `requirements.txt`) or optional extras (guard the imports).
+- [x] Declare Pillow, scikit-learn and psutil as runtime dependencies for the
+  landscape workflows and `Methods` imports.
 
 ### Known defects
 
+- [ ] Define how to report local selectability stability and diffusion when the
+  window is empty. The four-node recovery fixture reaches an empty window in
+  `calculate_selectability_derivatives`, so NumPy reports undefined variance.
 - [x] Use raw formula docstrings in the three affected files without changing
   the mathematics; exercised by the focused engineering suite.
 - [x] Require external fresh output roots, explicit stage statuses, current-run

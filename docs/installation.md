@@ -20,6 +20,9 @@ pip install -r requirements.txt
 | `pandas` | Tabular handling. |
 | `tqdm` | Progress bars in the drivers. |
 | `typing-extensions` | Typing back-ports. |
+| `Pillow` | Images and GIFs in the landscape and visualization workflows. |
+| `psutil` | Process utilities and performance monitoring. |
+| `scikit-learn` | Mutual information estimators and other analysis methods. |
 
 ## Development dependencies
 
@@ -29,27 +32,6 @@ pip install -r requirements-dev.txt
 
 `requirements-dev.txt` includes `requirements.txt` plus `pytest`, `black`,
 `flake8`, `mypy`, `jupyter`, and `ipython`.
-
-## Undeclared imports (known gap)
-
-The source imports three packages that `requirements.txt` does **not** list, so
-a clean `pip install -r requirements.txt` is not sufficient to import or run the
-code:
-
-| Package | Imported by | Consequence |
-| --- | --- | --- |
-| `scikit-learn` (`sklearn`) | `Methods/mi_methods.py`, `Methods/information_theory/estimators.py`, `Methods/information_theory/blanket_estimators.py`, `Methods/dysfunction_methods.py`, `Methods/math_methods.py`, `Methods/selectability_methods.py` | `Methods/__init__.py` imports `mi_methods`, so `import Methods` fails without it. |
-| `psutil` | `Methods/performance.py`, `Methods/utilities.py` | Performance monitoring and the subprocess helpers fail to import. |
-| `Pillow` (`PIL`) | `Stuck-State-Landscape/Stuck_State_Config_Methods.py`, `stuck_state_dynamic_landscape.py` | The stuck-state experiments fail to import; `matplotlib`'s `PillowWriter` also needs Pillow for GIF output. |
-
-Until these are added to `requirements.txt`, install them explicitly:
-
-```bash
-pip install scikit-learn psutil Pillow
-```
-
-This is recorded, not fixed, by the documentation pass; see
-[`../ToDo.md`](../ToDo.md).
 
 ## Python version
 

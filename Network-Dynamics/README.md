@@ -40,11 +40,8 @@ For stages 2–6, use `--input-dir /path/to/current-item/simulation_outputs` or
 `PYDMB_INPUT_DIR` to select a directory containing current simulation JSON
 files. The [pipeline contract](../docs/pipeline.md) describes the input selection.
 
-Running the pipeline needs the declared dependencies in
-[`../requirements.txt`](../requirements.txt) plus the undeclared imports
-(`scikit-learn`, `psutil`, `Pillow`) documented in
-[`../docs/installation.md`](../docs/installation.md). Use the bounded suite rather
-than a production sweep for acceptance; do not install dependencies implicitly.
+Install the [runtime dependencies](../docs/installation.md) before running
+the pipeline. Use the bounded suite for engineering acceptance.
 
 ## Parameters
 

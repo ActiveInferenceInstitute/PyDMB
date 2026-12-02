@@ -26,8 +26,8 @@ The retained seeded trace drives both PNG and GIF; their metadata binds the same
 identity. New invocations do not overwrite prior runs. Failed GIF publication
 preserves frames. Never regenerate the committed examples merely to test a change.
 
-Both use `matplotlib` (Agg backend) and `PIL`; `Pillow` is not declared in
-`requirements.txt` (see [`../docs/installation.md`](../docs/installation.md)).
+Both use Matplotlib with the Agg backend and Pillow. See the
+[runtime dependency guide](../docs/installation.md).
 
 Details are in
 [`../docs/stuck-state-landscape.md`](../docs/stuck-state-landscape.md).

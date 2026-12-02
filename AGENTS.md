@@ -40,8 +40,8 @@ Python framework for understanding complex systems through dynamic information b
 Use the focused real-input suite in [`docs/testing.md`](docs/testing.md), with
 an explicitly selected Python environment and private directories outside the
 checkout for test output and caches. Run the suite for runtime verification.
-The project's dependency policy for Pillow, scikit-learn and psutil is open.
-Do not install them implicitly or run production sweeps as tests.
+Install dependencies explicitly and use the bounded suite for engineering
+verification.
 Drivers require external output roots and fresh receipts; preserve committed
 `Outputs/` examples. Engineering acceptance does not settle scientific contracts.
 

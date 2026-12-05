@@ -43,6 +43,18 @@ keeping functional boundaries, using a variational free-energy framing. PyDMB
 computes it at network level (global selectability, complexity, landscape) and
 at node level (per-node selectability, local complexity, dysfunction).
 
+`SelectabilityAnalyzer.calculate_selectability_derivatives` measures local
+stability as the inverse population standard deviation over a window of
+`min(20, n_steps // 4)` steps on each side. A trajectory with fewer than five
+values gives every step an empty window. Those stability values, the adaptive
+noise, their means, the diffusion coefficient and the lag-1 stability
+correlation are then undefined and reported as NaN. The correlation is also NaN
+when either lagged series is constant. The result's `support` entry records the
+window size, the smallest window count and which statistics are defined. No
+probability floor or substitute window is applied. The weighted free-energy and
+complexity derivatives stay finite. A trajectory with fewer than two values is
+refused and returns an empty result.
+
 ## Perturbation and recovery
 
 The perturbation framework damages a network (topology, dynamics, or both) and

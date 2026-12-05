@@ -12,9 +12,11 @@
 
 ### Known defects
 
-- [ ] Define how to report local selectability stability and diffusion when the
-  window is empty. The four-node recovery fixture reaches an empty window in
-  `calculate_selectability_derivatives`, so NumPy reports undefined variance.
+- [x] Define how to report local selectability stability and diffusion when the
+  window is empty. Empty windows now yield NaN stability, noise, diffusion and
+  lag-1 correlation with explicit `support` flags and no NumPy warnings; results
+  with supported windows are unchanged. See
+  [`docs/overview.md`](docs/overview.md#selectability).
 - [x] Use raw formula docstrings in the three affected files without changing
   the mathematics; exercised by the focused engineering suite.
 - [x] Require external fresh output roots, explicit stage statuses, current-run

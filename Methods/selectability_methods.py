@@ -678,13 +678,30 @@ class SelectabilityAnalyzer:
         With constraints:
         0 ≤ S(t) ≤ S_max = βC^γ
         
+        Local stability and diffusion support:
+        With n_steps = len(node_dynamics) - 1 and w = min(20, n_steps // 4),
+        stability at step i is 1 / (population SD + 1e-10) over the half-open
+        window node_dynamics[max(0, i - w):min(n_steps, i + w)]. A window with
+        no observations has no dispersion, so its stability is undefined and
+        reported as NaN; this happens at every step when the trajectory has
+        fewer than five values (w = 0). A one-value window has SD 0, as does a
+        constant window. Any undefined stability makes the adaptive noise at
+        that step, the stability and noise means and the diffusion coefficient
+        NaN. The lag-1 stability correlation is NaN when fewer than two lagged
+        pairs exist, any stability is undefined, or either lagged series has
+        zero variance. No floor or substitute window is applied. The ``support``
+        entry states which statistics are defined. The weighted free-energy
+        and complexity derivatives need only one step and stay finite.
+        
         Args:
             delta_F: Free energy changes over time
             C: Complexity measure (node degree / total possible connections)
             node_dynamics: Time series of node states for dynamic weighting
             
         Returns:
-            Dict containing derivative components and temporal evolution
+            Dict containing derivative components, temporal evolution and
+            ``support`` flags; empty when the inputs are refused, including a
+            trajectory with fewer than two values
         """
         try:
             if node_dynamics is None:
@@ -692,6 +709,8 @@ class SelectabilityAnalyzer:
                 
             # Ensure proper array shapes
             n_steps = len(node_dynamics) - 1
+            if n_steps < 1:
+                raise ValueError("selectability derivatives need at least two trajectory values")
             delta_F = delta_F[:n_steps]
             
             # 1. Free Energy Component
@@ -706,13 +725,19 @@ class SelectabilityAnalyzer:
             weights = np.exp(-state_changes / state_variability)
             weights = weights / np.sum(weights)  # Normalize for probability conservation
             
-            # 4. Calculate local stability using windowed variance
+            # 4. Calculate local stability using windowed variance; an empty
+            # window leaves its step undefined (NaN) rather than measured
             window_size = min(20, n_steps // 4)
-            stability = np.zeros(n_steps)
+            stability = np.full(n_steps, np.nan)
+            window_observations = np.zeros(n_steps, dtype=int)
             for i in range(n_steps):
                 start = max(0, i - window_size)
                 end = min(n_steps, i + window_size)
-                stability[i] = 1.0 / (np.std(node_dynamics[start:end]) + 1e-10)
+                window = node_dynamics[start:end]
+                window_observations[i] = len(window)
+                if len(window):
+                    stability[i] = 1.0 / (np.std(window) + 1e-10)
+            stability_defined = bool(np.all(window_observations > 0))
             
             # 5. Calculate adaptive noise scale
             adaptive_noise = self.noise_scale * np.exp(-stability)
@@ -725,7 +750,9 @@ class SelectabilityAnalyzer:
             U = np.cumsum(self.learning_rate * dS_dF_weighted)
             
             # 8. Calculate diffusion coefficient
-            D = np.mean(adaptive_noise**2) / 2
+            D = np.mean(adaptive_noise**2) / 2 if stability_defined else np.nan
+            stability_mean = np.mean(stability) if stability_defined else np.nan
+            temporal = self._lag_one_correlation(stability) if stability_defined else np.nan
             
             # 9. Calculate dynamic selectability components
             dynamic_components = {
@@ -743,8 +770,8 @@ class SelectabilityAnalyzer:
                 },
                 'stability': {
                     'values': stability.tolist(),
-                    'mean': float(np.mean(stability)),
-                    'temporal': float(np.corrcoef(stability[:-1], stability[1:])[0,1])
+                    'mean': float(stability_mean),
+                    'temporal': float(temporal)
                 },
                 'exploration': {
                     'noise_scale': adaptive_noise.tolist(),
@@ -773,12 +800,34 @@ class SelectabilityAnalyzer:
                     'stability': stability.tolist(),
                     'noise_scale': adaptive_noise.tolist(),
                     'potential': U.tolist()
+                },
+                'support': {
+                    'trajectory_values': n_steps + 1,
+                    'window_size': window_size,
+                    'min_window_observations': int(window_observations.min()),
+                    'stability_defined': stability_defined,
+                    'temporal_correlation_defined': bool(np.isfinite(temporal)),
+                    'diffusion_defined': stability_defined
                 }
             }
             
         except Exception as e:
             logger.error(f"Error calculating selectability derivatives: {str(e)}")
             return {}
+
+    @staticmethod
+    def _lag_one_correlation(values: np.ndarray) -> float:
+        """Pearson correlation of consecutive values, NaN when it is undefined.
+
+        Undefined means fewer than two lagged pairs, a non-finite value, or a
+        lagged series with zero variance. Defined results are exactly
+        ``np.corrcoef(values[:-1], values[1:])[0, 1]``.
+        """
+        if len(values) < 3 or not np.all(np.isfinite(values)):
+            return np.nan
+        with np.errstate(divide='ignore', invalid='ignore'):
+            correlation = np.corrcoef(values[:-1], values[1:])[0, 1]
+        return float(correlation) if np.isfinite(correlation) else np.nan
             
     def analyze_blanket_selectability(self,
                                     node_values: np.ndarray,

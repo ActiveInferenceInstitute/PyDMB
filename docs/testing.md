@@ -12,7 +12,8 @@ PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg MPLCONFIGDIR="$pydmb_test_scratch/matpl
   python -B -m pytest -o addopts= -q -ra -p no:cacheprovider --basetemp "$pydmb_test_scratch/pytest" \
   tests/test_pipeline_execution.py tests/test_process_streaming.py \
   tests/test_burn_in_contract.py tests/test_math_api.py \
-  tests/test_temporal_admission.py tests/test_landscape_artifacts.py
+  tests/test_temporal_admission.py tests/test_landscape_artifacts.py \
+  tests/test_selectability_support.py
 ```
 
 The bounded engineering selection passed on 2026-11-13 under Python 3.14.10.
@@ -24,6 +25,13 @@ landscape artifacts. The process tests require bounded return, no surviving
 reader threads and disappearance of the owned descendant's PID. On Linux, the
 test observer adopts and reaps its own orphaned descendant so the regression
 also works in containers where PID 1 does not reap children.
+
+On 2026-12-05 the selection, including the selectability support regressions,
+passed 100 tests under Linux CPython 3.14.10 with no warnings. Those
+regressions compare the four-value empty-window input, the five-value window
+boundary and a 30-value varying trajectory with standard-library references.
+They also check a constant trajectory, refusal below two values and the
+four-node topology recovery path.
 
 PNG and GIF metadata bind the same retained trace. The static and dynamic PNGs
 were visually inspected; this is not scientific validation of their landscape.

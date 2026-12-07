@@ -6,6 +6,15 @@ and `pytest`. Use a private temporary directory outside the checkout for test
 outputs and the Matplotlib cache.
 
 ```bash
+scripts/gate.sh
+```
+
+[`scripts/gate.sh`](../scripts/gate.sh) runs the focused selection below with a
+private scratch directory (removed on exit; `KEEP_SCRATCH=1` keeps it), using the
+`python` on `PATH` or `$PYTHON`. Extra arguments are passed to pytest. It is
+equivalent to:
+
+```bash
 pydmb_test_scratch="$(mktemp -d)" &&
 PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg MPLCONFIGDIR="$pydmb_test_scratch/matplotlib" \
   BURN_IN_STEPS=10 TOTAL_STEPS=200 ANALYSIS_STEPS=190 \

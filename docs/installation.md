@@ -30,8 +30,8 @@ pip install -r requirements.txt
 pip install -r requirements-dev.txt
 ```
 
-`requirements-dev.txt` includes `requirements.txt` plus `pytest`, `black`,
-`flake8`, `mypy`, `jupyter`, and `ipython`.
+`requirements-dev.txt` includes `requirements.txt` plus `pytest`, the only
+development tool the documented checks use.
 
 ## Python version
 

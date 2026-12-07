@@ -35,6 +35,7 @@ Python framework for understanding complex systems through dynamic information b
 | `install-dev` | `pip install -r requirements-dev.txt` | `.` |
 | `compile` | `python3 -m compileall -q Methods Network-Dynamics Stuck-State-Landscape` | `.` |
 | `run-drivers` | `python Network-Dynamics/Run_All.py --output-root /path/to/new-output-root` — explicit experiment authorization required | `.` |
+| `test` | `scripts/gate.sh` — the focused engineering suite from [`docs/testing.md`](docs/testing.md) | `.` |
 | `inventory` | `git ls-files` | `.` |
 
 Use the focused real-input suite in [`docs/testing.md`](docs/testing.md), with

@@ -29,7 +29,8 @@ The repository has two halves:
 
 - [`../Methods/README.md`](../Methods/README.md) — the importable core package.
 - [`../Network-Dynamics/README.md`](../Network-Dynamics/README.md) — the six
-  simulation/analysis drivers and their generated `Outputs/` trees.
+  simulation/analysis drivers and their historical `Outputs/` trees (analysis outputs
+  restored from GitHub releases by `scripts/fetch_release_assets.sh`).
 - [`../Stuck-State-Landscape/README.md`](../Stuck-State-Landscape/README.md) —
   the standalone stuck-state landscape experiments.
 

@@ -22,4 +22,4 @@ PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg MPLCONFIGDIR="$scratch/matplotlib" \
   tests/test_pipeline_execution.py tests/test_process_streaming.py \
   tests/test_burn_in_contract.py tests/test_math_api.py \
   tests/test_temporal_admission.py tests/test_landscape_artifacts.py \
-  tests/test_selectability_support.py "$@"
+  tests/test_selectability_support.py tests/test_release_manifests.py "$@"

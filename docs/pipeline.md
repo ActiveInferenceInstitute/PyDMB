@@ -62,8 +62,9 @@ status, attempted/succeeded/failed counts, per-item artifacts and errors. Succes
 validation requires the current matching receipt and actual nonempty artifacts;
 `ValidationResult` truthiness follows its `valid` field.
 
-The checked-in `Network-Dynamics/Outputs/` tree is historical evidence, not the
-default destination or a source of current success. Do not replace or rebind it.
+The historical `Network-Dynamics/Outputs/` tree is evidence, not the default
+destination or a source of current success. Do not replace or rebind it. Its
+`simulation_outputs/` is in the tree; the four `analysis_outputs/<run>/` trees (about 545 MB) live in GitHub releases `outputs-<run>`; each run keeps its `release-manifest.tsv` (asset, bytes, sha256, path) and `scripts/fetch_release_assets.sh` restores the files with their SHA-256 checked.
 The bounded suite in [testing](testing.md) is not a production sweep.
 
 `Methods.utilities.run_script` drains stdout and stderr concurrently. On POSIX it

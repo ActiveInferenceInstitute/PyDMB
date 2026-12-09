@@ -160,3 +160,9 @@ cython_debug/
 #  and can be added to the global gitignore or merged into this file.  For a more nuclear
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
+
+# Network-Dynamics/Outputs/analysis_outputs/<run>/ lives in one GitHub release per run
+# (tag outputs-<run>); each run keeps only its tracked release-manifest.tsv here.
+# Restore the files with scripts/fetch_release_assets.sh.
+Network-Dynamics/Outputs/analysis_outputs/*/*
+!Network-Dynamics/Outputs/analysis_outputs/*/release-manifest.tsv

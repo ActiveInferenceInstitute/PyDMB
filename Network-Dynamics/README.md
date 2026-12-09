@@ -17,7 +17,7 @@ pipeline, not an installed package CLI.
 | [`4_Dysfunction_Analysis.py`](4_Dysfunction_Analysis.py) | Dysfunction index ψ(t) per node and per network, with distribution and flow visuals. |
 | [`5_Selectability_Analysis.py`](5_Selectability_Analysis.py) | Network- and node-level selectability, complexity, and landscape metrics. |
 | [`6_Perturbation_Recovery.py`](6_Perturbation_Recovery.py) | Perturbation experiments (topology/dynamics/combined) and averaged recovery analysis. |
-| [`Outputs/`](Outputs) | Committed examples of simulation and analysis artifacts from earlier runs. |
+| [`Outputs/`](Outputs) | Historical simulation and analysis artifacts from earlier runs; `analysis_outputs/` is fetched from GitHub releases (see [Outputs](#outputs)). |
 
 Every driver adds the repository root to `sys.path` and imports from `Methods/`,
 so run them from anywhere but keep the repository layout intact.
@@ -65,7 +65,14 @@ Repository-contained and symlink-escaping destinations are refused. Each invocat
 gets a fresh directory and current `execution.json` receipt; missing/failed/no-work
 producers cannot be replaced with old files.
 
-The committed `Outputs/` trees are historical examples, not current-run inputs or
-default destinations. Preserve them unchanged. See the
+The historical `Outputs/` trees are examples, not current-run inputs or
+default destinations. Preserve them unchanged. `Outputs/simulation_outputs/` is in the
+tree; the four `analysis_outputs/<run>/` trees (about 545 MB) live in GitHub releases `outputs-<run>`; each run keeps its `release-manifest.tsv` (asset, bytes, sha256, path) and `scripts/fetch_release_assets.sh` restores the files with their SHA-256 checked:
+
+```bash
+scripts/fetch_release_assets.sh            # every run (needs an authenticated gh)
+scripts/fetch_release_assets.sh p0.10_n10  # one run
+```
+ See the
 [pipeline contract](../docs/pipeline.md) and [proof limits](../docs/testing.md);
 scientific estimator and aggregation contracts remain open.

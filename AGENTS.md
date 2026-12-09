@@ -43,8 +43,10 @@ an explicitly selected Python environment and private directories outside the
 checkout for test output and caches. Run the suite for runtime verification.
 Install dependencies explicitly and use the bounded suite for engineering
 verification.
-Drivers require external output roots and fresh receipts; preserve committed
-`Outputs/` examples. Engineering acceptance does not settle scientific contracts.
+Drivers require external output roots and fresh receipts; preserve the historical
+`Outputs/` examples unchanged. `simulation_outputs/` is in the tree; the
+`analysis_outputs/<run>/` trees live in GitHub releases `outputs-<run>`, listed by each
+run's `release-manifest.tsv` and restored by `scripts/fetch_release_assets.sh`. Engineering acceptance does not settle scientific contracts.
 
 ## InstituteOS sidecar
 

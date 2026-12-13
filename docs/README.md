@@ -41,3 +41,7 @@ The repository has two halves:
   pipeline notes. This `docs/` tree describes current execution behavior.
 - [`../AGENTS.md`](../AGENTS.md) — agent guidance and declared tasks.
 - [`../ToDo.md`](../ToDo.md) — owner/implementation plan and verified gaps.
+
+## Institute skill supplements
+
+[Portable skill supplement](../institute-skills/README.md) lists the selected procedures, their public source, and receipt.

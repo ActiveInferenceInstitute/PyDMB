@@ -211,3 +211,7 @@ InstituteOS metadata (`aii-sidecar/v1`): category, maturity, ecosystem relations
 key artifacts, provenance, and portable tasks. It is read by
 [InstituteOS](https://github.com/ActiveInferenceInstitute/InstituteOS) tooling and
 does not affect the project's build or runtime.
+
+## Institute skill supplements
+
+[Portable skill supplement](institute-skills/README.md) provides source-pinned procedures, their prerequisites, and verification instructions.

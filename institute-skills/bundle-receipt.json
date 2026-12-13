@@ -1,0 +1,32 @@
+{
+  "schema": "aii-private-supplement/v1",
+  "source": {
+    "repository": "https://github.com/ActiveInferenceInstitute/aii-active-inference-skills",
+    "revision": "a51b4323f4aab07011948cb223203b9410a256e5"
+  },
+  "selected_skills": [
+    "aii-author-skill",
+    "aii-cogsec-citation-integrity",
+    "aii-trace-research-claim"
+  ],
+  "resolved_skills": [
+    "aii-author-skill",
+    "aii-cogsec-citation-integrity",
+    "aii-trace-research-claim"
+  ],
+  "profile_qualification": "manual-public-procedure-selection",
+  "run_ids": [],
+  "managed_manifest_sha256": "2e486f0037a9fe0cc08461771b0071b9c73222d798074b7339ac50344f512010",
+  "files": {
+    "aii-author-skill/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "aii-author-skill/SKILL.md": "19ec93c261aeb521e008a800abaa4a9efd6804f78893f4a9828ab6d08d640bc6",
+    "aii-author-skill/references/scaffold-and-check.md": "921ed22d29cb21cba99fc482ffd7226200115b3c625dadbb1d3f952e77856a47",
+    "aii-cogsec-citation-integrity/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "aii-cogsec-citation-integrity/SKILL.md": "2745e743d1e1994b7700537134ac14bcbd10798d6f93dbd39a4e0fecf8a803bb",
+    "aii-cogsec-citation-integrity/UPSTREAM-LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "aii-cogsec-citation-integrity/references/maze-generalization.md": "ff0e89f12bbaf178da9988a33cfd5272a2fec3e84ed8100f1e000514743ff48c",
+    "aii-trace-research-claim/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "aii-trace-research-claim/SKILL.md": "ebc6cf84f0f18641d2b3648ebe63a5cf1ba2e332bc5e11c70d9cf6662ccd5ee1",
+    "aii-trace-research-claim/references/upstream-receipts.md": "ebe08612b4080e6c4c2b8d6e125320cb1aceb829df8907d578a09021bae5ca6f"
+  }
+}

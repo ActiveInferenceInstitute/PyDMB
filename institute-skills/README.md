@@ -8,7 +8,7 @@ Use the portable procedures below to inspect public evidence and work with appro
 
 ## Source and verification
 
-This package comes from [Active Inference Skills at the reviewed revision](https://github.com/ActiveInferenceInstitute/aii-active-inference-skills/tree/a51b4323f4aab07011948cb223203b9410a256e5). The selection uses explicit public skill identifiers and includes their declared prerequisites. [Bundle receipt](bundle-receipt.json) identifies the source revision and file digests. [Install manifest](skills/.aii-skills-install.json) binds each skill and reference to SHA-256. Each skill directory carries its applicable license.
+This package comes from [Active Inference Skills at the reviewed revision](https://github.com/ActiveInferenceInstitute/aii-active-inference-skills/tree/bf2042e70430b9ec5787559c7fca26b87d3c15aa). The selection uses explicit public skill identifiers and includes their declared prerequisites. [Bundle receipt](bundle-receipt.json) identifies the source revision and file digests. [Install manifest](skills/.aii-skills-install.json) binds each skill and reference to SHA-256. Each skill directory carries its applicable license.
 
 To preview the same selection for Codex, run this command from the Skills checkout pinned to the source revision. Use a scratch project to compare with your existing installation. For Claude Code, substitute `claude` for `codex`.
 

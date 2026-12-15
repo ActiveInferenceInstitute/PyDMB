@@ -3,19 +3,20 @@
   "skills": {
     "aii-author-skill": {
       "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "SKILL.md": "19ec93c261aeb521e008a800abaa4a9efd6804f78893f4a9828ab6d08d640bc6",
-      "references/scaffold-and-check.md": "43e1f7feeb0e953145adb22c4598a1208f75e162ec30eb736e346da2d20a42b5"
+      "SKILL.md": "1069a916e5ab7d965ae5ee6ca8c3471ebbbba70498a0f4fa9c01b19cfd1ddf09",
+      "references/scaffold-and-check.md": "a97e15a68bcae3c9ef612cef886c1f803292eb7ca0809f99c5a61d2e62dec1c4"
     },
     "aii-cogsec-citation-integrity": {
       "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "SKILL.md": "2745e743d1e1994b7700537134ac14bcbd10798d6f93dbd39a4e0fecf8a803bb",
+      "SKILL.md": "b27c059a6f3c222f8b5037ced6fb7c8346c85e523f2870702795655057da1722",
       "UPSTREAM-LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "references/maze-generalization.md": "603c53d997c4cfaa20ab90972ab3879c96748b4a88f3571bd71c9515413eb820"
+      "references/maze-generalization.md": "603c53d997c4cfaa20ab90972ab3879c96748b4a88f3571bd71c9515413eb820",
+      "references/per-maze-claims.md": "c244965057c4333b29a9d8910c1e2ddaa38ef29a304af37370625b83b86327ea"
     },
     "aii-trace-research-claim": {
       "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "SKILL.md": "ebc6cf84f0f18641d2b3648ebe63a5cf1ba2e332bc5e11c70d9cf6662ccd5ee1",
-      "references/upstream-receipts.md": "5d42b6699fcf500453ee8340ae58add31da47f98ad71c4042a187e57fe713a8c"
+      "SKILL.md": "32c6df6fe686541b12a21a23ff375b9b838daff103e75455f071baca21e0ed67",
+      "references/upstream-receipts.md": "de5bf9c1b622fb4c72a27e547ed3164a2a3fd928863a1a7f39a11122b55cc622"
     }
   },
   "target": "portable"

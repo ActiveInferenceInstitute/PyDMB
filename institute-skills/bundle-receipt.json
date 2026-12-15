@@ -1,17 +1,18 @@
 {
   "files": {
     "aii-author-skill/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "aii-author-skill/SKILL.md": "19ec93c261aeb521e008a800abaa4a9efd6804f78893f4a9828ab6d08d640bc6",
-    "aii-author-skill/references/scaffold-and-check.md": "43e1f7feeb0e953145adb22c4598a1208f75e162ec30eb736e346da2d20a42b5",
+    "aii-author-skill/SKILL.md": "1069a916e5ab7d965ae5ee6ca8c3471ebbbba70498a0f4fa9c01b19cfd1ddf09",
+    "aii-author-skill/references/scaffold-and-check.md": "a97e15a68bcae3c9ef612cef886c1f803292eb7ca0809f99c5a61d2e62dec1c4",
     "aii-cogsec-citation-integrity/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "aii-cogsec-citation-integrity/SKILL.md": "2745e743d1e1994b7700537134ac14bcbd10798d6f93dbd39a4e0fecf8a803bb",
+    "aii-cogsec-citation-integrity/SKILL.md": "b27c059a6f3c222f8b5037ced6fb7c8346c85e523f2870702795655057da1722",
     "aii-cogsec-citation-integrity/UPSTREAM-LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "aii-cogsec-citation-integrity/references/maze-generalization.md": "603c53d997c4cfaa20ab90972ab3879c96748b4a88f3571bd71c9515413eb820",
+    "aii-cogsec-citation-integrity/references/per-maze-claims.md": "c244965057c4333b29a9d8910c1e2ddaa38ef29a304af37370625b83b86327ea",
     "aii-trace-research-claim/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "aii-trace-research-claim/SKILL.md": "ebc6cf84f0f18641d2b3648ebe63a5cf1ba2e332bc5e11c70d9cf6662ccd5ee1",
-    "aii-trace-research-claim/references/upstream-receipts.md": "5d42b6699fcf500453ee8340ae58add31da47f98ad71c4042a187e57fe713a8c"
+    "aii-trace-research-claim/SKILL.md": "32c6df6fe686541b12a21a23ff375b9b838daff103e75455f071baca21e0ed67",
+    "aii-trace-research-claim/references/upstream-receipts.md": "de5bf9c1b622fb4c72a27e547ed3164a2a3fd928863a1a7f39a11122b55cc622"
   },
-  "managed_manifest_sha256": "05b4a7e3568989db1fb02e8466db34c4b8fba9d98a3fb141d34766731217abf9",
+  "managed_manifest_sha256": "4fdb7d5c4e4870df93cac97a51b9c3c0ae9e35fbe07400458aec6bc591eb7dc6",
   "profile_qualification": "manual-public-procedure-selection",
   "resolved_skills": [
     "aii-author-skill",
@@ -27,6 +28,6 @@
   ],
   "source": {
     "repository": "https://github.com/ActiveInferenceInstitute/aii-active-inference-skills",
-    "revision": "bf2042e70430b9ec5787559c7fca26b87d3c15aa"
+    "revision": "472c77a40b751349e09583bae328e5879249ee55"
   }
 }

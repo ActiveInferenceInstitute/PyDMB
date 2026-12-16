@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "repository": "ActiveInferenceInstitute/PyDMB",
+  "tag": "v2026.12.16",
+  "mode": "snapshot",
+  "anchors": [
+    "README.md",
+    "docs/testing.md",
+    "scripts/gate.sh"
+  ],
+  "rationale": "Labels the reviewed analysis source while preserving historical outputs, receipt schemas and pipeline contracts."
+}

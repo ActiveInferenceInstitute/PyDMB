@@ -6,11 +6,13 @@ import subprocess
 import sys
 
 import numpy as np
+from PIL import Image
 import pytest
 
 from Methods.analysis_utils import aggregate_analysis_results
 from Methods.config import AnalysisConfig
 from Methods.data_loading import load_and_validate_data
+from Methods.dysfunction_methods import plot_information_flow
 from Methods.execution import external_output_root, run_stage
 from Methods.validation import validate_analysis_pipeline, validate_output_structure
 
@@ -237,3 +239,43 @@ def test_topology_intervention_changes_the_counterfactual_recovery(load_source):
     recovery = driver.analyze_perturbation_recovery(values, counterfactual, new_graph, fully_rewired)
     assert recovery['free_energy']['difference'] > 0
     assert recovery['selectability']['theoretical_max'] == 4
+
+
+def _assert_stage_png(tmp_path, filename, data, render):
+    def plot(values, directory):
+        render(values, directory)
+        return [directory / filename]
+
+    # The plotters log errors instead of raising. The stage checks both the log and the file.
+    result = run_stage("plot", lambda: [("input", data)], plot, tmp_path)
+    assert result.status == "succeeded", result.items
+    with Image.open(result.artifacts[0]) as image:
+        assert image.format == "PNG"
+        image.verify()
+
+
+def test_information_flow_png_preserves_integral(tmp_path, caplog):
+    flows = {
+        "flow_1": {"forward": 0.75, "backward": 0.75},
+        "flow_2": {"forward": 0.25, "backward": 0.25},
+    }
+    data = {"blanket_metrics": {"flow_metrics": flows}}
+    with caplog.at_level(logging.INFO, logger="Methods.dysfunction_methods"):
+        _assert_stage_png(tmp_path, "information_flow.png", data,
+                          lambda values, directory: plot_information_flow(values, directory, 0))
+    # The existing curve goes from (0, 0.75) to (0.5, 1), giving area 0.4375.
+    assert "Gini coefficient: 0.1250" in caplog.text
+
+
+def test_comparative_recovery_png_with_multiple_groups(tmp_path, load_source):
+    driver = load_source("Network-Dynamics/6_Perturbation_Recovery.py")
+    first = {"recovery": {"index": 0.3}, "selectability": {"max_achieved": 0.65},
+             "free_energy": {"difference": -0.2}}
+    second = {"recovery": {"index": 0.8}, "selectability": {"max_achieved": 0.92},
+              "free_energy": {"difference": 0.4}}
+    data = {
+        "type_comparison": {"topology": [first], "dynamics": [second]},
+        "magnitude_comparison": {0.1: [first], 0.5: [second]},
+        "parameter_sensitivity": {"T_1_beta_1_gamma_1": [first, second]},
+    }
+    _assert_stage_png(tmp_path, "comparative_analysis.png", data, driver.plot_comparative_analysis)

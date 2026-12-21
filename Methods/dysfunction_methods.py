@@ -21,6 +21,7 @@ import seaborn as sns
 import json
 from typing import Dict, List, Union, Set
 import logging
+from scipy.integrate import trapezoid
 from scipy.stats import entropy, linregress
 from sklearn.metrics import mutual_info_score
 import pandas as pd
@@ -810,7 +811,7 @@ def plot_information_flow(results: Dict, vis_dir: Path, node: int) -> None:
                 label='Uniform')
         
         # Calculate and plot Gini coefficient
-        gini = 1 - 2 * np.trapz(cum_flows, x/len(x))
+        gini = 1 - 2 * trapezoid(cum_flows, x / len(x))
         ax5.text(0.7, 0.2, f'Gini = {gini:.3f}',
                 transform=ax5.transAxes,
                 bbox=dict(facecolor='white', alpha=0.8))

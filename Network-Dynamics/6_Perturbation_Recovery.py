@@ -828,19 +828,21 @@ def plot_comparative_analysis(results: Dict, output_dir: Path):
         
         # Recovery index by perturbation type
         plt.subplot(221)
-        for p_type, type_results in results['type_comparison'].items():
-            recovery_indices = [r['recovery']['index'] for r in type_results]
-            plt.boxplot(recovery_indices, positions=[list(results['type_comparison'].keys()).index(p_type)],
-                       labels=[p_type])
+        by_type = results['type_comparison']
+        for position, trials in enumerate(by_type.values()):
+            recovery_indices = [r['recovery']['index'] for r in trials]
+            plt.boxplot(recovery_indices, positions=[position])
+        plt.xticks(range(len(by_type)), list(by_type))
         plt.title('Recovery Index by Perturbation Type')
         plt.ylabel('Recovery Index')
         
         # Selectability by magnitude
         plt.subplot(222)
-        for magnitude, mag_results in results['magnitude_comparison'].items():
-            selectabilities = [r['selectability']['max_achieved'] for r in mag_results]
-            plt.boxplot(selectabilities, positions=[list(results['magnitude_comparison'].keys()).index(magnitude)],
-                       labels=[str(magnitude)])
+        by_magnitude = results['magnitude_comparison']
+        for position, trials in enumerate(by_magnitude.values()):
+            selectabilities = [r['selectability']['max_achieved'] for r in trials]
+            plt.boxplot(selectabilities, positions=[position])
+        plt.xticks(range(len(by_magnitude)), [str(magnitude) for magnitude in by_magnitude])
         plt.title('Max Achieved Selectability by Perturbation Magnitude')
         plt.ylabel('Max Selectability')
         
@@ -851,17 +853,17 @@ def plot_comparative_analysis(results: Dict, output_dir: Path):
             [r['recovery']['index'] for r in results['parameter_sensitivity'][key]]
             for key in param_keys
         ]
-        plt.boxplot(recovery_by_param, labels=[k.replace('_', '\n') for k in param_keys])
+        plt.boxplot(recovery_by_param)
         plt.title('Recovery Index Sensitivity to Parameters')
-        plt.xticks(rotation=45)
+        plt.xticks(range(1, len(param_keys) + 1), [k.replace('_', '\n') for k in param_keys], rotation=45)
         plt.ylabel('Recovery Index')
         
         # Free energy differences
         plt.subplot(224)
-        for p_type, type_results in results['type_comparison'].items():
-            energy_diffs = [r['free_energy']['difference'] for r in type_results]
-            plt.boxplot(energy_diffs, positions=[list(results['type_comparison'].keys()).index(p_type)],
-                       labels=[p_type])
+        for position, trials in enumerate(by_type.values()):
+            energy_diffs = [r['free_energy']['difference'] for r in trials]
+            plt.boxplot(energy_diffs, positions=[position])
+        plt.xticks(range(len(by_type)), list(by_type))
         plt.title('Free Energy Differences by Perturbation Type')
         plt.ylabel('ΔF')
         

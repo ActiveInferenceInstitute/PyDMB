@@ -13,16 +13,14 @@ from typing import Dict, Any, Union
 project_root = Path(__file__).resolve().parent.parent
 sys.path.append(str(project_root))
 
-from Methods.markov_blanket_methods import (
-    MarkovBlanket,
-    analyze_blanket_information
-)
+from Methods.markov_blanket_methods import MarkovBlanket
 from Methods.visualization.markov_blanket_viz import (
     plot_blanket_structure,
     plot_blanket_dynamics,
     plot_blanket_information_flow,
     plot_global_structure,
-    plot_all_blanket_structures
+    plot_all_blanket_structures,
+    generate_blanket_summary
 )
 from Methods.information_theory.blanket_estimators import (
     calculate_blanket_mi,
@@ -167,67 +165,48 @@ def analyze_node_blanket(node: int,
                         markov_blanket: MarkovBlanket,
                         output_dir: Path,
                         blanket_structure: Dict[str, set]) -> Dict:
-    """Analyze a single node's Markov blanket."""
-    try:
-        # Create NetworkX graph for the blanket
-        blanket_graph = nx.Graph()
-        blanket_graph.add_nodes_from(blanket_structure['internal'])
-        
-        # Add edges within the blanket
-        for i in blanket_structure['internal']:
-            for j in blanket_structure['internal']:
-                if i < j and markov_blanket.adjacency_matrix[i, j]:
-                    blanket_graph.add_edge(i, j)
-        
-        # Calculate network metrics
-        dynamics = calculate_network_metrics(
-            node_values[:, list(blanket_structure['internal'])],
-            blanket_graph
-        ) if len(blanket_structure['internal']) > 1 else {}
-        
-        # Calculate information metrics
-        info_metrics = analyze_blanket_information(
-            node_values,
-            blanket_structure,
-            node
-        )
-        
-        # Generate visualizations
-        node_dir = output_dir / f"node_{node}"
-        node_dir.mkdir(parents=True, exist_ok=True)
-        
-        # Plot information flow
-        plot_blanket_information_flow(
-            node_values,
-            blanket_structure,
-            node,
-            node_dir / f"information_flow_node_{node}.png"
-        )
-        
-        # Generate summary visualization
+    """Analyze one node's blanket and write its plots; failures propagate.
+
+    Structure and dynamics describe the nodes in the `blanket` set. Dynamics need at
+    least two of them and are empty otherwise.
+    """
+    members = sorted(int(member) for member in blanket_structure['blanket'])
+    adjacency = np.array(markov_blanket.adjacency_matrix[np.ix_(members, members)], dtype=float)
+    np.fill_diagonal(adjacency, 0)
+    blanket_graph = nx.relabel_nodes(nx.from_numpy_array(adjacency), dict(enumerate(members)))
+    has_pair = len(members) > 1
+
+    dynamics = calculate_network_metrics(node_values[:, members], adjacency) if has_pair else {}
+    info_metrics = analyze_blanket_information(node_values, blanket_structure, node)
+
+    node_dir = output_dir / f"node_{node}"
+    node_dir.mkdir(parents=True, exist_ok=True)
+    plot_blanket_information_flow(
+        node_values=node_values,
+        node=node,
+        blanket=blanket_structure,
+        metrics=info_metrics,
+        output_dir=node_dir / "information"
+    )
+    if dynamics:
         generate_blanket_summary(
-            dynamics,
-            blanket_structure,
+            {**dynamics, **info_metrics},
+            {**blanket_structure, 'total_size': markov_blanket.n_nodes},
             node_dir / f"blanket_summary_{node}.png"
         )
-        
-        return {
-            'structure': {
-                'size': len(blanket_structure['internal']),
-                'density': nx.density(blanket_graph) if len(blanket_structure['internal']) > 1 else 0.0,
-                'clustering': nx.average_clustering(blanket_graph) if len(blanket_structure['internal']) > 1 else 0.0,
-                'efficiency': nx.global_efficiency(blanket_graph) if len(blanket_structure['internal']) > 1 else 0.0,
-                'total_nodes': blanket_graph.number_of_nodes(),
-                'nested_structure': blanket_structure
-            },
-            'dynamics': dynamics,
-            'information': info_metrics
-        }
-        
-    except Exception as e:
-        logger.error(f"Error in analyze_node_blanket for node {node}: {str(e)}")
-        logger.error(f"Traceback: {traceback.format_exc()}")
-        return {}
+
+    return {
+        'structure': {
+            'size': len(members),
+            'density': nx.density(blanket_graph),
+            'clustering': nx.average_clustering(blanket_graph) if has_pair else 0.0,
+            'efficiency': nx.global_efficiency(blanket_graph) if has_pair else 0.0,
+            'total_nodes': blanket_graph.number_of_nodes(),
+            'nested_structure': blanket_structure
+        },
+        'dynamics': dynamics,
+        'information': info_metrics
+    }
 
 def analyze_simulation_results(sim_file: Path, output_dir: Path) -> list:
     """Analyze one input; return newly written artifacts or propagate failure."""

@@ -148,16 +148,6 @@ def calculate_modularity(graph: nx.Graph) -> float:
         logger.error(f"Error calculating modularity: {str(e)}")
         return 0.0
 
-def calculate_node_centrality(node: int, graph_matrix: np.ndarray) -> float:
-    """Calculate eigenvector centrality of a node."""
-    try:
-        G = nx.from_numpy_array(graph_matrix)
-        centrality = nx.eigenvector_centrality_numpy(G)
-        return float(centrality[node])
-    except Exception as e:
-        logger.error(f"Error calculating node centrality: {str(e)}")
-        return 0.0
-
 def calculate_blanket_information(node: int, 
                                 blanket: List[int], 
                                 node_values: np.ndarray) -> Dict:

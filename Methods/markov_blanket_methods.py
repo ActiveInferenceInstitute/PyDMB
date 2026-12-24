@@ -2,7 +2,7 @@ import numpy as np
 import networkx as nx
 import logging
 from typing import Dict, List, Tuple, Set, Optional, Any, Union
-from .information_theory.time_series import calculate_mi_timeseries
+from .mi_methods import estimate_mutual_information
 import traceback
 
 logger = logging.getLogger(__name__)
@@ -256,131 +256,134 @@ class MarkovBlanket:
             logger.error(f"Error analyzing blanket relationships: {str(e)}")
             return {}
 
-def analyze_blanket_structure(blankets: Dict[int, List[int]], 
+def _blanket_members(node: int, blanket: Union[Dict[str, Set[int]], List[int], Set[int]]) -> List[int]:
+    """Return the sorted blanket nodes of a partition (or plain collection), without the focal node."""
+    members = blanket['blanket'] if isinstance(blanket, dict) else blanket
+    return sorted({int(member) for member in members} - {int(node)})
+
+def _require_time_series(node_values: np.ndarray) -> np.ndarray:
+    values = np.asarray(node_values, dtype=float)
+    if values.ndim != 2:
+        raise ValueError(f"Node values must be a 2D array (timesteps x nodes), got shape {values.shape}")
+    return values
+
+def analyze_blanket_structure(blankets: Dict[int, Union[Dict[str, Set[int]], List[int]]],
                             graph_matrix: np.ndarray) -> Dict[str, Dict[str, float]]:
     """
-    Analyze structural properties of Markov blankets.
-    
+    Analyze structural properties of the subgraph induced by each node's blanket.
+
     Args:
-        blankets (Dict[int, List[int]]): Dictionary mapping nodes to their blanket members
-        graph_matrix (np.ndarray): Adjacency matrix of the network
-        
+        blankets: Maps each node to its partition from `MarkovBlanket.get_blanket`,
+            or to a plain list of blanket members. The focal node is never counted.
+        graph_matrix (np.ndarray): Adjacency matrix of the network. Self-connections
+            are ignored, so density stays between 0 and 1.
+
     Returns:
-        Dict[str, Dict[str, float]]: Dictionary containing structural metrics for each blanket
+        Dict[str, Dict[str, float]]: Per node, `size`, `density`, `clustering` and
+            `efficiency`. All are zero for an empty blanket.
     """
-    try:
-        G = nx.from_numpy_array(graph_matrix)
-        results: Dict[str, Dict[str, float]] = {}
-        
-        for node, blanket in blankets.items():
-            if not blanket:
-                results[str(node)] = {
-                    'size': 0.0,
-                    'density': 0.0,
-                    'clustering': 0.0,
-                    'efficiency': 0.0
-                }
-                continue
-                
-            blanket_subgraph = G.subgraph(blanket)
-            results[str(node)] = {
-                'size': float(len(blanket)),
-                'density': float(nx.density(blanket_subgraph)),
-                'clustering': float(nx.average_clustering(blanket_subgraph) if len(blanket) > 2 else 0.0),
-                'efficiency': float(nx.global_efficiency(blanket_subgraph) if len(blanket) > 1 else 0.0)
-            }
-            
-        return results
-    except Exception as e:
-        logger.error(f"Error analyzing blanket structure: {str(e)}")
-        return {}
+    G = nx.from_numpy_array(np.asarray(graph_matrix))
+    G.remove_edges_from(list(nx.selfloop_edges(G)))
+    results: Dict[str, Dict[str, float]] = {}
+    for node, blanket in blankets.items():
+        members = _blanket_members(node, blanket)
+        subgraph = G.subgraph(members)
+        results[str(node)] = {
+            'size': float(len(members)),
+            'density': float(nx.density(subgraph)),
+            'clustering': float(nx.average_clustering(subgraph)) if len(members) > 2 else 0.0,
+            'efficiency': float(nx.global_efficiency(subgraph)) if len(members) > 1 else 0.0
+        }
+    return results
 
 def analyze_blanket_dynamics(node_values: np.ndarray,
-                           blankets: Dict[int, List[int]]) -> Dict[str, Dict[str, float]]:
+                           blankets: Dict[int, Union[Dict[str, Set[int]], List[int]]]) -> Dict[str, Dict[str, float]]:
     """
-    Analyze temporal dynamics of Markov blankets.
-    
-    Args:
-        node_values (np.ndarray): Time series data for all nodes
-        blankets (Dict[int, List[int]]): Dictionary mapping nodes to their blanket members
-        
-    Returns:
-        Dict[str, Dict[str, float]]: Dictionary containing dynamic metrics for each blanket
-    """
-    try:
-        results: Dict[str, Dict[str, float]] = {}
-        for node, blanket in blankets.items():
-            if not blanket:
-                results[str(node)] = {
-                    'variance': 0.0,
-                    'stability': 0.0,
-                    'synchronization': 0.0
-                }
-                continue
-                
-            node_dynamics = node_values[:, node]
-            blanket_dynamics = np.mean(node_values[:, blanket], axis=1)
-            
-            results[str(node)] = {
-                'variance': float(np.var(blanket_dynamics)),
-                'stability': float(1.0 - np.std(np.diff(blanket_dynamics))),
-                'synchronization': float(np.mean(np.abs(np.corrcoef(
-                    node_values[:, [node] + blanket].T
-                ))))
-            }
-            
-        return results
-    except Exception as e:
-        logger.error(f"Error analyzing blanket dynamics: {str(e)}")
-        return {}
+    Analyze temporal dynamics of each node's blanket.
 
-def analyze_blanket_information(node_values: np.ndarray, 
-                              node: int, 
-                              blanket: Dict[str, Set[int]]) -> Dict[str, Dict[str, float]]:
-    """
-    Analyze information flow between a node and its Markov blanket.
-    
     Args:
-        node_values (np.ndarray): Time series data for all nodes
-        node (int): Target node index
-        blanket (Dict[str, Set[int]]): Dictionary containing internal and external blanket nodes
-        
+        node_values (np.ndarray): Time series, shape (timesteps, nodes)
+        blankets: Maps each node to its partition from `MarkovBlanket.get_blanket`,
+            or to a plain list of blanket members.
+
     Returns:
-        Dict[str, Dict[str, float]]: Dictionary containing information metrics including:
-            - mutual_information: MI between node and blanket components
-            - transfer_entropy: TE between node and blanket components
-            - temporal_mi: MI evolution over time
+        Dict[str, Dict[str, float]]: Per node, the `variance` and `stability` of the
+            mean blanket activity, and `synchronization`: the mean absolute
+            correlation over the node and its blanket, including the diagonal. All
+            are zero for an empty blanket. Synchronization is NaN if a series is
+            constant.
     """
-    try:
-        results: Dict[str, Dict[str, float]] = {}
-        for node, blanket in blankets.items():
-            if not blanket:
-                results[str(node)] = {
-                    'mean_mi': 0.0,
-                    'max_mi': 0.0,
-                    'temporal_mi': []
-                }
-                continue
-                
-            # Calculate pairwise MI
-            mi_scores: List[float] = []
-            for b in blanket:
-                pair_values = node_values[:, [node, b]]
-                if len(pair_values) > 0:
-                    mi = calculate_mi_timeseries(pair_values)
-                    if isinstance(mi, np.ndarray):
-                        mi_scores.append(float(np.mean(mi)))
-            
-            results[str(node)] = {
-                'mean_mi': float(np.mean(mi_scores)) if mi_scores else 0.0,
-                'max_mi': float(np.max(mi_scores)) if mi_scores else 0.0,
-                'temporal_mi': [float(x) for x in mi_scores] if mi_scores else []
-            }
-            
-        return results
-    except Exception as e:
-        logger.error(f"Error calculating MI time series: {str(e)}")
-        return {}
+    values = _require_time_series(node_values)
+    results: Dict[str, Dict[str, float]] = {}
+    for node, blanket in blankets.items():
+        members = _blanket_members(node, blanket)
+        if not members:
+            results[str(node)] = {'variance': 0.0, 'stability': 0.0, 'synchronization': 0.0}
+            continue
+        blanket_dynamics = np.mean(values[:, members], axis=1)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            correlations = np.corrcoef(values[:, [int(node)] + members].T)
+        results[str(node)] = {
+            'variance': float(np.var(blanket_dynamics)),
+            'stability': float(1.0 - np.std(np.diff(blanket_dynamics))),
+            'synchronization': float(np.mean(np.abs(correlations)))
+        }
+    return results
+
+def analyze_blanket_information(node_values: np.ndarray,
+                              node: int,
+                              blanket: Union[Dict[str, Set[int]], List[int], Set[int]],
+                              window_size: int = 20) -> Dict[str, Any]:
+    """
+    Estimate the mutual information between one node and each member of its blanket.
+
+    Estimates are pairwise, in nats, from the KSG estimator in
+    `estimate_mutual_information`. They are not the joint information between the
+    node and the whole blanket, and they have no direction.
+
+    Args:
+        node_values (np.ndarray): Time series, shape (timesteps, nodes)
+        node (int): Focal node index
+        blanket: The node's partition from `MarkovBlanket.get_blanket`, or a plain
+            collection of blanket members
+        window_size (int): Samples per window for `temporal_mi`
+
+    Returns:
+        Dict[str, Any]:
+            - member_mi: maps each blanket node ID (as text) to its MI with the node,
+              over the full series
+            - mean_mi, max_mi: mean and maximum of `member_mi`
+            - temporal_mi: MI averaged over the members in each consecutive,
+              non-overlapping window; an incomplete last window is dropped
+            For an empty blanket the values are zero and the collections empty.
+
+    Raises:
+        ValueError: If the values are not 2D, a node is out of range, or the window
+            is too small or longer than the series.
+    """
+    values = _require_time_series(node_values)
+    members = _blanket_members(node, blanket)
+    if any(index < 0 or index >= values.shape[1] for index in [int(node)] + members):
+        raise ValueError(f"Node {node} and its blanket {members} must be columns of {values.shape[1]} nodes")
+    if not members:
+        return {'mean_mi': 0.0, 'max_mi': 0.0, 'member_mi': {}, 'temporal_mi': []}
+    if window_size < 4 or window_size > len(values):
+        raise ValueError(f"Window size must be from 4 to {len(values)} samples, got {window_size}")
+
+    def member_scores(window: np.ndarray) -> List[float]:
+        return [estimate_mutual_information(window[:, int(node)], window[:, member], method='ksg')
+                for member in members]
+
+    scores = member_scores(values)
+    return {
+        'mean_mi': float(np.mean(scores)),
+        'max_mi': float(np.max(scores)),
+        'member_mi': {str(member): score for member, score in zip(members, scores)},
+        'temporal_mi': [
+            float(np.mean(member_scores(values[start:start + window_size])))
+            for start in range(0, len(values) - window_size + 1, window_size)
+        ]
+    }
 
 def analyze_markov_blanket(graph_matrix: np.ndarray, 
                          node_values: np.ndarray) -> Tuple[Dict, Dict, Dict, Dict]:
@@ -389,28 +392,30 @@ def analyze_markov_blanket(graph_matrix: np.ndarray,
     
     Args:
         graph_matrix (np.ndarray): Adjacency matrix of the network
-        node_values (np.ndarray): Time series data for all nodes
+        node_values (np.ndarray): Time series, shape (timesteps, nodes)
         
     Returns:
         Tuple[Dict, Dict, Dict, Dict]: Tuple containing:
-            - blankets: Dictionary of Markov blanket structures
-            - structure_results: Structural analysis results
-            - dynamics_results: Dynamic analysis results
-            - information_results: Information flow analysis results
+            - blankets: Partition of every node, keyed by node index
+            - structure_results: `analyze_blanket_structure`, keyed by node ID as text
+            - dynamics_results: `analyze_blanket_dynamics`, keyed by node ID as text
+            - information_results: `analyze_blanket_information`, keyed by node ID as text
+
+    Raises:
+        ValueError: If the matrix is not square or does not match the node values.
     """
-    try:
-        mb = MarkovBlanket(graph_matrix)
-        blankets = mb.get_all_blankets()
-        
-        structure_results = analyze_blanket_structure(blankets, graph_matrix)
-        dynamics_results = analyze_blanket_dynamics(node_values, blankets)
-        information_results = analyze_blanket_information(node_values, blankets)
-        
-        return blankets, structure_results, dynamics_results, information_results
-        
-    except Exception as e:
-        logger.error(f"Error in Markov blanket analysis: {str(e)}")
-        return {}, {}, {}, {}
+    graph_matrix = np.asarray(graph_matrix)
+    values = _require_time_series(node_values)
+    if graph_matrix.ndim != 2 or graph_matrix.shape != (values.shape[1], values.shape[1]):
+        raise ValueError(f"Graph matrix {graph_matrix.shape} does not match {values.shape[1]} nodes")
+    blankets = MarkovBlanket(graph_matrix).get_all_blankets()
+    return (
+        blankets,
+        analyze_blanket_structure(blankets, graph_matrix),
+        analyze_blanket_dynamics(values, blankets),
+        {str(node): analyze_blanket_information(values, node, blanket)
+         for node, blanket in blankets.items()}
+    )
 
 def analyze_blanket_relationships(node: int, blanket: Dict[str, Set[int]], graph: nx.Graph) -> Dict:
     """Analyze relationships between a node and its Markov blanket components."""

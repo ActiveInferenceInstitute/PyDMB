@@ -186,7 +186,10 @@ If you use PyDMB in your research, please cite:
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE) - see the LICENSE file for details.
+This project is licensed under the [MIT License](LICENSE).
+
+If you use PyDMB in a publication, please [cite it](#citation). This is a request, not a
+license condition.
 
 ## Acknowledgments
 

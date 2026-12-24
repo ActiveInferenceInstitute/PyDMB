@@ -68,8 +68,16 @@ destination or a source of current success. Do not replace or rebind it. Its
 The bounded suite in [testing](testing.md) is not a production sweep.
 
 The historical outputs predate the December 2026 corrections to the Kraskov
-mutual information, the transfer entropy and the blanket sets in stages 3 to 5.
-Do not compare those values with new runs.
+mutual information, the transfer entropy, the blanket sets in stages 3 to 5 and the
+unit of the stage 4 dysfunction index. Do not compare those values with new runs.
+
+`Outputs/corrected_outputs/<run>/` holds the rerun of stages 2 to 6 on the same four
+simulations with the corrected code. `results.tar.xz` has every JSON result, and
+`release-notes.md` compares old and new values. The plots are not in the tree:
+`scripts/rerun_outputs.py` makes them again, or
+`scripts/fetch_release_assets.sh corrected_outputs` downloads them once the releases
+`outputs-corrected-<run>` are published. Stage 2 intervals come from half-samples and
+assume independent samples, so they are too narrow for these autocorrelated series.
 
 `Methods.utilities.run_script` drains stdout and stderr concurrently. On POSIX it
 owns a new process group, terminates descendants even after the leader exits, and

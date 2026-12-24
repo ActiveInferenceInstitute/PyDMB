@@ -187,3 +187,12 @@ def test_stage_five_completes_for_a_network_with_an_isolated_node(tmp_path):
                                   "params": {"p": 0.1, "n": 3}}))
     result = driver.main(output_root=tmp_path / "out", input_files=[source])
     assert result.status == "succeeded", result.items
+
+
+def test_stage_five_modularity_is_repeatable():
+    import networkx as nx
+    from Methods.selectability_methods import calculate_modularity
+
+    data = json.loads((ROOT / "Network-Dynamics/Outputs/simulation_outputs/simulation_results_p0.20_n20.json").read_text())
+    graph = nx.from_numpy_array(np.array(data["graph_matrix"]))
+    assert len({calculate_modularity(graph) for _ in range(20)}) == 1

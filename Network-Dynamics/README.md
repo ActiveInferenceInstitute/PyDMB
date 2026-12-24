@@ -65,6 +65,8 @@ Repository-contained and symlink-escaping destinations are refused. Each invocat
 gets a fresh directory and current `execution.json` receipt; missing/failed/no-work
 producers cannot be replaced with old files.
 
+For analysis values, use the corrected set in `Outputs/corrected_outputs/`; see [pipeline](../docs/pipeline.md#outputs).
+
 The historical `Outputs/` trees are examples, not current-run inputs or
 default destinations. Preserve them unchanged. `Outputs/simulation_outputs/` is in the
 tree; the four `analysis_outputs/<run>/` trees (about 545 MB) live in GitHub releases `outputs-<run>`; each run keeps its `release-manifest.tsv` (asset, bytes, sha256, path) and `scripts/fetch_release_assets.sh` restores the files with their SHA-256 checked:

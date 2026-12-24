@@ -1,8 +1,10 @@
 """The analysis outputs live in GitHub releases; their manifests must stay valid."""
 
 import hashlib
+import json
 import re
 import subprocess
+import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,7 +49,7 @@ def test_release_hosted_files_are_untracked_and_present_copies_match():
         ["git", "ls-files", *(f"Network-Dynamics/Outputs/{name}" for name in SETS)],
         cwd=ROOT, capture_output=True, text=True, check=True,
     ).stdout.split()
-    assert all(path.endswith("/release-manifest.tsv") for path in tracked), tracked[:5]
+    assert all(path.endswith(("/release-manifest.tsv", "/release-notes.md", "/results.tar.xz")) for path in tracked), tracked[:5]
     for manifest in _manifests():
         for _asset, size, sha, path in _rows(manifest):
             local = ROOT / path
@@ -55,3 +57,15 @@ def test_release_hosted_files_are_untracked_and_present_copies_match():
                 data = local.read_bytes()
                 assert len(data) == int(size), path
                 assert hashlib.sha256(data).hexdigest() == sha, path
+
+
+def test_corrected_result_archives_match_their_manifests():
+    for manifest in sorted((OUTPUTS / "corrected_outputs").glob("*/release-manifest.tsv")):
+        run = manifest.parent.name
+        prefix = manifest.parent.relative_to(ROOT).as_posix() + "/"
+        listed = {path.removeprefix(prefix): sha for _asset, _size, sha, path in _rows(manifest) if path.endswith(".json")}
+        with tarfile.open(manifest.with_name("results.tar.xz")) as archive:
+            stored = {entry.name.removeprefix(f"{run}/"): archive.extractfile(entry).read() for entry in archive}
+        assert {name: hashlib.sha256(data).hexdigest() for name, data in stored.items()} == listed
+        for data in stored.values():
+            json.loads(data)

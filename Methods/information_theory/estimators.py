@@ -421,13 +421,15 @@ def binned_estimator(x: np.ndarray, y: np.ndarray, n_bins: int = 20) -> float:
         logger.error(f"Error in binned estimator: {str(e)}")
         return 0.0
 
-def compare_estimators(x: np.ndarray, y: np.ndarray, k: int = 3) -> Dict[str, float]:
+def compare_estimators(x: np.ndarray, y: np.ndarray, k: int = 3,
+                       n_bins: Optional[int] = None) -> Dict[str, float]:
     """Compare different MI estimators on the same data.
     
     Parameters:
         x: First variable time series
         y: Second variable time series
         k: Number of nearest neighbors for Kraskov estimator
+        n_bins: Bins for the binned estimator (default: one per 10 samples, at most 20)
         
     Returns:
         Dict containing MI estimates from different estimators
@@ -449,7 +451,7 @@ def compare_estimators(x: np.ndarray, y: np.ndarray, k: int = 3) -> Dict[str, fl
         results = {
             'kraskov': kraskov_estimator(x, y, k),
             'gaussian': gaussian_estimator(x, y),
-            'binned': binned_estimator(x, y, n_bins=min(20, len(x)//10))
+            'binned': binned_estimator(x, y, n_bins=n_bins or min(20, len(x)//10))
         }
         
         # Add comparison metrics

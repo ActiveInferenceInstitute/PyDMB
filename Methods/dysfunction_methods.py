@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 def calculate_entropy(x: np.ndarray, bins: int = 10) -> float:
     """
-    Calculate Shannon entropy of a time series using binning.
+    Calculate Shannon entropy in bits of a time series using binning.
     
     H(X) = -∑ p(x) log₂(p(x))
     """
@@ -59,7 +59,7 @@ def calculate_entropy(x: np.ndarray, bins: int = 10) -> float:
 
 def calculate_mutual_information(x: np.ndarray, y: np.ndarray, bins: int = 10) -> float:
     """
-    Calculate mutual information between two time series using binning.
+    Calculate mutual information in bits between two time series using binning.
     
     I(X;Y) = ∑∑ p(x,y) log₂(p(x,y)/(p(x)p(y)))
     """
@@ -71,8 +71,8 @@ def calculate_mutual_information(x: np.ndarray, y: np.ndarray, bins: int = 10) -
         x = x[:min_len]
         y = y[:min_len]
         
-        # Use sklearn's mutual_info_score which handles binning internally
-        mi = mutual_info_score(None, None, contingency=np.histogram2d(x, y, bins=bins)[0])
+        # mutual_info_score returns nats; convert to bits, the unit of calculate_entropy
+        mi = mutual_info_score(None, None, contingency=np.histogram2d(x, y, bins=bins)[0]) / np.log(2)
         return float(max(0.0, mi))
         
     except Exception as e:

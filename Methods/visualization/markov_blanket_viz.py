@@ -1089,7 +1089,8 @@ def plot_blanket_information_flow(node_values: np.ndarray,
             plt.Rectangle((0,0),1,1, facecolor=colors['blanket_external'][0], 
                          label='Blanket-External Flow')
         ]
-        ax1.legend(handles=legend_elements, loc='upper right')
+        # Below the mutual-information text, which fills the upper right corner
+        ax1.legend(handles=legend_elements, loc='upper right', bbox_to_anchor=(1.0, 0.78))
         
         # Add net flow values as text
         net_flows = {

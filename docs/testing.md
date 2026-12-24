@@ -23,7 +23,8 @@ PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg MPLCONFIGDIR="$pydmb_test_scratch/matpl
   tests/test_burn_in_contract.py tests/test_math_api.py \
   tests/test_blanket_information.py tests/test_pipeline_estimates.py \
   tests/test_temporal_admission.py tests/test_landscape_artifacts.py \
-  tests/test_selectability_support.py tests/test_release_manifests.py
+  tests/test_selectability_support.py tests/test_release_manifests.py \
+  tests/test_information_estimators.py
 ```
 
 The bounded engineering selection passed on 2026-11-13 under Python 3.14.10.
@@ -45,9 +46,11 @@ four-node topology recovery path.
 
 PNG and GIF metadata bind the same retained trace. The static and dynamic PNGs
 were visually inspected; this is not scientific validation of their landscape.
-The suite does not certify estimator mathematics, partition/direction semantics,
-recovery units, intervention design, complete production pipelines, performance,
-or release readiness. Full CI/task integration remains open.
+The suite pins a few estimator invariants (argument symmetry, sample-order
+invariance, the identical-series binned entropy, and the closed-form Gaussian
+reference), but it does not certify estimator mathematics, partition/direction
+semantics, recovery units, intervention design, complete production pipelines,
+performance, or release readiness. Full CI/task integration remains open.
 
 `tests/test_pipeline_estimates.py` checks the Kraskov mutual information and the
 transfer entropy against closed forms for linear Gaussian data, and checks that

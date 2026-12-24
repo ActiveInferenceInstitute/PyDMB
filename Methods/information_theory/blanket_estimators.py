@@ -5,6 +5,7 @@ import logging
 from typing import Dict, List, Tuple, Optional
 from scipy.spatial import KDTree as cKDTree
 from sklearn.preprocessing import KBinsDiscretizer
+from .estimators import calculate_gaussian_te
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +73,7 @@ def calculate_blanket_mi(node_series: np.ndarray, blanket_series: np.ndarray) ->
 def calculate_blanket_te(node_data: np.ndarray,
                         blanket_data: np.ndarray,
                         delay: int = 1) -> float:
-    """Calculate transfer entropy between node and blanket."""
+    """Calculate transfer entropy in nats from the blanket to the node."""
     try:
         # Preprocess data
         node_data, blanket_data = preprocess_blanket_data(node_data, blanket_data)
@@ -84,44 +85,11 @@ def calculate_blanket_te(node_data: np.ndarray,
         node_future = node_data[delay:]
         blanket_past = blanket_data[:-delay]
         
-        # Stack data for joint and marginal distributions
-        joint_data = np.column_stack([node_future, node_past, blanket_past])
-        marginal_data = np.column_stack([node_past, blanket_past])
-        
         # Calculate TE using Gaussian assumption
-        te = calculate_blanket_gaussian_te(joint_data, marginal_data)
-        
-        return float(max(0.0, te))
+        return calculate_gaussian_te(np.column_stack([node_future, node_past, blanket_past]))
         
     except Exception as e:
         logger.error(f"Error calculating blanket TE: {str(e)}")
-        return 0.0
-
-def calculate_blanket_gaussian_te(joint_data: np.ndarray, 
-                                marginal_data: np.ndarray) -> float:
-    """Calculate TE using Gaussian assumption for blanket analysis."""
-    try:
-        # Add small regularization
-        eps = 1e-10
-        
-        # Calculate covariance matrices
-        cov_joint = np.cov(joint_data, rowvar=False) + np.eye(joint_data.shape[1]) * eps
-        cov_marginal = np.cov(marginal_data, rowvar=False) + np.eye(marginal_data.shape[1]) * eps
-        
-        # Calculate determinants in log space
-        sign_joint, logdet_joint = np.linalg.slogdet(cov_joint)
-        sign_marginal, logdet_marginal = np.linalg.slogdet(cov_marginal)
-        
-        if sign_joint <= 0 or sign_marginal <= 0:
-            return 0.0
-            
-        # Calculate transfer entropy
-        te = 0.5 * (logdet_marginal - logdet_joint)
-        
-        return float(max(0.0, te))
-        
-    except Exception as e:
-        logger.error(f"Error calculating blanket Gaussian TE: {str(e)}")
         return 0.0
 
 def calculate_blanket_flow(node_series: np.ndarray,
@@ -140,88 +108,35 @@ def calculate_blanket_flow(node_series: np.ndarray,
         - Transfer entropy between Blanket↔External
         - Transfer entropy between Internal↔External
         - Net flow measures for each relationship
+        Flows to or from an empty set are zero.
     """
     try:
-        # Handle empty series
-        if len(internal_series) == 0 or len(external_series) == 0:
-            return create_empty_flow_result()
-            
-        # Ensure proper shapes and preprocessing
+        flows = create_empty_flow_result()
         node_series = node_series.reshape(-1)
+        blanket_nodes = internal_series.reshape(len(node_series), -1).T if len(internal_series) else []
+        blanket_mean = np.mean(blanket_nodes, axis=0) if len(blanket_nodes) else None
+        external_mean = (np.mean(external_series.reshape(len(node_series), -1), axis=1)
+                         if len(external_series) else None)
         
-        # For blanket states, keep individual node time series for better accuracy
-        if internal_series.ndim > 1:
-            # Calculate mean blanket activity for aggregate measures
-            blanket_mean = np.mean(internal_series, axis=1)
-            # Keep individual blanket node series for detailed TE
-            blanket_nodes = internal_series.T  # Shape: (n_blanket_nodes, time_steps)
-        else:
-            blanket_mean = internal_series
-            blanket_nodes = internal_series.reshape(1, -1)
-            
-        # For external states, use mean activity
-        if external_series.ndim > 1:
-            external_mean = np.mean(external_series, axis=1)
-        else:
-            external_mean = external_series
-            
-        flows = {}
-        delay = 1  # Time delay for causal relationships
-        k = 3      # Number of nearest neighbors for TE estimation
+        # Pass whole series: calculate_transfer_entropy applies the one-step lag itself
+        internal_to_blanket_tes = [calculate_transfer_entropy(node_series, b) for b in blanket_nodes]
+        blanket_to_internal_tes = [calculate_transfer_entropy(b, node_series) for b in blanket_nodes]
+        n_blanket_nodes = len(blanket_nodes)
         
-        # 1. Internal ↔ Blanket relationships
-        # Calculate TE from internal to each blanket node and vice versa
-        n_blanket_nodes = blanket_nodes.shape[0]
-        internal_to_blanket_tes = []
-        blanket_to_internal_tes = []
-        
-        for i in range(n_blanket_nodes):
-            blanket_node = blanket_nodes[i]
-            # Internal → Blanket
-            te_to_blanket = calculate_transfer_entropy(
-                node_series[:-delay],
-                blanket_node[delay:],
-                k=k, delay=delay
-            )
-            internal_to_blanket_tes.append(te_to_blanket)
-            
-            # Blanket → Internal
-            te_to_internal = calculate_transfer_entropy(
-                blanket_node[:-delay],
-                node_series[delay:],
-                k=k, delay=delay
-            )
-            blanket_to_internal_tes.append(te_to_internal)
-        
-        # Store mean TE values for Internal-Blanket relationship
-        flows['node_to_internal'] = float(np.mean(internal_to_blanket_tes))
-        flows['internal_to_node'] = float(np.mean(blanket_to_internal_tes))
+        # 1. Internal ↔ Blanket relationships: mean over the blanket nodes
+        if n_blanket_nodes:
+            flows['node_to_internal'] = float(np.mean(internal_to_blanket_tes))
+            flows['internal_to_node'] = float(np.mean(blanket_to_internal_tes))
         
         # 2. Blanket ↔ External relationships
-        # Calculate aggregate TE between blanket and external states
-        flows['internal_to_external'] = calculate_transfer_entropy(
-            blanket_mean[:-delay],
-            external_mean[delay:],
-            k=k, delay=delay
-        )
-        flows['external_to_internal'] = calculate_transfer_entropy(
-            external_mean[:-delay],
-            blanket_mean[delay:],
-            k=k, delay=delay
-        )
+        if n_blanket_nodes and external_mean is not None:
+            flows['internal_to_external'] = calculate_transfer_entropy(blanket_mean, external_mean)
+            flows['external_to_internal'] = calculate_transfer_entropy(external_mean, blanket_mean)
         
         # 3. Internal ↔ External relationships
-        # Direct transfer entropy between internal and external states
-        flows['node_to_external'] = calculate_transfer_entropy(
-            node_series[:-delay],
-            external_mean[delay:],
-            k=k, delay=delay
-        )
-        flows['external_to_node'] = calculate_transfer_entropy(
-            external_mean[:-delay],
-            node_series[delay:],
-            k=k, delay=delay
-        )
+        if external_mean is not None:
+            flows['node_to_external'] = calculate_transfer_entropy(node_series, external_mean)
+            flows['external_to_node'] = calculate_transfer_entropy(external_mean, node_series)
         
         # Calculate net flows
         flows['net_node_internal'] = flows['node_to_internal'] - flows['internal_to_node']
@@ -375,7 +290,7 @@ def calculate_transfer_entropy(source: np.ndarray,
                              target: np.ndarray,
                              k: int = 3,
                              delay: int = 1) -> float:
-    """Calculate transfer entropy from source to target time series."""
+    """Calculate transfer entropy in nats from source to target, assuming Gaussian variables."""
     try:
         if len(source) != len(target):
             logger.error("Source and target must have same length")
@@ -395,28 +310,8 @@ def calculate_transfer_entropy(source: np.ndarray,
         target_future = target[delay:]
         target_past = target[:-delay]
         
-        # Calculate joint and marginal probabilities using kernel density estimation
-        joint_data = np.column_stack([target_future, target_past, source_past])
-        marginal_data = np.column_stack([target_future, target_past])
-        
         # Calculate transfer entropy using Gaussian assumption
-        cov_joint = np.cov(joint_data, rowvar=False)
-        cov_marginal = np.cov(marginal_data, rowvar=False)
-        
-        # Add small regularization to ensure positive definiteness
-        cov_joint += np.eye(cov_joint.shape[0]) * 1e-10
-        cov_marginal += np.eye(cov_marginal.shape[0]) * 1e-10
-        
-        # Calculate determinants
-        det_joint = np.linalg.det(cov_joint)
-        det_marginal = np.linalg.det(cov_marginal)
-        
-        # Calculate transfer entropy
-        if det_joint > 0 and det_marginal > 0:
-            te = 0.5 * np.log(det_marginal / det_joint)
-            return float(max(0.0, te))
-        
-        return 0.0
+        return calculate_gaussian_te(np.column_stack([target_future, target_past, source_past]))
         
     except Exception as e:
         logger.error(f"Error calculating transfer entropy: {str(e)}")

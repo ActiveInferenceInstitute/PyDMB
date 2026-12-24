@@ -1073,7 +1073,7 @@ def plot_blanket_information_flow(node_values: np.ndarray,
         ax1.set_xticks(x_pos)
         ax1.set_xticklabels(flow_labels, rotation=45, ha='right')
         ax1.set_title('Information Flow Between Node Types\n(Transfer Entropy)', pad=20)
-        ax1.set_ylabel('Transfer Entropy (bits)')
+        ax1.set_ylabel('Transfer Entropy (nats)')
         
         # Add grid and set limits
         ax1.grid(True, axis='y', linestyle='--', alpha=0.3)
@@ -1098,7 +1098,7 @@ def plot_blanket_information_flow(node_values: np.ndarray,
             'Blanket-External': flow_values[4] - flow_values[5]
         }
         net_flow_text = 'Net Information Flows:\n' + '\n'.join(
-            f'{k}: {v:.3f} bits' for k, v in net_flows.items()
+            f'{k}: {v:.3f} nats' for k, v in net_flows.items()
         )
         ax1.text(0.02, 0.98, net_flow_text,
                 transform=ax1.transAxes,

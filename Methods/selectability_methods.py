@@ -409,7 +409,7 @@ class SelectabilityAnalyzer:
             
             # Get non-blanket nodes
             all_nodes = set(range(node_values.shape[1]))
-            blanket_nodes = blanket.get('internal', set()) | blanket.get('external', set())
+            blanket_nodes = set(blanket.get('blanket', set()))
             non_blanket = list(all_nodes - {node} - blanket_nodes)
             
             if not non_blanket:
@@ -853,7 +853,7 @@ class SelectabilityAnalyzer:
             Dict containing blanket analysis results
         """
         try:
-            blanket_nodes = list(blanket.get('internal', set()) | blanket.get('external', set()))
+            blanket_nodes = sorted(blanket.get('blanket', set()))
             if not blanket_nodes:
                 return {}
                 

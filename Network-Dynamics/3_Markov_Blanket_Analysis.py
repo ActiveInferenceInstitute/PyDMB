@@ -78,66 +78,42 @@ def create_empty_flow_result() -> Dict:
 def analyze_blanket_information(node_values: np.ndarray, 
                               blanket: Dict[str, set], 
                               node: int) -> Dict:
-    """Analyze information theoretic properties of a Markov blanket."""
+    """Analyze information theoretic properties of a Markov blanket.
+
+    The metric names are historical. In them, "node" is the focal node, "internal"
+    is the `blanket` set and "external" is the `external` set.
+    """
     try:
-        # Get node and blanket time series
         node_series = node_values[:, node]
+        blanket_nodes = sorted(set(blanket['blanket']) - {node})
+        external_nodes = sorted(blanket['external'])
         
-        # Handle empty blanket sets
-        internal_nodes = list(blanket['internal'])
-        external_nodes = list(blanket['external'])
-        
-        if not internal_nodes and not external_nodes:
+        if not blanket_nodes and not external_nodes:
             logger.warning(f"Empty blanket for node {node}")
             return create_empty_info_metrics()
             
-        # Get internal and external series
-        internal_series = node_values[:, internal_nodes] if internal_nodes else np.array([])
+        blanket_series = node_values[:, blanket_nodes] if blanket_nodes else np.array([])
         external_series = node_values[:, external_nodes] if external_nodes else np.array([])
+        blanket_mean = np.mean(blanket_series, axis=1) if blanket_nodes else None
+        external_mean = np.mean(external_series, axis=1) if external_nodes else None
         
-        # Calculate information measures
-        info_metrics = {
+        def between(measure, first, second) -> float:
+            """Apply a pairwise measure, or return zero when either set is empty."""
+            return 0.0 if first is None or second is None else float(measure(first, second))
+        
+        return {
             'mutual_information': {
-                'node_internal': float(calculate_blanket_mi(
-                    node_series, 
-                    np.mean(internal_series, axis=1) if len(internal_series) > 0 else np.array([])
-                )),
-                'node_external': float(calculate_blanket_mi(
-                    node_series,
-                    np.mean(external_series, axis=1) if len(external_series) > 0 else np.array([])
-                )),
-                'internal_external': float(calculate_blanket_mi(
-                    np.mean(internal_series, axis=1) if len(internal_series) > 0 else np.array([]),
-                    np.mean(external_series, axis=1) if len(external_series) > 0 else np.array([])
-                ))
+                'node_internal': between(calculate_blanket_mi, node_series, blanket_mean),
+                'node_external': between(calculate_blanket_mi, node_series, external_mean),
+                'internal_external': between(calculate_blanket_mi, blanket_mean, external_mean)
             },
             'transfer_entropy': {
-                'internal_to_node': float(calculate_transfer_entropy(
-                    np.mean(internal_series, axis=1) if len(internal_series) > 0 else np.array([]),
-                    node_series
-                )),
-                'external_to_node': float(calculate_transfer_entropy(
-                    np.mean(external_series, axis=1) if len(external_series) > 0 else np.array([]),
-                    node_series
-                )),
-                'node_to_internal': float(calculate_transfer_entropy(
-                    node_series,
-                    np.mean(internal_series, axis=1) if len(internal_series) > 0 else np.array([])
-                ))
-            }
+                'internal_to_node': between(calculate_transfer_entropy, blanket_mean, node_series),
+                'external_to_node': between(calculate_transfer_entropy, external_mean, node_series),
+                'node_to_internal': between(calculate_transfer_entropy, node_series, blanket_mean)
+            },
+            'information_flow': calculate_blanket_flow(node_series, blanket_series, external_series)
         }
-        
-        # Calculate information flow only if we have both internal and external nodes
-        if len(internal_series) > 0 or len(external_series) > 0:
-            info_metrics['information_flow'] = calculate_blanket_flow(
-                node_series, 
-                internal_series if len(internal_series) > 0 else np.array([]),
-                external_series if len(external_series) > 0 else np.array([])
-            )
-        else:
-            info_metrics['information_flow'] = create_empty_flow_result()
-        
-        return info_metrics
         
     except Exception as e:
         logger.error(f"Error in analyze_blanket_information: {str(e)}")

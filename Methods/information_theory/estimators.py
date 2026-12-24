@@ -8,10 +8,26 @@ from sklearn.preprocessing import KBinsDiscretizer
 
 logger = logging.getLogger(__name__)
 
+def _scaled_columns(values: np.ndarray) -> np.ndarray:
+    """Return samples as rows, with each non-constant column scaled to unit deviation."""
+    values = np.asarray(values, dtype=np.float64)
+    if values.ndim == 2 and values.shape[0] == 1:
+        values = values.T
+    values = values.reshape(len(values), -1)
+    scale = np.std(values, axis=0)
+    return values / np.where(scale > 0, scale, 1.0)
+
+def _counts_closer_than(points: np.ndarray, radius: np.ndarray) -> np.ndarray:
+    """Count samples strictly closer than each point's radius (max-norm), itself included."""
+    return KDTree(points).query_ball_point(
+        points, np.nextafter(radius, 0), p=np.inf, return_length=True)
+
 def kraskov_estimator(x: np.ndarray, y: np.ndarray, k: int = 3) -> float:
-    """Calculate mutual information using Kraskov's algorithm.
+    """Calculate mutual information in nats using Kraskov's algorithm.
     
-    Implementation of the Kraskov-Stögbauer-Grassberger estimator for mutual information.
+    Implementation of the first Kraskov-Stögbauer-Grassberger estimator:
+    ψ(k) + ψ(N) - <ψ(n_x + 1) + ψ(n_y + 1)>, where n_x and n_y count the other
+    samples strictly closer than the k-th neighbour in the joint space.
     
     Parameters:
         x: First variable time series
@@ -19,46 +35,28 @@ def kraskov_estimator(x: np.ndarray, y: np.ndarray, k: int = 3) -> float:
         k: Number of nearest neighbors (default=3)
         
     Returns:
-        float: Estimated mutual information value
+        float: Estimated mutual information value, never negative. Zero when there
+            are not more than k samples.
         
     Reference:
         Kraskov, A., Stögbauer, H., & Grassberger, P. (2004). 
         Estimating mutual information. Physical review E, 69(6), 066138.
     """
     try:
-        # Ensure arrays are 2D
-        x = np.atleast_2d(x)
-        y = np.atleast_2d(y)
-        
-        if x.shape[0] == 1:
-            x = x.T
-        if y.shape[0] == 1:
-            y = y.T
+        x, y = _scaled_columns(x), _scaled_columns(y)
+        N = len(x)
+        if N <= k:
+            logger.warning(f"Kraskov estimator needs more than {k} samples, got {N}")
+            return 0.0
             
-        # Get sample size
-        N = x.shape[0]
-        
-        # Create joint space
+        # Distance to the k-th neighbour in joint space; the first match is the point itself
         joint_space = np.hstack([x, y])
+        distances, _ = KDTree(joint_space).query(joint_space, k=k+1, p=np.inf)
+        epsilon = distances[:, k]
         
-        # Build trees
-        joint_tree = KDTree(joint_space)
-        x_tree = KDTree(x)
-        y_tree = KDTree(y)
-        
-        # Find k-nearest neighbors in joint space
-        distances, _ = joint_tree.query(joint_space, k=k+1, p=float('inf'))
-        epsilon = distances[:, k] * 1.01  # Small correction factor
-        
-        # Count points within epsilon in marginal spaces
-        nx = np.array([len(x_tree.query_ball_point(point, eps, p=float('inf'))) 
-                      for point, eps in zip(x, epsilon)])
-        ny = np.array([len(y_tree.query_ball_point(point, eps, p=float('inf'))) 
-                      for point, eps in zip(y, epsilon)])
-        
-        # Calculate MI using digamma functions
-        mi = (digamma(k) + digamma(N) - 
-              np.mean(digamma(nx + 1) + digamma(ny + 1)))
+        # The counts include the point itself, which supplies the "+ 1"
+        mi = (digamma(k) + digamma(N) - np.mean(
+            digamma(_counts_closer_than(x, epsilon)) + digamma(_counts_closer_than(y, epsilon))))
         
         return float(max(0.0, mi))
         

@@ -28,47 +28,56 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(
 logger = logging.getLogger(__name__)
 
 
+ESTIMATORS = ('kraskov', 'gaussian', 'binned')
+
+
 def analyze_estimator_performance(x: np.ndarray, y: np.ndarray, 
-                                n_bootstraps: int = 100) -> Dict:
-    """Analyze performance and consistency of different MI estimators."""
+                                n_subsamples: int = 100) -> Dict:
+    """Compare the MI estimators and measure their sampling spread.
+
+    The spread comes from random halves drawn without replacement. A bootstrap would
+    repeat samples, and repeated points inflate the Kraskov and binned estimates. For
+    half-samples, the spread around their own mean matches the spread of the
+    full-sample estimate, so the 95% interval is that spread centred on the point
+    estimate. It assumes independent samples, so it is too narrow for autocorrelated
+    series.
+    """
     try:
+        n_samples = len(x)
+        n_bins = min(20, n_samples // 10)  # the same bins for the halves and the full sample
+        point_estimates = compare_estimators(x, y, n_bins=n_bins)
         results = {
-            'point_estimates': compare_estimators(x, y),
-            'bootstrap_results': [],
+            'point_estimates': point_estimates,
+            'subsample_results': [],
             'computation_time': {}
         }
         
-        # Bootstrap analysis
-        n_samples = len(x)
-        for _ in range(n_bootstraps):
-            idx = np.random.choice(n_samples, n_samples, replace=True)
-            x_boot, y_boot = x[idx], y[idx]
-            boot_results = compare_estimators(x_boot, y_boot)
-            results['bootstrap_results'].append(boot_results)
+        for _ in range(n_subsamples):
+            half = np.random.permutation(n_samples)[:n_samples // 2]
+            results['subsample_results'].append(compare_estimators(x[half], y[half], n_bins=n_bins))
         
-        # Calculate bootstrap statistics
-        boot_values = {
-            estimator: [r[estimator] for r in results['bootstrap_results']]
-            for estimator in ['kraskov', 'gaussian', 'binned']
+        half_values = {
+            estimator: [r[estimator] for r in results['subsample_results']]
+            for estimator in ESTIMATORS
         }
         
-        results['bootstrap_stats'] = {
-            estimator: {
-                'mean': float(np.mean(values)),
+        results['subsample_stats'] = {}
+        for estimator, values in half_values.items():
+            lower, upper = np.percentile(values, [2.5, 97.5]) - np.mean(values)
+            results['subsample_stats'][estimator] = {
+                'half_sample_mean': float(np.mean(values)),
                 'std': float(np.std(values)),
-                'ci_lower': float(np.percentile(values, 2.5)),
-                'ci_upper': float(np.percentile(values, 97.5))
+                'ci_lower': float(max(0.0, point_estimates[estimator] + lower)),
+                'ci_upper': float(point_estimates[estimator] + upper)
             }
-            for estimator, values in boot_values.items()
-        }
         
         # Statistical tests
         try:
             # Friedman test for overall difference
             friedman_stat, friedman_p = friedmanchisquare(
-                boot_values['kraskov'],
-                boot_values['gaussian'],
-                boot_values['binned']
+                half_values['kraskov'],
+                half_values['gaussian'],
+                half_values['binned']
             )
             
             results['statistical_tests'] = {
@@ -87,8 +96,8 @@ def analyze_estimator_performance(x: np.ndarray, y: np.ndarray,
             ]
             
             for est1, est2 in pairs:
-                x_vals = boot_values[est1]
-                y_vals = boot_values[est2]
+                x_vals = half_values[est1]
+                y_vals = half_values[est2]
                 
                 # Check if distributions are identical
                 if np.allclose(x_vals, y_vals, rtol=1e-10, atol=1e-10):
@@ -146,7 +155,7 @@ def analyze_node_information(node_values: np.ndarray, node: int) -> Dict:
                 estimator_analysis = analyze_estimator_performance(
                     node_series, 
                     other_series,
-                    n_bootstraps=50  # Reduced for performance
+                    n_subsamples=50  # Reduced for performance
                 )
                 
                 # Calculate correlations
@@ -410,18 +419,18 @@ def generate_node_visualizations(results: Dict, node: int, output_dir: Path) -> 
         node_dir = output_dir / f"node_{node}"
         node_dir.mkdir(parents=True, exist_ok=True)
         
-        # 1. MI Estimator Comparison with Bootstrap
+        # 1. MI estimators with subsampling intervals
         plt.figure(figsize=(12, 8))
         estimator_data = []
         
         for other_node, metrics in results['pairwise_metrics'].items():
             analysis = metrics['estimator_analysis']
             for estimator in ['kraskov', 'gaussian', 'binned']:
-                stats = analysis['bootstrap_stats'][estimator]
+                stats = analysis['subsample_stats'][estimator]
                 estimator_data.append({
                     'Other Node': int(other_node),
                     'Estimator': estimator,
-                    'MI': stats['mean'],
+                    'MI': analysis['point_estimates'][estimator],
                     'CI_lower': stats['ci_lower'],
                     'CI_upper': stats['ci_upper']
                 })
@@ -432,17 +441,17 @@ def generate_node_visualizations(results: Dict, node: int, output_dir: Path) -> 
         plt.figure(figsize=(12, 6))
         for i, estimator in enumerate(['kraskov', 'gaussian', 'binned']):
             est_data = df[df['Estimator'] == estimator]
-            means = est_data['MI'].values
+            estimates = est_data['MI'].values
             ci_lower = est_data['CI_lower'].values
             ci_upper = est_data['CI_upper'].values
             
-            # Plot means
-            plt.scatter([i] * len(means), means, label=estimator)
+            # Plot point estimates
+            plt.scatter([i] * len(estimates), estimates, label=estimator)
             # Plot confidence intervals
-            plt.vlines([i] * len(means), ci_lower, ci_upper, alpha=0.5)
+            plt.vlines([i] * len(estimates), ci_lower, ci_upper, alpha=0.5)
         
         plt.xticks(range(3), ['kraskov', 'gaussian', 'binned'])
-        plt.title(f'MI Estimator Comparison with Bootstrap CIs (Node {node})')
+        plt.title(f'MI Estimator Comparison with 95% Subsampling Intervals (Node {node})')
         plt.xlabel('Estimator')
         plt.ylabel('Mutual Information')
         plt.legend()

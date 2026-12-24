@@ -65,8 +65,7 @@ Repository-contained and symlink-escaping destinations are refused. Each invocat
 gets a fresh directory and current `execution.json` receipt; missing/failed/no-work
 producers cannot be replaced with old files.
 
-For analysis values, use the corrected set in `Outputs/corrected_outputs/` (releases
-`outputs-corrected-<run>`); see [pipeline](../docs/pipeline.md#outputs).
+For analysis values, use the corrected set in `Outputs/corrected_outputs/`; see [pipeline](../docs/pipeline.md#outputs).
 
 The historical `Outputs/` trees are examples, not current-run inputs or
 default destinations. Preserve them unchanged. `Outputs/simulation_outputs/` is in the

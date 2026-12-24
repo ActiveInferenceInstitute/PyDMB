@@ -15,6 +15,9 @@ for manifest in Network-Dynamics/Outputs/{analysis,corrected}_outputs/*/release-
   [ -f "$manifest" ] || continue
   run=$(basename "$(dirname "$manifest")")
   case "$manifest" in */corrected_outputs/*) tag="outputs-corrected-$run" ;; *) tag="outputs-$run" ;; esac
+  if [ "$tag" != "outputs-$run" ] && ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+    echo "$tag is not published yet; run scripts/rerun_outputs.py to make these files" >&2; continue
+  fi
   tail -n +2 "$manifest" | grep -E -- "${1:-.}" | while IFS=$'\t' read -r asset bytes sha path; do
     if [ -f "$path" ] && echo "$sha  $path" | sha256sum -c --status; then continue; fi
     mkdir -p "$(dirname "$path")"

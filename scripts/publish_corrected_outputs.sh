@@ -12,7 +12,7 @@ set -euo pipefail
 zips=$(cd "$1" && pwd)
 cd "$(dirname "$0")/.."
 repo=ActiveInferenceInstitute/PyDMB
-source_commit=3303912fff46c4f9b9f671460f4ddbef7d7d21ac
+source_commit=881eefe0487db857b34d6c23c26e03b0825f134c
 scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
 if command -v sha256sum >/dev/null; then sha() { sha256sum "$@"; }; else sha() { shasum -a 256 "$@"; }; fi
 
@@ -38,7 +38,7 @@ for run in p0.10_n10 p0.10_n20 p0.20_n10 p0.20_n20; do
   fi
   old=$(gh release view "outputs-$run" --repo "$repo" --json body --jq .body)
   case "$old" in *"$tag"*) ;; *)
-    printf '%s\n\n%s\n' "**Superseded on 23 December 2026. Kept as history.** Do not use the transfer entropy, information flow, mutual information, blanket or dysfunction values here: the code that made them had errors, corrected in #24 and #25. Use [\`$tag\`](https://github.com/$repo/releases/tag/$tag)." "$old" \
+    printf '%s\n\n%s\n' "**Superseded on 23 December 2026. Kept as history.** Do not use the transfer entropy, information flow, mutual information, blanket or dysfunction values here: the code that made them had errors, corrected in #24 to #27. Use [\`$tag\`](https://github.com/$repo/releases/tag/$tag)." "$old" \
       | gh release edit "outputs-$run" --repo "$repo" --notes-file - ;;
   esac
   echo "$run: done"

@@ -187,7 +187,7 @@ Comprehensive visualization tools:
 
 Supply an external output root. Each invocation records fresh artifacts and an
 `execution.json` receipt; only current producer artifacts flow to later stages.
-Corrected analysis values are in the releases `outputs-corrected-<run>`; see
+Corrected analysis values are in `Network-Dynamics/Outputs/corrected_outputs/`; see
 [`docs/pipeline.md`](docs/pipeline.md#outputs).
 
 The historical `Network-Dynamics/Outputs/` trees are examples and are not

@@ -171,3 +171,38 @@ def test_timeout_terminates_descendants_holding_both_pipes(tmp_path, leader_exit
         observer.wait(timeout=5)
         observer.stdout.close()
         observer.stderr.close()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process-group custody regression")
+def test_timeout_reaches_a_descendant_that_left_the_process_group(tmp_path):
+    """A setsid() descendant escapes killpg; teardown must still reach it.
+
+    It inherits both pipe ends, so while it lives any reader of those pipes
+    blocks. The gate previously reported only "Inherited pipes remained open
+    after the teardown deadline" and returned with the process still running.
+    """
+    child = tmp_path / "escaping.py"
+    custody = tmp_path / "process-group.json"
+    child.write_text(
+        "import json, os, subprocess, sys, time\n"
+        "from pathlib import Path\n"
+        "descendant = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],\n"
+        "                              start_new_session=True)\n"
+        f"Path({str(custody)!r}).write_text(json.dumps({{'descendant': descendant.pid}}))\n"
+        "time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    success, elapsed = run_script(child, tmp_path / "logs", SimulationConfig(),
+                                  output_root=tmp_path / "runs", timeout=3)
+    assert success is False
+    assert elapsed < 20
+    assert custody.is_file(), "The real descendant must exist before the timeout"
+    descendant = json.loads(custody.read_text())["descendant"]
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            os.kill(descendant, 0)
+        except ProcessLookupError:
+            break
+        assert time.monotonic() < deadline, "Escaped descendant survived teardown"
+        time.sleep(0.05)

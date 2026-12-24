@@ -102,6 +102,27 @@ def test_blanket_flow_applies_the_lag_once_and_uses_available_sets():
     assert flow["node_to_external"] == flow["internal_to_external"] == 0.0
 
 
+@pytest.mark.parametrize("rho", [0.0, 0.8])
+def test_stage_two_intervals_match_the_real_sampling_spread(rho):
+    driver = _driver("2_Network_Information_Analysis.py")
+    rng = np.random.default_rng(9)
+    np.random.seed(9)
+
+    def pair():
+        x, noise = rng.normal(size=(2, 200))
+        return x, rho * x + math.sqrt(1 - rho**2) * noise
+
+    analyses = [driver.analyze_estimator_performance(*pair(), n_subsamples=60) for _ in range(12)]
+    repeats = [estimators.compare_estimators(*pair()) for _ in range(150)]
+    for name in driver.ESTIMATORS:
+        for analysis in analyses:
+            stats, point = analysis["subsample_stats"][name], analysis["point_estimates"][name]
+            assert 0 <= stats["ci_lower"] <= point <= stats["ci_upper"]
+        if rho:  # near zero the estimates are cut off at zero, so compare spreads only here
+            spread = np.mean([analysis["subsample_stats"][name]["std"] for analysis in analyses])
+            assert spread == pytest.approx(np.std([r[name] for r in repeats]), rel=0.4)
+
+
 def test_stage_three_compares_the_node_with_its_blanket():
     driver = _driver("3_Markov_Blanket_Analysis.py")
     A, values = _path_network()

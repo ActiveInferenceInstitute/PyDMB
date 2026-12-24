@@ -8,15 +8,18 @@ NumPy seed. For every run this writes:
 
   WORK_DIR/assets/<run>/...                                 files named as release assets
   Network-Dynamics/Outputs/corrected_outputs/<run>/release-manifest.tsv
+  Network-Dynamics/Outputs/corrected_outputs/<run>/results.tar.xz   every JSON result
 
 It publishes nothing. The historical `analysis_outputs/` manifests are not touched.
 """
 import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -62,7 +65,7 @@ def run_stage(run, script, work):
 
 
 def package(run, artifacts, work):
-    """Copy artifacts under their release asset names and write the manifest."""
+    """Copy artifacts under their asset names; write the manifest and the JSON archive."""
     assets = work / "assets" / run
     assets.mkdir(parents=True)
     prefix = (MANIFESTS / run).relative_to(ROOT).as_posix()
@@ -75,6 +78,13 @@ def package(run, artifacts, work):
     manifest = MANIFESTS / run / "release-manifest.tsv"
     manifest.parent.mkdir(parents=True, exist_ok=True)
     manifest.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    with tarfile.open(manifest.with_name("results.tar.xz"), "w:xz", format=tarfile.USTAR_FORMAT) as archive:
+        for name, source in sorted(artifacts.items()):
+            if name.endswith(".json"):  # fixed metadata keeps reruns identical
+                data = source.read_bytes()
+                entry = tarfile.TarInfo(f"{run}/{name}")
+                entry.size = len(data)
+                archive.addfile(entry, io.BytesIO(data))
     return len(rows) - 1
 
 

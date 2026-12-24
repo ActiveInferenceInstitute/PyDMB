@@ -67,6 +67,10 @@ destination or a source of current success. Do not replace or rebind it. Its
 `simulation_outputs/` is in the tree; the four `analysis_outputs/<run>/` trees (about 545 MB) live in GitHub releases `outputs-<run>`; each run keeps its `release-manifest.tsv` (asset, bytes, sha256, path) and `scripts/fetch_release_assets.sh` restores the files with their SHA-256 checked.
 The bounded suite in [testing](testing.md) is not a production sweep.
 
+The historical outputs predate the December 2026 corrections to the Kraskov
+mutual information, the transfer entropy and the blanket sets in stages 3 to 5.
+Do not compare those values with new runs.
+
 `Methods.utilities.run_script` drains stdout and stderr concurrently. On POSIX it
 owns a new process group, terminates descendants even after the leader exits, and
 allows at most five seconds for teardown. Elapsed time includes cleanup; missing

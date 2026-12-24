@@ -21,7 +21,7 @@ PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg MPLCONFIGDIR="$pydmb_test_scratch/matpl
   python -B -m pytest -o addopts= -q -ra -p no:cacheprovider --basetemp "$pydmb_test_scratch/pytest" \
   tests/test_pipeline_execution.py tests/test_process_streaming.py \
   tests/test_burn_in_contract.py tests/test_math_api.py \
-  tests/test_blanket_information.py \
+  tests/test_blanket_information.py tests/test_pipeline_estimates.py \
   tests/test_temporal_admission.py tests/test_landscape_artifacts.py \
   tests/test_selectability_support.py tests/test_release_manifests.py
 ```
@@ -48,6 +48,11 @@ were visually inspected; this is not scientific validation of their landscape.
 The suite does not certify estimator mathematics, partition/direction semantics,
 recovery units, intervention design, complete production pipelines, performance,
 or release readiness. Full CI/task integration remains open.
+
+`tests/test_pipeline_estimates.py` checks the Kraskov mutual information and the
+transfer entropy against closed forms for linear Gaussian data, and checks that
+stages 3 to 5 use each node's blanket and never the node itself. It covers known
+answers only; real simulation data are short and autocorrelated.
 
 Formula docstrings now use raw strings without changing their mathematics.
 Compilation alone is not import, runtime, or scientific proof.

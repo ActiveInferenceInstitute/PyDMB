@@ -8,10 +8,26 @@ from sklearn.preprocessing import KBinsDiscretizer
 
 logger = logging.getLogger(__name__)
 
+def _scaled_columns(values: np.ndarray) -> np.ndarray:
+    """Return samples as rows, with each non-constant column scaled to unit deviation."""
+    values = np.asarray(values, dtype=np.float64)
+    if values.ndim == 2 and values.shape[0] == 1:
+        values = values.T
+    values = values.reshape(len(values), -1)
+    scale = np.std(values, axis=0)
+    return values / np.where(scale > 0, scale, 1.0)
+
+def _counts_closer_than(points: np.ndarray, radius: np.ndarray) -> np.ndarray:
+    """Count samples strictly closer than each point's radius (max-norm), itself included."""
+    return KDTree(points).query_ball_point(
+        points, np.nextafter(radius, 0), p=np.inf, return_length=True)
+
 def kraskov_estimator(x: np.ndarray, y: np.ndarray, k: int = 3) -> float:
-    """Calculate mutual information using Kraskov's algorithm.
+    """Calculate mutual information in nats using Kraskov's algorithm.
     
-    Implementation of the Kraskov-Stögbauer-Grassberger estimator for mutual information.
+    Implementation of the first Kraskov-Stögbauer-Grassberger estimator:
+    ψ(k) + ψ(N) - <ψ(n_x + 1) + ψ(n_y + 1)>, where n_x and n_y count the other
+    samples strictly closer than the k-th neighbour in the joint space.
     
     Parameters:
         x: First variable time series
@@ -19,46 +35,28 @@ def kraskov_estimator(x: np.ndarray, y: np.ndarray, k: int = 3) -> float:
         k: Number of nearest neighbors (default=3)
         
     Returns:
-        float: Estimated mutual information value
+        float: Estimated mutual information value, never negative. Zero when there
+            are not more than k samples.
         
     Reference:
         Kraskov, A., Stögbauer, H., & Grassberger, P. (2004). 
         Estimating mutual information. Physical review E, 69(6), 066138.
     """
     try:
-        # Ensure arrays are 2D
-        x = np.atleast_2d(x)
-        y = np.atleast_2d(y)
-        
-        if x.shape[0] == 1:
-            x = x.T
-        if y.shape[0] == 1:
-            y = y.T
+        x, y = _scaled_columns(x), _scaled_columns(y)
+        N = len(x)
+        if N <= k:
+            logger.warning(f"Kraskov estimator needs more than {k} samples, got {N}")
+            return 0.0
             
-        # Get sample size
-        N = x.shape[0]
-        
-        # Create joint space
+        # Distance to the k-th neighbour in joint space; the first match is the point itself
         joint_space = np.hstack([x, y])
+        distances, _ = KDTree(joint_space).query(joint_space, k=k+1, p=np.inf)
+        epsilon = distances[:, k]
         
-        # Build trees
-        joint_tree = KDTree(joint_space)
-        x_tree = KDTree(x)
-        y_tree = KDTree(y)
-        
-        # Find k-nearest neighbors in joint space
-        distances, _ = joint_tree.query(joint_space, k=k+1, p=float('inf'))
-        epsilon = distances[:, k] * 1.01  # Small correction factor
-        
-        # Count points within epsilon in marginal spaces
-        nx = np.array([len(x_tree.query_ball_point(point, eps, p=float('inf'))) 
-                      for point, eps in zip(x, epsilon)])
-        ny = np.array([len(y_tree.query_ball_point(point, eps, p=float('inf'))) 
-                      for point, eps in zip(y, epsilon)])
-        
-        # Calculate MI using digamma functions
-        mi = (digamma(k) + digamma(N) - 
-              np.mean(digamma(nx + 1) + digamma(ny + 1)))
+        # The counts include the point itself, which supplies the "+ 1"
+        mi = (digamma(k) + digamma(N) - np.mean(
+            digamma(_counts_closer_than(x, epsilon)) + digamma(_counts_closer_than(y, epsilon))))
         
         return float(max(0.0, mi))
         
@@ -123,10 +121,12 @@ def calculate_transfer_entropy(source: np.ndarray,
                              target: np.ndarray,
                              delay: int = 1,
                              k: int = 3) -> float:
-    """Calculate transfer entropy from source to target using KSG estimator.
+    """Calculate transfer entropy in nats from source to target using a KSG estimator.
     
     TE = H(target_future | target_past) - H(target_future | target_past, source_past)
-    where H is the entropy and | denotes conditioning.
+    where H is the entropy and | denotes conditioning. This equals the conditional
+    mutual information I(target_future; source_past | target_past), estimated as in
+    Frenzel & Pompe (2007), Physical Review Letters 99, 204101.
     
     Parameters:
         source: Source time series
@@ -169,30 +169,21 @@ def calculate_transfer_entropy(source: np.ndarray,
         
         # Stack data for spaces
         joint_space = np.column_stack([target_future, target_past, source_past])
-        marginal_space = np.column_stack([target_future, target_past])
-        past_space = np.column_stack([target_past, source_past])
+        if len(joint_space) <= k:
+            logger.warning(f"Transfer entropy needs more than {k} samples, got {len(joint_space)}")
+            return 0.0
         
-        # Build KD-trees with max-norm distance (p=inf)
-        joint_tree = KDTree(joint_space)
-        marginal_tree = KDTree(marginal_space)
-        past_tree = KDTree(past_space)
+        # Distance to the k-th neighbour in joint space, using max-norm
+        distances_joint, _ = KDTree(joint_space).query(joint_space, k=k+1, p=np.inf)
+        epsilon = distances_joint[:, k]
         
-        # Find k-nearest neighbors in joint space using max-norm
-        distances_joint, _ = joint_tree.query(joint_space, k=k+1, p=float('inf'))
-        epsilon = distances_joint[:, k] * 1.01  # Small correction factor
+        # Count closer samples in each subspace; the counts include the point itself
+        n_future_past = _counts_closer_than(joint_space[:, :2], epsilon)
+        n_past_source = _counts_closer_than(joint_space[:, 1:], epsilon)
+        n_past = _counts_closer_than(joint_space[:, 1:2], epsilon)
         
-        # Count points within epsilon in different spaces using max-norm
-        n_joint = np.array([len(joint_tree.query_ball_point(point, eps, p=float('inf'))) 
-                          for point, eps in zip(joint_space, epsilon)])
-        n_marginal = np.array([len(marginal_tree.query_ball_point(point[:2], eps, p=float('inf')))
-                            for point, eps in zip(joint_space, epsilon)])
-        n_past = np.array([len(past_tree.query_ball_point(point[1:], eps, p=float('inf')))
-                         for point, eps in zip(joint_space, epsilon)])
-        
-        # Calculate transfer entropy using KSG estimator
-        # TE = H(target_future | target_past) - H(target_future | target_past, source_past)
-        # = digamma(k) + mean[digamma(n_past) - digamma(n_joint) + digamma(n_marginal)]
-        te = (digamma(k) + np.mean(digamma(n_past) - digamma(n_joint) + digamma(n_marginal)))
+        te = digamma(k) + np.mean(
+            digamma(n_past) - digamma(n_future_past) - digamma(n_past_source))
         
         return float(max(0.0, te))
         
@@ -200,26 +191,26 @@ def calculate_transfer_entropy(source: np.ndarray,
         logger.error(f"Error calculating transfer entropy: {str(e)}")
         return 0.0
 
-def calculate_gaussian_te(joint_data: np.ndarray, 
-                        marginal_data: np.ndarray) -> float:
-    """Calculate transfer entropy using Gaussian assumption."""
+def calculate_gaussian_te(joint_data: np.ndarray) -> float:
+    """Calculate transfer entropy in nats, assuming Gaussian variables.
+    
+    Parameters:
+        joint_data: Columns target_future, target_past and source_past, in that order
+        
+    Returns:
+        float: 0.5 * ln(|C(future, past)| |C(past, source)| / (|C(past)| |C(all)|)),
+            never negative
+    """
     try:
-        # Add small regularization
-        eps = 1e-10
+        cov = np.cov(joint_data, rowvar=False) + np.eye(3) * 1e-10
         
-        # Calculate covariance matrices
-        cov_joint = np.cov(joint_data, rowvar=False) + np.eye(joint_data.shape[1]) * eps
-        cov_marginal = np.cov(marginal_data, rowvar=False) + np.eye(marginal_data.shape[1]) * eps
+        def logdet(*columns: int) -> float:
+            sign, value = np.linalg.slogdet(cov[np.ix_(columns, columns)])
+            if sign <= 0:
+                raise ValueError("Covariance matrix is not positive definite")
+            return value
         
-        # Calculate determinants in log space
-        sign_joint, logdet_joint = np.linalg.slogdet(cov_joint)
-        sign_marginal, logdet_marginal = np.linalg.slogdet(cov_marginal)
-        
-        if sign_joint <= 0 or sign_marginal <= 0:
-            return 0.0
-            
-        # Calculate transfer entropy
-        te = 0.5 * (logdet_marginal - logdet_joint)
+        te = 0.5 * (logdet(0, 1) + logdet(1, 2) - logdet(1) - logdet(0, 1, 2))
         
         return float(max(0.0, te))
         

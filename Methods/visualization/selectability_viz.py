@@ -446,7 +446,9 @@ class SelectabilityVisualizer:
         try:
             if 'nodes' in results and str(node) in results['nodes']:
                 node_data = results['nodes'][str(node)]
-                if 'blanket_selectability' in node_data:
+                if node_data.get('blanket_selectability') == {}:
+                    logger.info(f"Node {node} has no blanket; skipping its blanket plot")
+                elif 'blanket_selectability' in node_data:
                     # Create figure with subplots
                     fig = plt.figure(figsize=(15, 12))
                     gs = gridspec.GridSpec(3, 2, figure=fig)

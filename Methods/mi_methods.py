@@ -11,10 +11,10 @@ import seaborn as sns
 import networkx as nx
 from sklearn.feature_selection import mutual_info_regression
 from sklearn.metrics import mutual_info_score
+from .information_theory.estimators import kraskov_estimator
 from scipy.stats import entropy
 import pandas as pd
 import math
-from scipy.special import digamma
 from matplotlib.animation import FuncAnimation
 from sklearn.preprocessing import KBinsDiscretizer
 import matplotlib.gridspec as gridspec
@@ -58,32 +58,7 @@ def kraskov_mi(x: np.ndarray, y: np.ndarray, k: int = 3) -> float:
     Returns:
         float: Estimated mutual information
     """
-    try:
-        from scipy.spatial import KDTree
-        
-        x = np.atleast_2d(x).T
-        y = np.atleast_2d(y).T
-        
-        n = x.shape[0]
-        data = np.hstack((x, y))
-        tree = KDTree(data)
-        tree_x = KDTree(x)
-        tree_y = KDTree(y)
-        
-        nn_distances, _ = tree.query(data, k=k+1, p=np.inf)
-        epsilon = nn_distances[:, -1]
-        
-        nx = np.array([len(tree_x.query_ball_point(point, r=dist, p=np.inf)) 
-                      for point, dist in zip(x, epsilon)])
-        ny = np.array([len(tree_y.query_ball_point(point, r=dist, p=np.inf)) 
-                      for point, dist in zip(y, epsilon)])
-        
-        mi = digamma(k) + digamma(n) - np.mean(digamma(nx) + digamma(ny))
-        return max(0, mi)  # MI should not be negative
-        
-    except Exception as e:
-        logger.warning(f"Error in Kraskov MI calculation: {str(e)}")
-        return 0.0
+    return kraskov_estimator(np.ravel(x), np.ravel(y), k=k)
 
 @safe_mi_calculation
 def mutual_information_histogram(x: np.ndarray, y: np.ndarray, bins: int = 10) -> float:

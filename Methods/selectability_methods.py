@@ -56,6 +56,7 @@ Implementation Notes:
    - Regularization terms
 """
 
+import traceback
 import numpy as np
 from typing import Dict, List, Tuple, Any, Optional
 import logging
@@ -975,7 +976,6 @@ def analyze_network_selectability(node_values: np.ndarray,
         return network_metrics
         
     except Exception as e:
-        import traceback
         logger.error(f"Error analyzing network selectability: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
         return {} 

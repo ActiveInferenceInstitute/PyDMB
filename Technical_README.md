@@ -70,7 +70,7 @@ Output artifacts:
 Core Markov blanket detection and analysis:
 
 ```python
-from Methods.markov_blanket_methods import MarkovBlanket
+from Methods.markov_blanket_methods import MarkovBlanket, analyze_blanket_information
 
 # Initialize analyzer
 mb = MarkovBlanket(adjacency_matrix)
@@ -78,13 +78,18 @@ mb = MarkovBlanket(adjacency_matrix)
 # Get blankets for all nodes
 blankets = mb.get_all_blankets()
 
-# Analyze blanket information
+# Estimate the information one node shares with its blanket
 metrics = analyze_blanket_information(
     node_values=node_values,
     node=node,
-    blanket=blanket
+    blanket=mb.get_blanket(node)
 )
 ```
+
+`metrics` holds pairwise mutual information in nats: `member_mi` for each blanket node,
+their `mean_mi` and `max_mi`, and `temporal_mi` for consecutive windows. Invalid input
+raises `ValueError`. The pipeline stage uses its own function of the same name, which
+returns different metrics.
 
 ### 4. Dysfunction Analysis (`4_Dysfunction_Analysis.py`)
 

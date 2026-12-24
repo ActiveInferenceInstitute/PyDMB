@@ -47,7 +47,7 @@ def test_release_hosted_files_are_untracked_and_present_copies_match():
         ["git", "ls-files", *(f"Network-Dynamics/Outputs/{name}" for name in SETS)],
         cwd=ROOT, capture_output=True, text=True, check=True,
     ).stdout.split()
-    assert all(path.endswith("/release-manifest.tsv") for path in tracked), tracked[:5]
+    assert all(path.endswith(("/release-manifest.tsv", "/release-notes.md")) for path in tracked), tracked[:5]
     for manifest in _manifests():
         for _asset, size, sha, path in _rows(manifest):
             local = ROOT / path

@@ -187,6 +187,9 @@ Comprehensive visualization tools:
 
 Supply an external output root. Each invocation records fresh artifacts and an
 `execution.json` receipt; only current producer artifacts flow to later stages.
+Corrected analysis values are in the releases `outputs-corrected-<run>`; see
+[`docs/pipeline.md`](docs/pipeline.md#outputs).
+
 The historical `Network-Dynamics/Outputs/` trees are examples and are not
 overwritten by the new driver contract: the four `analysis_outputs/<run>/` trees (about 545 MB) live in GitHub releases `outputs-<run>`; each run keeps its `release-manifest.tsv` (asset, bytes, sha256, path) and `scripts/fetch_release_assets.sh` restores the files with their SHA-256 checked. See [pipeline](docs/pipeline.md).
 

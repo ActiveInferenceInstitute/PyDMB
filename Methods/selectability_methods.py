@@ -93,8 +93,8 @@ def calculate_modularity(G: nx.Graph) -> float:
         if G.is_directed():
             G = G.to_undirected()
             
-        # Detect communities using Louvain method
-        communities = nx.community.louvain_communities(G)
+        # Detect communities using Louvain method, seeded so that reruns agree
+        communities = nx.community.louvain_communities(G, seed=0)
         
         # Calculate modularity
         modularity = nx.community.modularity(G, communities)

@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2024 Active Inference Institute, @docxology, ..., ..., 
+Copyright (c) 2024 Active Inference Institute, @docxology
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -9,21 +9,8 @@ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 copies of the Software, and to permit persons to whom the Software is
 furnished to do so, subject to the following conditions:
 
-1. The above copyright notice and this permission notice shall be included in all
+The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
-
-2. The Software, or substantial portions of the Software, must be made available
-to the public free of charge.
-
-3. Any modifications to the Software must be documented, and the modified software
-must carry prominent notices stating that changes have been made.
-
-4. If the Software is used in a scientific publication, proper citation of the
-original work must be included.
-
-5. The name of the Active Inference Institute or the names of its contributors
-may not be used to endorse or promote products derived from this Software
-without specific prior written permission.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,

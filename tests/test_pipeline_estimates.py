@@ -9,7 +9,12 @@ import numpy as np
 import pytest
 
 from Methods.analysis import markov_blanket as analysis
-from Methods.dysfunction_methods import analyze_blanket_dysfunction
+from Methods.dysfunction_methods import (
+    analyze_blanket_dysfunction,
+    calculate_dysfunction_index,
+    calculate_entropy,
+    calculate_mutual_information,
+)
 from Methods.information_theory import blanket_estimators, estimators
 from Methods.markov_blanket_methods import MarkovBlanket
 from Methods.mi_methods import estimate_mutual_information, kraskov_mi
@@ -128,6 +133,14 @@ def test_stage_four_blanket_excludes_the_node_and_isolated_nodes_stay_finite():
     assert set(connected["blanket_metrics"]["flow_metrics"]) == {"flow_0", "flow_2"}
     assert abs(connected["patterns"]["correlation"]) < 0.3
     json.dumps(analyze_blanket_dysfunction(values, blankets["5"], 5), allow_nan=False)
+
+
+def test_stage_four_information_and_entropy_share_one_unit():
+    # A series shares all of its entropy with itself, so the ratio must be one.
+    values = np.random.default_rng(8).random(500)
+    assert calculate_mutual_information(values, values) == pytest.approx(calculate_entropy(values))
+    partition = {"internal": [], "external": [1]}
+    assert calculate_dysfunction_index(np.column_stack([values, values]), partition, 0) == pytest.approx(1.0)
 
 
 def test_stage_five_uses_the_blanket_and_measures_leakage_outside_it():

@@ -1,4 +1,4 @@
-"""The historical analysis outputs live in GitHub releases; their manifests must stay valid."""
+"""The analysis outputs live in GitHub releases; their manifests must stay valid."""
 
 import hashlib
 import re
@@ -6,12 +6,14 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ANALYSIS = ROOT / "Network-Dynamics" / "Outputs" / "analysis_outputs"
+OUTPUTS = ROOT / "Network-Dynamics" / "Outputs"
+SETS = ("analysis_outputs", "corrected_outputs")  # historical, and the December 2026 rerun
+RUNS = {"p0.10_n10", "p0.10_n20", "p0.20_n10", "p0.20_n20"}
 HEADER = ["asset", "bytes", "sha256", "path"]
 
 
 def _manifests():
-    return sorted(ANALYSIS.glob("*/release-manifest.tsv"))
+    return sorted(path for name in SETS for path in (OUTPUTS / name).glob("*/release-manifest.tsv"))
 
 
 def _rows(manifest):
@@ -21,8 +23,8 @@ def _rows(manifest):
 
 
 def test_every_run_directory_has_a_manifest():
-    runs = {path.parent.name for path in _manifests()}
-    assert runs == {"p0.10_n10", "p0.10_n20", "p0.20_n10", "p0.20_n20"}
+    assert {path.parent.name for path in _manifests() if path.parent.parent.name == "analysis_outputs"} == RUNS
+    assert {path.parent.name for path in _manifests() if path.parent.parent.name == "corrected_outputs"} in (set(), RUNS)
 
 
 def test_manifest_rows_are_well_formed_and_stay_inside_their_run():
@@ -42,7 +44,7 @@ def test_manifest_rows_are_well_formed_and_stay_inside_their_run():
 
 def test_release_hosted_files_are_untracked_and_present_copies_match():
     tracked = subprocess.run(
-        ["git", "ls-files", "Network-Dynamics/Outputs/analysis_outputs"],
+        ["git", "ls-files", *(f"Network-Dynamics/Outputs/{name}" for name in SETS)],
         cwd=ROOT, capture_output=True, text=True, check=True,
     ).stdout.split()
     assert all(path.endswith("/release-manifest.tsv") for path in tracked), tracked[:5]

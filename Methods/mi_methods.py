@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import networkx as nx
 from sklearn.feature_selection import mutual_info_regression
+from sklearn.metrics import mutual_info_score
 from scipy.stats import entropy
 import pandas as pd
 import math
@@ -18,9 +19,7 @@ from matplotlib.animation import FuncAnimation
 from sklearn.preprocessing import KBinsDiscretizer
 import matplotlib.gridspec as gridspec
 import traceback
-from .config import PerturbationConfig
 import json
-import time
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -392,93 +391,6 @@ def generate_faceted_mi_timeseries(simulation_results: Dict, output_dir: Path):
     # Generate faceted plot in the main output directory
     plot_faceted_mi_timeseries(all_mi_scores, output_dir / 'faceted_mi_timeseries.png')
 
-def calculate_mi_relationships(node_states: np.ndarray, blankets: Dict[int, List[int]]) -> Dict[int, Dict[str, float]]:
-    """
-    Calculate MI relationships between Internal-Blanket, Internal-External,
-    and Blanket-External states for each node with exact blanket definitions.
-    
-    A node's Markov blanket consists of:
-    - Parents (nodes that directly influence it)
-    - Children (nodes it directly influences)
-    - Co-parents (other nodes that influence its children)
-    
-    No additional nodes should be added to compensate for empty blankets.
-    """
-    relationships = {}
-    n_nodes = node_states.shape[1]
-
-    for node in range(n_nodes):
-        try:
-            # Get node's own state (internal state)
-            internal_state = node_states[:, node]
-            
-            # Get exact blanket nodes - no substitutions if empty
-            blanket_nodes = blankets.get(node, [])
-            
-            # Calculate blanket state if blanket nodes exist
-            if blanket_nodes:
-                blanket_state = node_states[:, blanket_nodes].mean(axis=1)
-                logger.debug(f"Node {node} has {len(blanket_nodes)} blanket nodes")
-            else:
-                blanket_state = np.zeros_like(internal_state)
-                logger.debug(f"Node {node} has no blanket nodes")
-            
-            # Get exact external nodes - no substitutions if empty
-            external_nodes = list(set(range(n_nodes)) - set(blanket_nodes) - {node})
-            
-            # Calculate external state if external nodes exist
-            if external_nodes:
-                external_state = node_states[:, external_nodes].mean(axis=1)
-                logger.debug(f"Node {node} has {len(external_nodes)} external nodes")
-            else:
-                external_state = np.zeros_like(internal_state)
-                logger.debug(f"Node {node} has no external nodes (fully connected)")
-            
-            # Ensure states are properly shaped
-            internal_state = internal_state.reshape(-1, 1)
-            blanket_state = blanket_state.reshape(-1, 1)
-            external_state = external_state.reshape(-1, 1)
-            
-            # Calculate MI relationships - always calculate even if no nodes
-            # This ensures we track the absence of relationships explicitly
-            internal_blanket_mi = calculate_mutual_information(internal_state, blanket_state) if blanket_nodes else 0.0
-            internal_external_mi = calculate_mutual_information(internal_state, external_state) if external_nodes else 0.0
-            blanket_external_mi = calculate_mutual_information(blanket_state, external_state) if blanket_nodes and external_nodes else 0.0
-            
-            relationships[node] = {
-                "internal_blanket_mi": float(internal_blanket_mi),
-                "internal_external_mi": float(internal_external_mi),
-                "blanket_external_mi": float(blanket_external_mi),
-                "blanket_nodes": blanket_nodes,
-                "external_nodes": external_nodes,
-                "has_blanket": bool(blanket_nodes),
-                "has_external": bool(external_nodes),
-                "is_valid": True  # Mark all relationships as valid, even if zero
-            }
-            
-            logger.debug(f"Node {node} MI relationships calculated:"
-                        f"\n  Blanket nodes ({len(blanket_nodes)}): {blanket_nodes}"
-                        f"\n  External nodes ({len(external_nodes)}): {external_nodes}"
-                        f"\n  Internal-Blanket MI: {internal_blanket_mi:.4f}"
-                        f"\n  Internal-External MI: {internal_external_mi:.4f}"
-                        f"\n  Blanket-External MI: {blanket_external_mi:.4f}")
-            
-        except Exception as e:
-            logger.error(f"Error calculating MI relationships for node {node}: {str(e)}")
-            relationships[node] = {
-                "internal_blanket_mi": 0.0,
-                "internal_external_mi": 0.0,
-                "blanket_external_mi": 0.0,
-                "blanket_nodes": [],
-                "external_nodes": [],
-                "has_blanket": False,
-                "has_external": False,
-                "is_valid": False,
-                "error": str(e)
-            }
-    
-    return relationships
-
 def calculate_mutual_information(X: np.ndarray, Y: np.ndarray) -> float:
     """
     Calculate mutual information between two variables.
@@ -544,21 +456,58 @@ def plot_mi_histogram(mi_matrix: np.ndarray, connect_frac: float, n: int, output
     plt.close()
     logger.info(f"MI histogram plot saved to {output_path}")
 
-def estimate_mutual_information(X: np.ndarray, Y: np.ndarray, method: str = 'ksg') -> float:
+def estimate_mutual_information(X: np.ndarray, Y: np.ndarray, method: str = 'auto',
+                                k: int = 3) -> float:
     """
-    Estimate mutual information between X and Y using the specified method.
+    Estimate the mutual information between two paired series, in nats.
 
     Args:
-        X (np.ndarray): First variable array.
-        Y (np.ndarray): Second variable array.
-        method (str): The mutual information estimation method to use.
+        X (np.ndarray): First series, one value per sample.
+        Y (np.ndarray): Second series, paired with X.
+        method (str): One of
+            - 'auto': 'discrete' when neither series is floating point, else 'ksg'.
+            - 'ksg': Kraskov-Stögbauer-Grassberger nearest-neighbour estimate for
+              continuous data (scikit-learn, fixed seed). Needs more than k samples.
+            - 'gaussian': closed form from the sample correlation; infinite for an
+              exact linear relation.
+            - 'discrete': plug-in estimate from the joint counts of the values.
+        k (int): Number of neighbours for 'ksg'.
 
     Returns:
-        float: The estimated mutual information.
+        float: The estimated mutual information, never negative.
+
+    Raises:
+        ValueError: If the series are unpaired, too short or non-finite, or the
+            method is unknown.
     """
-    # Placeholder implementation
-    # Replace with actual implementation or import from the correct module
-    return mutual_info_score(X, Y)
+    methods = ('auto', 'ksg', 'gaussian', 'discrete')
+    if method not in methods:
+        raise ValueError(f"Unknown method {method!r}; choose one of {', '.join(methods)}")
+    x, y = np.asarray(X), np.asarray(Y)
+    x, y = (a[:, 0] if a.ndim == 2 and a.shape[1] == 1 else a for a in (x, y))
+    if x.ndim != 1 or y.ndim != 1 or len(x) != len(y):
+        raise ValueError(f"X and Y must be paired 1D series, got shapes {x.shape} and {y.shape}")
+    if len(x) < 2:
+        raise ValueError("At least 2 samples are required")
+    if any(a.dtype.kind == 'f' and not np.isfinite(a).all() for a in (x, y)):
+        raise ValueError("X and Y must be finite")
+
+    if method == 'auto':
+        method = 'ksg' if 'f' in (x.dtype.kind, y.dtype.kind) else 'discrete'
+    if method == 'discrete':
+        return float(max(0.0, mutual_info_score(x, y)))
+
+    x, y = x.astype(float), y.astype(float)
+    if np.ptp(x) == 0 or np.ptp(y) == 0:
+        return 0.0  # A constant series carries no information
+    if method == 'gaussian':
+        rho = float(np.clip(np.corrcoef(x, y)[0, 1], -1.0, 1.0))
+        with np.errstate(divide='ignore'):
+            return float(max(0.0, -0.5 * np.log(1.0 - rho * rho)))
+    if len(x) <= k:
+        raise ValueError(f"'ksg' needs more than k={k} samples, got {len(x)}")
+    return float(max(0.0, mutual_info_regression(
+        x.reshape(-1, 1), y, n_neighbors=k, random_state=0)[0]))
 
 def compute_entropy(X: np.ndarray) -> float:
     """
@@ -973,71 +922,6 @@ def save_analysis_results(results: Dict, output_dir: Path, prefix: str = "") -> 
     except Exception as e:
         logger.error(f"Error saving analysis results: {str(e)}")
         logger.error(traceback.format_exc())
-
-def analyze_perturbation_effects(original_values: np.ndarray,
-                               perturbed_values: np.ndarray,
-                               target_nodes: List[int],
-                               output_dir: Path) -> Dict:
-    """Analyze perturbation effects with consistent output structure."""
-    try:
-        # Define MI methods to use
-        mi_methods = {
-            'kraskov': kraskov_mi,
-            'histogram': mutual_information_histogram,
-            'correlation': correlation_based_mi
-        }
-        
-        results = {
-            'metadata': {
-                'n_nodes': len(original_values[0]),
-                'n_timesteps': len(original_values),
-                'target_nodes': target_nodes,
-                'analysis_timestamp': time.strftime('%Y-%m-%d %H:%M:%S')
-            },
-            'mi_matrices': {
-                'original': calculate_mi_timeseries(original_values, mi_methods),
-                'perturbed': calculate_mi_timeseries(perturbed_values, mi_methods)
-            },
-            'correlation_matrices': {
-                'original': np.corrcoef(original_values.T),
-                'perturbed': np.corrcoef(perturbed_values.T)
-            },
-            'topology_changes': calculate_topology_changes(original_values, perturbed_values, target_nodes),
-            'information_flow': calculate_information_flow_changes(original_values, perturbed_values, target_nodes),
-            'markov_blankets': calculate_markov_blanket_changes(original_values, perturbed_values, target_nodes),
-            'statistics': calculate_summary_statistics(original_values, perturbed_values, target_nodes)
-        }
-        
-        # Save all results in JSON format
-        save_analysis_results(results, output_dir)
-        
-        # Generate visualizations
-        plot_perturbation_analysis(
-            results=results,
-            config=PerturbationConfig(
-                p=0.1,  # Default value
-                n=len(original_values[0]),
-                target_nodes=target_nodes,
-                type='analysis',
-                magnitude=1.0
-            ),
-            original_values=original_values,
-            perturbed_values=perturbed_values,
-            output_dir=output_dir
-        )
-        
-        return results
-        
-    except Exception as e:
-        logger.error(f"Error in perturbation analysis: {str(e)}")
-        logger.error(traceback.format_exc())
-        return {
-            'error': str(e),
-            'metadata': {
-                'analysis_timestamp': time.strftime('%Y-%m-%d %H:%M:%S'),
-                'error_occurred': True
-            }
-        }
 
 def calculate_mi_timeseries(node_values: np.ndarray, window_size: int = 20) -> Dict[str, np.ndarray]:
     """Calculate MI for trailing windows, indexed by their last observation."""

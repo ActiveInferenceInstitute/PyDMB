@@ -91,6 +91,36 @@ def parse_log_level(line: str) -> Tuple[str, str]:
     # Most messages should be INFO by default
     return "INFO", line
 
+
+def _descendant_processes(pid: int) -> List[psutil.Process]:
+    """Snapshot every living descendant of ``pid``, including escaped ones.
+
+    A descendant that calls ``setsid()`` (or starts a new session) leaves the
+    caller's process group, so ``killpg`` cannot reach it. While it lives it
+    keeps the pipe ends it inherited open, which blocks any reader of those
+    pipes. The tree is read *before* the leader is signalled because a dead
+    leader's orphans are reparented and the parent link disappears.
+    """
+    try:
+        return psutil.Process(pid).children(recursive=True)
+    except psutil.Error:
+        return []
+
+
+def _terminate_escaped(processes: List[psutil.Process], deadline: float) -> None:
+    """Kill snapshotted descendants and reap them within ``deadline``."""
+    for child in processes:
+        try:
+            child.kill()
+        except psutil.Error:
+            continue
+    for child in processes:
+        try:
+            child.wait(timeout=max(0.0, deadline - time.monotonic()))
+        except (psutil.Error, psutil.TimeoutExpired, OSError):
+            pass
+
+
 def run_script(script_path: Path, logs_dir: Path, sim_config: SimulationConfig,
                output_root=None, timeout=None) -> Tuple[bool, float]:
     """Require a current receipt; allow at most five seconds for process/pipe teardown."""
@@ -160,6 +190,10 @@ def run_script(script_path: Path, logs_dir: Path, sim_config: SimulationConfig,
         deadline = time.monotonic() + 5.0
         if process is not None:
             if os.name == "posix":
+                # Snapshot the tree before the leader is signalled: a descendant
+                # that called setsid() has left the process group, and once the
+                # leader dies the orphans are reparented and the link is lost.
+                escaped = _descendant_processes(process.pid)
                 # The session belongs to this invocation. Kill the group even if
                 # its leader exited: descendants may still hold both pipe ends.
                 try:
@@ -170,6 +204,7 @@ def run_script(script_path: Path, logs_dir: Path, sim_config: SimulationConfig,
                     pass
                 except OSError as exc:
                     reader_errors.append(f"Process-group teardown failed: {exc}")
+                _terminate_escaped(escaped, deadline)
             if process.poll() is None:
                 try:
                     process.kill()

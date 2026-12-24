@@ -73,7 +73,6 @@ from scipy.linalg import eigh
 from scipy.spatial.distance import pdist, squareform
 from scipy.stats import gaussian_kde
 from .information_theory.time_series import calculate_mi_timeseries
-from .information_theory.estimators import calculate_gaussian_te
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')

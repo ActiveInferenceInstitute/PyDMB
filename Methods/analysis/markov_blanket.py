@@ -7,7 +7,7 @@ from pathlib import Path
 from ..information_theory.time_series import calculate_mi_timeseries
 import traceback
 import json
-from Methods.information_theory.estimators import kraskov_estimator, gaussian_estimator
+from Methods.information_theory.estimators import kraskov_estimator, gaussian_estimator, calculate_gaussian_te
 
 logger = logging.getLogger(__name__)
 
@@ -556,40 +556,11 @@ def calculate_transfer_entropy(source: np.ndarray,
         target_future = (target_future - np.mean(target_future)) / (np.std(target_future) + 1e-10)
         target_past = (target_past - np.mean(target_past)) / (np.std(target_past) + 1e-10)
         
-        # Calculate joint and marginal probabilities using kernel density estimation
-        joint_data = np.column_stack([target_future, target_past, source])
-        marginal_data = np.column_stack([target_future, target_past])
-        
         # Use Gaussian assumption for simplicity and speed
-        te = calculate_gaussian_te(joint_data, marginal_data)
-        
-        return float(max(0.0, te))  # Ensure non-negative
+        return calculate_gaussian_te(np.column_stack([target_future, target_past, source]))
         
     except Exception as e:
         logger.error(f"Error calculating transfer entropy: {str(e)}")
-        return 0.0
-
-def calculate_gaussian_te(joint_data: np.ndarray, 
-                        marginal_data: np.ndarray) -> float:
-    """Calculate transfer entropy assuming Gaussian variables."""
-    try:
-        # Calculate covariance matrices
-        cov_joint = np.cov(joint_data, rowvar=False)
-        cov_marginal = np.cov(marginal_data, rowvar=False)
-        
-        # Calculate determinants
-        det_joint = np.linalg.det(cov_joint + np.eye(cov_joint.shape[0]) * 1e-10)
-        det_marginal = np.linalg.det(cov_marginal + np.eye(cov_marginal.shape[0]) * 1e-10)
-        
-        # Calculate transfer entropy
-        if det_joint > 0 and det_marginal > 0:
-            te = 0.5 * np.log(det_marginal / det_joint)
-            return float(max(0.0, te))
-        else:
-            return 0.0
-            
-    except Exception as e:
-        logger.error(f"Error calculating Gaussian TE: {str(e)}")
         return 0.0
 
 def create_empty_flow_result() -> Dict:

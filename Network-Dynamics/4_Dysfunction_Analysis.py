@@ -187,7 +187,8 @@ def create_blanket_structure(graph_matrix: GraphMatrix) -> BlanketStructure:
     Create Markov blanket structure from network adjacency matrix.
     
     For each node, identifies:
-    1. Internal blanket: Direct neighbors in the graph
+    1. Internal blanket: Direct neighbors in the graph, never the node itself
+       (simulated networks have self-connections)
     2. External nodes: All other nodes not in blanket or self
     
     Args:
@@ -213,7 +214,7 @@ def create_blanket_structure(graph_matrix: GraphMatrix) -> BlanketStructure:
         
         for node in range(n_nodes):
             # Get direct neighbors (internal blanket)
-            internal = np.where(graph_matrix[node] > 0)[0].tolist()
+            internal = [i for i in np.where(graph_matrix[node] > 0)[0].tolist() if i != node]
             
             # Get external nodes (not in blanket or node itself)
             external = [i for i in range(n_nodes) if i not in internal and i != node]

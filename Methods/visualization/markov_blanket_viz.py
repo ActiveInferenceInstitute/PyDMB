@@ -282,6 +282,7 @@ def generate_blanket_summary(dynamics_data: Dict, blanket_info: Dict, output_pat
         ax1 = fig.add_subplot(gs[0, 0])
         structure_sizes = {
             'Internal': len(blanket_info['internal']),
+            'Blanket': len(blanket_info.get('blanket', ())),
             'External': len(blanket_info['external']),
             'Total': blanket_info.get('total_size', 0)
         }

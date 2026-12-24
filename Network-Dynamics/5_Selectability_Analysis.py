@@ -204,7 +204,7 @@ def analyze_simulation_results(simulation_files, output_dir: Path) -> list:
                 for node in range(n_nodes):
                     try:
                         # Get blanket for this node
-                        node_blanket = blankets.get(node, {'internal': set(), 'external': set()})
+                        node_blanket = blankets.get(node, {'internal': {node}, 'blanket': set(), 'external': set()})
                         
                         # Analyze node selectability
                         node_results[str(node)] = analyzer.analyze_node_selectability(

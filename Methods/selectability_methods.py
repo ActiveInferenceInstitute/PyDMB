@@ -73,7 +73,6 @@ from scipy.linalg import eigh
 from scipy.spatial.distance import pdist, squareform
 from scipy.stats import gaussian_kde
 from .information_theory.time_series import calculate_mi_timeseries
-from .information_theory.estimators import calculate_gaussian_te
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -409,7 +408,7 @@ class SelectabilityAnalyzer:
             
             # Get non-blanket nodes
             all_nodes = set(range(node_values.shape[1]))
-            blanket_nodes = blanket.get('internal', set()) | blanket.get('external', set())
+            blanket_nodes = set(blanket.get('blanket', set()))
             non_blanket = list(all_nodes - {node} - blanket_nodes)
             
             if not non_blanket:
@@ -853,7 +852,7 @@ class SelectabilityAnalyzer:
             Dict containing blanket analysis results
         """
         try:
-            blanket_nodes = list(blanket.get('internal', set()) | blanket.get('external', set()))
+            blanket_nodes = sorted(blanket.get('blanket', set()))
             if not blanket_nodes:
                 return {}
                 

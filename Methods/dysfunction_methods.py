@@ -190,7 +190,16 @@ def analyze_dysfunction_patterns(node_values: np.ndarray,
     try:
         # Get time series
         node_series = node_values[:, node]
-        blanket_series = np.mean(node_values[:, blanket['internal']], axis=1) if blanket['internal'] else np.zeros_like(node_series)
+        if not blanket['internal']:
+            # Nothing to compare with: only the node's own stability is defined
+            return {
+                'variance_ratio': 0.0,
+                'correlation': 0.0,
+                'stability': float(1.0 / (1.0 + np.var(np.diff(node_series)))),
+                'mean_response': 0.0,
+                'response_variability': 0.0
+            }
+        blanket_series = np.mean(node_values[:, blanket['internal']], axis=1)
         
         # Calculate basic metrics
         node_var = np.var(node_series)
@@ -208,7 +217,7 @@ def analyze_dysfunction_patterns(node_values: np.ndarray,
         for t in range(0, n_windows, step_size):
             window = node_values[t:t+window_size]
             node_change = np.std(window[:, node])
-            blanket_change = np.std(np.mean(window[:, blanket['internal']], axis=1)) if blanket['internal'] else 0
+            blanket_change = np.std(np.mean(window[:, blanket['internal']], axis=1))
             
             if blanket_change > 0:
                 response = node_change / blanket_change

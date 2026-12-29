@@ -114,10 +114,39 @@ def correlation_based_mi(x: np.ndarray, y: np.ndarray) -> float:
         logger.warning(f"Error in correlation_based_mi: {str(e)}")
         return 0.0
 
+def _continuous_radius(joint: np.ndarray, k: int) -> np.ndarray:
+    """Require a unique kth neighbour for the continuous strict-count estimators."""
+    # KDTree returns infinity for the extra successor when k is the last neighbour.
+    distances, _ = KDTree(joint).query(joint, k=k + 2, p=np.inf)
+    radius = distances[:, k]
+    if np.any(distances[:, 1] == 0):
+        raise ValueError("Zero neighbor distance in continuous data. Check for discrete labels.")
+    # Allow for roundoff introduced by rescaling the input coordinates.
+    neighbors = distances[:, [k - 1, k + 1]]
+    if np.any(np.isclose(neighbors, radius[:, None], rtol=8 * np.finfo(float).eps, atol=0)):
+        raise ValueError("Tied kth neighbor distance in continuous data.")
+    return radius
+
+
+def _graph_kraskov(x: np.ndarray, y: np.ndarray) -> float:
+    """Estimate in nats without converting unsupported input to a zero score."""
+    if np.all(x == x[0]) or np.all(y == y[0]):
+        return 0.0
+    k = 3
+    x, y = _scaled_columns(x), _scaled_columns(y)
+    radius = _continuous_radius(np.column_stack((x, y)), k)
+    nx_counts = _counts_closer_than(x, radius)
+    ny_counts = _counts_closer_than(y, radius)
+    estimate = digamma(k) + digamma(len(x)) - np.mean(digamma(nx_counts) + digamma(ny_counts))
+    return float(max(0.0, estimate))
+
+
 def calculate_mi_matrix(G: nx.Graph) -> dict:
     """Estimate MI in graph iteration order from aligned node 'value' series.
 
     Each node needs more than three observations for Kraskov (k=3).
+    Nonconstant pairs with duplicate joint samples or tied kth distances
+    raise ValueError. Use the discrete estimator for categorical series.
     Kraskov and bounded correlation scores are in nats, histograms in bits.
     """
     if not isinstance(G, nx.Graph) or len(G) < 2:
@@ -133,7 +162,7 @@ def calculate_mi_matrix(G: nx.Graph) -> dict:
 
     node_values = np.column_stack(series)
     return {
-        "kraskov": calculate_mi_matrix_from_values(node_values, kraskov_mi),
+        "kraskov": calculate_mi_matrix_from_values(node_values, _graph_kraskov),
         "histogram": calculate_mi_matrix_from_values(node_values, mutual_information_histogram),
         "correlation": calculate_mi_matrix_from_values(node_values, correlation_based_mi),
     }
@@ -859,18 +888,7 @@ def calculate_conditional_mutual_information(
             return 0.0
         x, y, z = (_scaled_columns(values) for values in (x, y, z))
         joint = np.column_stack((x, y, z))
-        # Query both sides of the kth distance. When k is the last neighbor,
-        # KDTree returns infinity for the extra (nonexistent) successor.
-        distances, _ = KDTree(joint).query(joint, k=k + 2, p=np.inf)
-        radius = distances[:, k]
-        # The kth radius can be positive despite duplicate joint observations.
-        if np.any(distances[:, 1] == 0):
-            raise ValueError("Zero neighbor distance in continuous data. Check for discrete labels.")
-        # Do not silently treat an entire shell as one boundary neighbor.
-        # Allow a few units of roundoff from rescaling the input coordinates.
-        neighbors = distances[:, [k - 1, k + 1]]
-        if np.any(np.isclose(neighbors, radius[:, None], rtol=8 * np.finfo(float).eps, atol=0)):
-            raise ValueError("Tied kth neighbor distance in continuous data.")
+        radius = _continuous_radius(joint, k)
         # As in transfer entropy, all strict marginal counts include the point itself.
         nz = _counts_closer_than(z, radius)
         nxz = _counts_closer_than(np.column_stack((x, z)), radius)

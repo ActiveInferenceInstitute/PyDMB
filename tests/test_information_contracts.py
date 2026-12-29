@@ -30,7 +30,8 @@ def test_values_summary_uses_each_pair_once_and_accepts_an_estimator():
 
 def test_graph_uses_complete_series_in_node_iteration_order():
     graph = nx.Graph()
-    x = np.arange(40, dtype=float)
+    # Preserve four samples per histogram bin without tied neighbour radii.
+    x = np.arange(40, dtype=float) + np.arange(40, dtype=float) ** 2 / 10000
     graph.add_node("last", value=x)
     graph.add_node("first", value=np.ones_like(x))
     graph.add_node("middle", value=x.copy())
@@ -89,6 +90,22 @@ def test_xor_has_one_bit_given_parity_and_zero_given_the_first_bit(force_valid):
 def test_cmi_preserves_integer_labels_with_float_conditioning_columns():
     x = np.array([2**54, 2**54, 2**54 + 1, 2**54 + 1], dtype=np.int64)
     assert mi.calculate_conditional_mutual_information(x, x, np.zeros(4)) == pytest.approx(math.log(2))
+
+
+@pytest.mark.parametrize(
+    ("x", "y", "message"),
+    [
+        ([0, 0, 1, 1], [0, 1, 0, 1], "Tied kth neighbor"),
+        ([0, 0, 1, 1], [0, 0, 1, 1], "Zero neighbor"),
+    ],
+)
+def test_graph_mi_refuses_ambiguous_continuous_estimates(x, y, message):
+    graph = nx.Graph()
+    graph.add_node(0, value=x)
+    graph.add_node(1, value=y)
+    for estimator in (mi.calculate_mi_matrix, mi.apply_all_MI_measures):
+        with pytest.raises(ValueError, match=message):
+            estimator(graph)
 
 
 def test_graph_mi_is_zero_for_a_constant_node_with_ties():

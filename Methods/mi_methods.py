@@ -4,14 +4,17 @@ matplotlib.use('Agg')  # Force non-interactive backend
 
 import numpy as np
 import logging
+from operator import index
 from pathlib import Path
-from typing import Dict, List
+from typing import Callable, Dict, List, Optional
 import matplotlib.pyplot as plt
 import seaborn as sns
 import networkx as nx
 from sklearn.feature_selection import mutual_info_regression
 from sklearn.metrics import mutual_info_score
-from .information_theory.estimators import kraskov_estimator
+from .information_theory.estimators import _counts_closer_than, _scaled_columns, kraskov_estimator
+from scipy.spatial import KDTree
+from scipy.special import digamma
 from scipy.stats import entropy
 import pandas as pd
 import math
@@ -26,15 +29,6 @@ logger = logging.getLogger(__name__)
 
 import logging
 logging.getLogger('matplotlib.font_manager').disabled = True
-
-def safe_call(func):
-    def wrapper(*args, **kwargs):
-        try:
-            return func(*args, **kwargs)
-        except Exception as e:
-            logging.error(f"Error in {func.__name__}: {e}")
-            return np.nan
-    return wrapper
 
 def safe_mi_calculation(func):
     def wrapper(*args, **kwargs):
@@ -58,7 +52,10 @@ def kraskov_mi(x: np.ndarray, y: np.ndarray, k: int = 3) -> float:
     Returns:
         float: Estimated mutual information
     """
-    return kraskov_estimator(np.ravel(x), np.ravel(y), k=k)
+    x, y = np.ravel(x), np.ravel(y)
+    if np.all(x == x[0]) or np.all(y == y[0]):
+        return 0.0
+    return kraskov_estimator(x, y, k=k)
 
 @safe_mi_calculation
 def mutual_information_histogram(x: np.ndarray, y: np.ndarray, bins: int = 10) -> float:
@@ -117,81 +114,74 @@ def correlation_based_mi(x: np.ndarray, y: np.ndarray) -> float:
         logger.warning(f"Error in correlation_based_mi: {str(e)}")
         return 0.0
 
-@safe_call
 def calculate_mi_matrix(G: nx.Graph) -> dict:
-    if not isinstance(G, nx.Graph):
-        logger.error("Input is not a NetworkX Graph")
-        return {}
-    nodes = list(G.nodes())
-    n = len(nodes)
-    mi_matrices = {
-        'kraskov': np.zeros((n, n)),
-        'histogram': np.zeros((n, n)),
-        'correlation': np.zeros((n, n))
+    """Estimate MI in graph iteration order from aligned node 'value' series.
+
+    Each node needs more than three observations for Kraskov (k=3).
+    Kraskov and bounded correlation scores are in nats, histograms in bits.
+    """
+    if not isinstance(G, nx.Graph) or len(G) < 2:
+        raise ValueError("MI requires a NetworkX graph with at least two nodes")
+    series = []
+    for node, attributes in G.nodes(data=True):
+        values = np.asarray(attributes.get("value"))
+        if values.ndim != 1 or len(values) <= 3:
+            raise ValueError(f"Node {node!r} needs a 1D 'value' series of at least 4 samples")
+        if series and len(values) != len(series[0]):
+            raise ValueError("Node 'value' series must have equal lengths")
+        series.append(values)
+
+    node_values = np.column_stack(series)
+    return {
+        "kraskov": calculate_mi_matrix_from_values(node_values, kraskov_mi),
+        "histogram": calculate_mi_matrix_from_values(node_values, mutual_information_histogram),
+        "correlation": calculate_mi_matrix_from_values(node_values, correlation_based_mi),
     }
 
-    for i in range(n):
-        for j in range(i + 1, n):
-            x = np.array([G.nodes[nodes[i]]['value']])
-            y = np.array([G.nodes[nodes[j]]['value']])
-            
-            mi_matrices['kraskov'][i, j] = mi_matrices['kraskov'][j, i] = kraskov_mi(x, y)
-            mi_matrices['histogram'][i, j] = mi_matrices['histogram'][j, i] = mutual_information_histogram(x, y)
-            mi_matrices['correlation'][i, j] = mi_matrices['correlation'][j, i] = correlation_based_mi(x, y)
 
-    return mi_matrices
-
-@safe_call
 def apply_all_MI_measures(G: nx.Graph) -> dict:
-    mi_matrices = calculate_mi_matrix(G)
-    results = {}
-    for method, matrix in mi_matrices.items():
-        mean_mi = np.mean(matrix[np.triu_indices_from(matrix, k=1)])
-        results[f"{method}_mi"] = float(mean_mi)
-    return results
-
-def calculate_mi_matrix_from_values(node_values: np.ndarray, mi_func: callable) -> np.ndarray:
-    """
-    Calculate the mutual information matrix for all pairs of nodes using the specified MI function.
-    
-    Args:
-    node_values (np.ndarray): Array of shape (n_timesteps, n_nodes) containing node values over time.
-    mi_func (callable): Function to calculate mutual information between two arrays.
-    
-    Returns:
-    np.ndarray: Mutual information matrix of shape (n_nodes, n_nodes).
-    """
-    n_nodes = node_values.shape[1]
-    mi_matrix = np.zeros((n_nodes, n_nodes))
-    
-    for i in range(n_nodes):
-        for j in range(i+1, n_nodes):
-            mi = mi_func(node_values[:, i], node_values[:, j])
-            mi_matrix[i, j] = mi
-            mi_matrix[j, i] = mi
-    
-    return mi_matrix
-
-def apply_all_MI_measures_from_values(node_values: np.ndarray) -> dict:
-    """
-    Apply all mutual information measures to the node values.
-    
-    Args:
-    node_values (np.array): Array of shape (n_timesteps, n_nodes) containing node values over time.
-    
-    Returns:
-    dict: Dictionary containing various MI-based measures.
-    """
-    mi_matrix = calculate_mi_matrix_from_values(node_values)
-    
-    measures = {
-        'average_mi': np.mean(mi_matrix),
-        'max_mi': np.max(mi_matrix),
-        'min_mi': np.min(mi_matrix[mi_matrix > 0]),  # Exclude zero values
-        'mi_matrix': mi_matrix
+    """Average each graph estimator over unordered pairs of distinct nodes."""
+    return {
+        f"{method}_mi": float(np.mean(matrix[np.triu_indices_from(matrix, k=1)]))
+        for method, matrix in calculate_mi_matrix(G).items()
     }
-    
-    return measures
+
+
+def calculate_mi_matrix_from_values(
+    node_values: np.ndarray,
+    mi_func: Optional[Callable[[np.ndarray, np.ndarray], float]] = None,
+) -> np.ndarray:
+    """Symmetric MI matrix for samples by nodes, using estimate_mutual_information by default."""
+    values = np.asarray(node_values)
+    if values.ndim != 2 or min(values.shape) < 2:
+        raise ValueError("MI requires a 2D array with at least two samples and two nodes")
+    if values.dtype.kind not in "biuf" or not np.isfinite(values).all():
+        raise ValueError("Node values must be finite real numbers")
+    if mi_func is None:
+        mi_func = estimate_mutual_information
+    n_nodes = values.shape[1]
+    matrix = np.zeros((n_nodes, n_nodes))
+    for i in range(n_nodes):
+        for j in range(i + 1, n_nodes):
+            matrix[i, j] = matrix[j, i] = mi_func(values[:, i], values[:, j])
+    return matrix
+
+
+def apply_all_MI_measures_from_values(
+    node_values: np.ndarray,
+    mi_func: Optional[Callable[[np.ndarray, np.ndarray], float]] = None,
+) -> dict:
+    """Summarize distinct pairs, reporting zero when no positive minimum exists."""
+    matrix = calculate_mi_matrix_from_values(node_values, mi_func)
+    pairs = matrix[np.triu_indices_from(matrix, k=1)]
+    positive = pairs[pairs > 0]
+    return {
+        "average_mi": float(pairs.mean()),
+        "max_mi": float(pairs.max()),
+        "min_mi": float(positive.min()) if positive.size else 0.0,
+        "mi_matrix": matrix,
+    }
+
 
 def plot_mi_timeseries(mi_scores: np.ndarray, output_path: Path, title: str = None) -> None:
     """Plot MI timeseries with proper error handling."""
@@ -822,36 +812,74 @@ def get_node_states(node_states: np.ndarray, node: int, blanket: List[int]) -> D
         "external_nodes": external_nodes
     }
 
-def calculate_conditional_mutual_information(X: np.ndarray, 
-                                          Y: np.ndarray, 
-                                          Z: np.ndarray,
-                                          force_valid: bool = True) -> float:
+def calculate_conditional_mutual_information(
+    X: np.ndarray, Y: np.ndarray, Z: np.ndarray, force_valid: bool = True,
+    *, method: str = "auto", k: int = 3,
+) -> float:
+    """Estimate I(X;Y|Z) in nats, keeping each observation on one row.
+
+    Each variable may have one or several columns. Auto uses empirical counts
+    for integer-valued labels and the Frenzel-Pompe nearest-neighbor estimator
+    otherwise. Choose "discrete" or "ksg" explicitly to override that choice.
+    The continuous model requires distinct joint samples and an unambiguous
+    kth joint-neighbor distance for each observation. force_valid clips
+    negative finite-sample estimates at zero. Invalid inputs always raise.
     """
-    Calculate conditional mutual information I(X;Y|Z).
-    
-    Args:
-        X: First variable array
-        Y: Second variable array
-        Z: Conditioning variable array
-        force_valid: If True, ensure a valid MI value is returned
-        
-    Returns:
-        float: Conditional mutual information value
-    """
-    try:
-        # Calculate I(X;Y|Z) = I(X;Y,Z) - I(X;Z)
-        joint_yz = np.column_stack([Y, Z])
-        
-        mi_xyz = calculate_mutual_information(X, joint_yz, force_valid=force_valid)
-        mi_xz = calculate_mutual_information(X, Z, force_valid=force_valid)
-        
-        cmi = max(0.0, mi_xyz - mi_xz)  # Ensure non-negative
-        
-        return float(cmi)
-        
-    except Exception as e:
-        logger.error(f"Error calculating conditional mutual information: {str(e)}")
-        return 0.0 if force_valid else np.nan
+    x, y, z = (np.asarray(values) for values in (X, Y, Z))
+    for values in (x, y, z):
+        if values.ndim not in (1, 2) or not values.size:
+            raise ValueError("Each variable needs a nonempty 1D series or 2D sample matrix")
+        if values.dtype.kind not in "biuf" or not np.isfinite(values).all():
+            raise ValueError("X, Y and Z must be finite real values")
+    if len(x) < 2 or not len(x) == len(y) == len(z):
+        raise ValueError("X, Y and Z require at least two aligned samples")
+    if method == "auto":
+        discrete = all(a.dtype.kind != "f" or np.all(a == np.trunc(a)) for a in (x, y, z))
+        method = "discrete" if discrete else "ksg"
+
+    if method == "discrete":
+        # Encode each variable before stacking so a floating-point Z cannot
+        # round distinct integer labels in X or Y to the same value.
+        x, y, z = (np.unique(a, axis=0, return_inverse=True)[1].ravel() for a in (x, y, z))
+
+        def counts(*variables):
+            _, index, frequency = np.unique(
+                np.column_stack(variables), axis=0, return_inverse=True, return_counts=True
+            )
+            return frequency[index.ravel()].astype(float)
+
+        # Average log[p(x,y,z)p(z) / (p(x,z)p(y,z))] over observed rows only.
+        ratio = counts(x, y, z) * counts(z) / (counts(x, z) * counts(y, z))
+        estimate = np.mean(np.log(ratio))
+    elif method == "ksg":
+        if isinstance(k, (bool, np.bool_)) or not isinstance(k, (int, np.integer)) or not 1 <= k < len(x):
+            raise ValueError("k must be a positive integer smaller than the sample count")
+        k = int(k)
+        if np.all(x == x[0]) or np.all(y == y[0]):
+            return 0.0
+        x, y, z = (_scaled_columns(values) for values in (x, y, z))
+        joint = np.column_stack((x, y, z))
+        # Query both sides of the kth distance. When k is the last neighbor,
+        # KDTree returns infinity for the extra (nonexistent) successor.
+        distances, _ = KDTree(joint).query(joint, k=k + 2, p=np.inf)
+        radius = distances[:, k]
+        # The kth radius can be positive despite duplicate joint observations.
+        if np.any(distances[:, 1] == 0):
+            raise ValueError("Zero neighbor distance in continuous data. Check for discrete labels.")
+        # Do not silently treat an entire shell as one boundary neighbor.
+        # Allow a few units of roundoff from rescaling the input coordinates.
+        neighbors = distances[:, [k - 1, k + 1]]
+        if np.any(np.isclose(neighbors, radius[:, None], rtol=8 * np.finfo(float).eps, atol=0)):
+            raise ValueError("Tied kth neighbor distance in continuous data.")
+        # As in transfer entropy, all strict marginal counts include the point itself.
+        nz = _counts_closer_than(z, radius)
+        nxz = _counts_closer_than(np.column_stack((x, z)), radius)
+        nyz = _counts_closer_than(np.column_stack((y, z)), radius)
+        estimate = digamma(k) + np.mean(digamma(nz) - digamma(nxz) - digamma(nyz))
+    else:
+        raise ValueError("method must be 'auto', 'discrete' or 'ksg'")
+    return float(max(0.0, estimate) if force_valid else estimate)
+
 
 def save_analysis_results(results: Dict, output_dir: Path, prefix: str = "") -> None:
     """Save analysis results in JSON format with consistent structure."""
@@ -1177,6 +1205,8 @@ def plot_mi_network(mi_scores: np.ndarray,
     """Create network visualization with MI-weighted edges."""
     try:
         G = nx.from_numpy_array(graph_matrix)
+        # The producer includes self-connections, but MI has no diagonal columns.
+        G.remove_edges_from(list(nx.selfloop_edges(G)))
         pos = nx.spring_layout(G)
         
         # Calculate edge weights from MI
@@ -1190,9 +1220,9 @@ def plot_mi_network(mi_scores: np.ndarray,
             edge_weights.append(weight)
             
         # Normalize weights for visualization
-        if edge_weights:
-            max_weight = max(edge_weights)
-            edge_weights = [w/max_weight for w in edge_weights]
+        max_weight = max(edge_weights, default=0)
+        if max_weight > 0:
+            edge_weights = [w / max_weight for w in edge_weights]
             
         plt.figure(figsize=(12, 12))
         nx.draw(G, pos,
@@ -1213,10 +1243,15 @@ def plot_mi_network(mi_scores: np.ndarray,
         logger.error(f"Error plotting MI network: {str(e)}")
 
 def get_pair_index(i: int, j: int, n_nodes: int) -> int:
-    """Get the index for a node pair in the MI scores array."""
+    """Column for an unordered pair in calculate_mi_timeseries upper-triangle order."""
+    # Use Python integers for the triangular number, even for NumPy indices.
+    i, j, n_nodes = index(i), index(j), index(n_nodes)
     if i > j:
         i, j = j, i
-    return i * (n_nodes - 1) + j - (i + 1)
+    if not 0 <= i < j < n_nodes:
+        raise ValueError("MI requires distinct node indices in range")
+    # Sum the lengths of the i preceding rows, then add the within-row offset.
+    return i * (2 * n_nodes - i - 1) // 2 + j - i - 1
 
 def calculate_node_mi_stats(mi_scores: np.ndarray, 
                           graph_matrix: np.ndarray) -> Dict:

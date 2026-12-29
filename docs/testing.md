@@ -24,7 +24,8 @@ PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg MPLCONFIGDIR="$pydmb_test_scratch/matpl
   tests/test_blanket_information.py tests/test_pipeline_estimates.py \
   tests/test_temporal_admission.py tests/test_landscape_artifacts.py \
   tests/test_selectability_support.py tests/test_release_manifests.py \
-  tests/test_information_estimators.py
+  tests/test_information_estimators.py tests/test_information_contracts.py \
+  tests/test_simulation_contracts.py
 ```
 
 The bounded engineering selection passed on 2026-11-13 under Python 3.14.10.
@@ -56,6 +57,14 @@ performance, or release readiness. Full CI/task integration remains open.
 transfer entropy against closed forms for linear Gaussian data, and checks that
 stages 3 to 5 use each node's blanket and never the node itself. It covers known
 answers only; real simulation data are short and autocorrelated.
+
+The paired information tests check binned conditional entropy in bits,
+conditional mutual information in nats (discrete XOR and continuous Gaussian
+examples), graph time series, pair indexing and disconnected blanket overlap.
+The simulation tests round-trip the stage 1 JSON writer, separate topology
+replay from Gaussian noise with final-state adaptation disabled, and use one
+three-trial setting per network to check stage 6 comparison files. These small
+cases do not establish calibration for short, autocorrelated trajectories.
 
 Formula docstrings now use raw strings without changing their mathematics.
 Compilation alone is not import, runtime, or scientific proof.

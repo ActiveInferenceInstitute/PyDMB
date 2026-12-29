@@ -221,40 +221,32 @@ class MarkovBlanket:
             logger.error(f"Error getting blanket subgraph for node {node}: {str(e)}")
             return nx.Graph()  # Return empty graph on error
             
-    def get_blanket_relationships(self) -> Dict[int, Dict[int, Dict[str, float]]]:
+    def get_blanket_relationships(self) -> Dict[int, Dict[int, Dict[str, Optional[float]]]]:
+        """Compare blanket memberships and measure distance between focal nodes.
+
+        The overlap ratio is the intersection size divided by the union size,
+        defined here as zero for two empty blankets. Disconnected focal nodes
+        have distance None so their relationship can be serialized as JSON.
         """
-        Analyze relationships between different Markov blankets.
-        
-        Returns:
-            Dict[int, Dict[int, Dict[str, float]]]: Dictionary containing pairwise blanket relationships with metrics:
-                - overlap: Number of shared nodes
-                - overlap_ratio: Ratio of shared nodes to total nodes
-                - distance: Shortest path length between blankets
-        """
-        try:
-            blankets = self.get_all_blankets()
-            relationships: Dict[int, Dict[int, Dict[str, float]]] = {}
-            
-            for node1 in blankets:
-                relationships[node1] = {}
-                blanket1 = set(blankets[node1]['internal']) | set(blankets[node1]['external'])
-                
-                for node2 in blankets:
-                    if node1 != node2:
-                        blanket2 = set(blankets[node2]['internal']) | set(blankets[node2]['external'])
-                        overlap = len(blanket1 & blanket2)
-                        
-                        relationships[node1][node2] = {
-                            'overlap': float(overlap),
-                            'overlap_ratio': float(overlap / len(blanket1 | blanket2)),
-                            'distance': float(nx.shortest_path_length(self.graph, node1, node2))
-                        }
-                        
-            return relationships
-            
-        except Exception as e:
-            logger.error(f"Error analyzing blanket relationships: {str(e)}")
-            return {}
+        blankets = self.get_all_blankets()
+        relationships = {}
+        for node1, partition1 in blankets.items():
+            distances = nx.single_source_shortest_path_length(self.graph, node1)
+            blanket1 = partition1['blanket']
+            relationships[node1] = {}
+            for node2, partition2 in blankets.items():
+                if node1 == node2:
+                    continue
+                blanket2 = partition2['blanket']
+                overlap = len(blanket1 & blanket2)
+                union = len(blanket1 | blanket2)
+                relationships[node1][node2] = {
+                    'overlap': float(overlap),
+                    'overlap_ratio': overlap / union if union else 0.0,
+                    'distance': float(distances[node2]) if node2 in distances else None,
+                }
+        return relationships
+
 
 def _blanket_members(node: int, blanket: Union[Dict[str, Set[int]], List[int], Set[int]]) -> List[int]:
     """Return the sorted blanket nodes of a partition (or plain collection), without the focal node."""

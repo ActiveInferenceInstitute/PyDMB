@@ -50,45 +50,47 @@ def load_and_validate_data(file_path: Path) -> Tuple[np.ndarray, np.ndarray, Dic
         logger.error(f"Error loading data from {file_path}: {str(e)}")
         raise 
 
+
 def extract_simulation_params(file_path: Path) -> Dict[str, Any]:
+    """Read stage 1 metadata, with legacy fields and a p/n filename fallback.
+
+    Explicit values take precedence over a potentially rounded or renamed
+    file. Timing and seed fields are optional, since stage 1 records only p
+    and n. Both historical names for the burn-in are returned.
     """
-    Extract simulation parameters from file path and contents.
-    
-    Args:
-        file_path (Path): Path to simulation results file
-        
-    Returns:
-        Dict containing simulation parameters
-    """
-    try:
-        # First try to get parameters from filename
-        match = re.search(r'p([\d.]+)_n(\d+)', file_path.stem)
-        params = {}
-        
+    file_path = Path(file_path)
+    with file_path.open(encoding="utf-8") as handle:
+        data = json.load(handle)
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected a simulation object in {file_path}")
+    params = data.get("params", {})
+    legacy = data.get("simulation_params", {})
+    if not isinstance(params, dict) or not isinstance(legacy, dict):
+        raise ValueError(f"Expected parameter objects in {file_path}")
+
+    p = params.get("p", data.get("connectivity_fraction"))
+    n = params.get("n", data.get("node_count"))
+    if p is None or n is None:
+        match = re.search(r"(?:^|_)p(\d+(?:\.\d+)?|\.\d+)_n(\d+)(?:_|$)", file_path.stem)
         if match:
-            params['p'] = float(match.group(1))
-            params['n'] = int(match.group(2))
-        
-        # Load file to get additional parameters
-        with open(file_path, 'r') as f:
-            data = json.load(f)
-            
-        # Update with file contents
-        params.update({
-            'p': data.get('connectivity_fraction', params.get('p')),
-            'n': data.get('node_count', params.get('n')),
-            'burn_in_steps': data.get('simulation_params', {}).get('burn_in_steps', 0),
-            'total_steps': data.get('simulation_params', {}).get('total_steps', 0),
-            'analysis_steps': data.get('simulation_params', {}).get('actual_steps', 0),
-            'seed': data.get('simulation_params', {}).get('seed', None)
-        })
-        
-        # Validate required parameters
-        if 'p' not in params or 'n' not in params:
-            raise ValueError(f"Could not extract p and n parameters from {file_path}")
-            
-        return params
-        
-    except Exception as e:
-        logger.error(f"Error extracting parameters from {file_path}: {str(e)}")
-        raise
+            if p is None:
+                p = float(match.group(1))
+            if n is None:
+                n = int(match.group(2))
+
+    if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 <= p <= 1:
+        raise ValueError(f"Expected a probability p in [0, 1] in {file_path}")
+    if isinstance(n, bool) or not isinstance(n, int) or n <= 0:
+        raise ValueError(f"Expected a positive integer node count n in {file_path}")
+
+    timing = {**legacy, **params}
+    burn_in = params.get("burn_in_steps", params.get("burn_in", legacy.get("burn_in_steps")))
+    return {
+        "p": p,
+        "n": n,
+        "burn_in": burn_in,
+        "burn_in_steps": burn_in,
+        "total_steps": timing.get("total_steps"),
+        "analysis_steps": timing.get("analysis_steps", timing.get("actual_steps")),
+        "seed": timing.get("seed"),
+    }

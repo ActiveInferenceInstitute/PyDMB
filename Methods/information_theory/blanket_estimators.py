@@ -4,7 +4,6 @@ from scipy.special import digamma
 import logging
 from typing import Dict, List, Tuple, Optional
 from scipy.spatial import KDTree as cKDTree
-from sklearn.preprocessing import KBinsDiscretizer
 from .estimators import calculate_gaussian_te
 
 logger = logging.getLogger(__name__)
@@ -249,42 +248,52 @@ def calculate_mi_timeseries(data: np.ndarray, window_size: int = 20) -> np.ndarr
         logger.error(f"Error calculating MI time series: {str(e)}")
         return np.zeros(len(data))
 
+def _entropy_series(data: np.ndarray, bins: int) -> np.ndarray:
+    """Validate a scalar observation per sample before uniform binning."""
+    values = np.asarray(data)
+    if values.ndim != 1 or not values.size:
+        raise ValueError("Entropy requires a nonempty 1D series")
+    if values.dtype.kind not in "biuf" or not np.isfinite(values).all():
+        raise ValueError("Entropy requires finite real values")
+    if isinstance(bins, (bool, np.bool_)) or not isinstance(bins, (int, np.integer)) or bins < 2:
+        raise ValueError("bins must be an integer of at least 2")
+    if values.dtype.kind in "iu":
+        # Form equal-width bin IDs in Python integers. Subtracting or converting
+        # large labels in a fixed-width dtype can change their bin membership.
+        low, high = int(values.min()), int(values.max())
+        if low == high:
+            return np.zeros(len(values))
+        width = high - low
+        count = int(bins)
+        return np.fromiter(
+            (min(count - 1, (int(v) - low) * count // width) for v in values),
+            dtype=float,
+            count=len(values),
+        )
+    return values.astype(float, copy=False)
+
+
+def _entropy_bits(counts: np.ndarray) -> float:
+    probabilities = counts[counts > 0] / counts.sum()
+    return float(-np.sum(probabilities * np.log2(probabilities)))
+
+
 def calculate_entropy(data: np.ndarray, bins: int = 10) -> float:
-    """Calculate Shannon entropy of data."""
-    try:
-        # Preprocess data
-        data = data.reshape(-1, 1)
-        if len(data) < 2:
-            return 0.0
-            
-        # Create discretizer
-        kbd = KBinsDiscretizer(n_bins=bins, encode='ordinal', strategy='uniform')
-        
-        # Discretize data
-        data_disc = kbd.fit_transform(data)
-        
-        # Calculate probabilities
-        unique, counts = np.unique(data_disc, return_counts=True)
-        probs = counts / len(data_disc)
-        
-        # Calculate entropy
-        entropy = -np.sum(probs * np.log2(probs + 1e-10))
-        
-        return float(max(0.0, entropy))
-        
-    except Exception as e:
-        logger.error(f"Error calculating entropy: {str(e)}")
-        return 0.0
+    """Shannon entropy in bits of one uniformly binned scalar series."""
+    data = _entropy_series(data, bins)
+    counts, _ = np.histogram(data, bins=bins)
+    return _entropy_bits(counts)
+
 
 def calculate_conditional_entropy(x: np.ndarray, y: np.ndarray, bins: int = 10) -> float:
-    """Calculate conditional entropy H(X|Y)."""
-    try:
-        joint_entropy = calculate_entropy(np.column_stack([x, y]), bins)
-        y_entropy = calculate_entropy(y, bins)
-        return max(0.0, joint_entropy - y_entropy)
-    except Exception as e:
-        logger.error(f"Error calculating conditional entropy: {str(e)}")
-        return 0.0 
+    """Estimate H(X|Y) in bits from aligned samples and equal-width bins per axis."""
+    x, y = _entropy_series(x, bins), _entropy_series(y, bins)
+    if len(x) != len(y):
+        raise ValueError("X and Y must have the same number of samples")
+    joint, _, _ = np.histogram2d(x, y, bins=bins)
+    # Derive both terms from the same observations and the same Y bin edges.
+    return max(0.0, _entropy_bits(joint) - _entropy_bits(joint.sum(axis=0)))
+
 
 def calculate_transfer_entropy(source: np.ndarray, 
                              target: np.ndarray,

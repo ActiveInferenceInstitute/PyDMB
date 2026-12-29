@@ -97,6 +97,8 @@ def test_cmi_preserves_integer_labels_with_float_conditioning_columns():
     [
         ([0, 0, 1, 1], [0, 1, 0, 1], "Tied kth neighbor"),
         ([0, 0, 1, 1], [0, 0, 1, 1], "Zero neighbor"),
+        (2**54 + np.array([0, 0, 1, 1]), [0., 0., 1., 1.], "Zero neighbor"),
+        (1000 + np.array([0., 0.5, 1., 2.]), [0., 0.5, 1., 2.], "Tied kth neighbor"),
     ],
 )
 def test_graph_mi_refuses_ambiguous_continuous_estimates(x, y, message):
@@ -137,6 +139,37 @@ def test_equal_width_integer_bins_preserve_translated_midpoints():
         x = values + offset
         assert calculate_entropy(x, bins=2) == pytest.approx(1.0)
         assert calculate_conditional_entropy(x, np.ones(4), bins=2) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("method", ["auto", "ksg"])
+def test_translations_preserve_strict_marginal_counts_and_ties(method):
+    z = np.array([0., 0.5, 1.5, 3.5])
+    x = z + 7
+    cmi = mi.calculate_conditional_mutual_information
+    assert cmi(x, x, z, method=method, force_valid=False) == pytest.approx(0)
+    tied = 1000 + np.array([0., 0.5, 1., 2.])
+    with pytest.raises(ValueError, match="Tied kth neighbor"):
+        cmi(tied, tied, tied, method=method)
+
+
+def test_graph_mi_preserves_translated_and_mixed_dtype_coordinates():
+    z = np.array([0., 0.5, 1.5, 3.5])
+    for x in (z, z + 7, 2**54 + np.array([0, 1, 3, 7])):
+        graph = nx.Graph()
+        graph.add_node(0, value=x)
+        graph.add_node(1, value=z)
+        assert mi.calculate_mi_matrix(graph)["kraskov"][0, 1] == pytest.approx(1 / 3)
+
+
+def test_float_bin_edges_preserve_offsets_and_samples_straddling_a_midpoint():
+    limit = np.finfo(float).max
+    for x in (
+        2**53 + np.array([0., 4., 6., 10.]),
+        np.array([-limit, -1e307, 1e307, limit]),
+        np.array([-1., -(2.0**-55), 2.0**-55, 1.]),
+    ):
+        assert calculate_entropy(x, bins=2) == pytest.approx(1)
+        assert calculate_conditional_entropy(x, np.ones(4), bins=2) == pytest.approx(1)
 
 
 def test_continuous_cmi_matches_strict_neighbor_counts():

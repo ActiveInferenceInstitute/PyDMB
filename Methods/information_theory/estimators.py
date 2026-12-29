@@ -8,6 +8,24 @@ from sklearn.preprocessing import KBinsDiscretizer
 
 logger = logging.getLogger(__name__)
 
+
+def _centered_columns(values: np.ndarray) -> np.ndarray:
+    """Translate each finite column to zero before mixing dtypes or measuring it."""
+    values = np.asarray(values)
+    if values.dtype.kind not in "biuf" or not np.isfinite(values).all():
+        raise ValueError("Expected finite real samples")
+    if values.dtype.kind in "iu":
+        # Subtract as Python integers so even the full signed range is safe.
+        exact = values.astype(object)
+        return (exact - exact.min(axis=0)).astype(float)
+    # Scale by an exact power of two first. This keeps the span finite even
+    # for opposite extremes and avoids squaring subnormal values in std().
+    real = values.astype(np.result_type(values.dtype, np.float64), copy=False)
+    _, exponent = np.frexp(np.max(np.abs(real), axis=0))
+    scaled = np.ldexp(real, -exponent)
+    return (scaled - scaled.min(axis=0)).astype(float, copy=False)
+
+
 def _scaled_columns(values: np.ndarray) -> np.ndarray:
     """Return samples as rows, with each non-constant column scaled to unit deviation."""
     values = np.asarray(values, dtype=np.float64)
@@ -467,4 +485,4 @@ def compare_estimators(x: np.ndarray, y: np.ndarray, k: int = 3,
         
     except Exception as e:
         logger.error(f"Error comparing estimators: {str(e)}")
-        return {'kraskov': 0.0, 'gaussian': 0.0, 'binned': 0.0} 
+        return {'kraskov': 0.0, 'gaussian': 0.0, 'binned': 0.0}

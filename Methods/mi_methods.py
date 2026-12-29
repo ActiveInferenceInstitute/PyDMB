@@ -12,7 +12,9 @@ import seaborn as sns
 import networkx as nx
 from sklearn.feature_selection import mutual_info_regression
 from sklearn.metrics import mutual_info_score
-from .information_theory.estimators import _counts_closer_than, _scaled_columns, kraskov_estimator
+from .information_theory.estimators import (
+    _centered_columns, _counts_closer_than, _scaled_columns, kraskov_estimator,
+)
 from scipy.spatial import KDTree
 from scipy.special import digamma
 from scipy.stats import entropy
@@ -123,9 +125,12 @@ def _continuous_radius(joint: np.ndarray, k: int) -> np.ndarray:
         raise ValueError("Zero neighbor distance in continuous data. Check for discrete labels.")
     # Allow for roundoff introduced by rescaling the input coordinates.
     neighbors = distances[:, [k - 1, k + 1]]
-    if np.any(np.isclose(neighbors, radius[:, None], rtol=8 * np.finfo(float).eps, atol=0)):
+    tolerance = 8 * np.finfo(float).eps
+    if np.any(np.isclose(neighbors, radius[:, None], rtol=tolerance, atol=0)):
         raise ValueError("Tied kth neighbor distance in continuous data.")
-    return radius
+    # A marginal distance within the same rounding band is on the boundary,
+    # even when its last bit is smaller than the joint distance.
+    return radius * (1 - tolerance)
 
 
 def _graph_kraskov(x: np.ndarray, y: np.ndarray) -> float:
@@ -158,7 +163,9 @@ def calculate_mi_matrix(G: nx.Graph) -> dict:
             raise ValueError(f"Node {node!r} needs a 1D 'value' series of at least 4 samples")
         if series and len(values) != len(series[0]):
             raise ValueError("Node 'value' series must have equal lengths")
-        series.append(values)
+        # Preserve small differences between integer samples before a float
+        # column from another node can promote the entire matrix.
+        series.append(_centered_columns(values))
 
     node_values = np.column_stack(series)
     return {
@@ -886,7 +893,7 @@ def calculate_conditional_mutual_information(
         k = int(k)
         if np.all(x == x[0]) or np.all(y == y[0]):
             return 0.0
-        x, y, z = (_scaled_columns(values) for values in (x, y, z))
+        x, y, z = (_scaled_columns(_centered_columns(values)) for values in (x, y, z))
         joint = np.column_stack((x, y, z))
         radius = _continuous_radius(joint, k)
         # As in transfer entropy, all strict marginal counts include the point itself.

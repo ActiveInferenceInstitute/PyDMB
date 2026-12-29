@@ -1,4 +1,6 @@
 """Specialized estimators for Markov blanket analysis."""
+from fractions import Fraction
+
 import numpy as np
 from scipy.special import digamma
 import logging
@@ -257,20 +259,24 @@ def _entropy_series(data: np.ndarray, bins: int) -> np.ndarray:
         raise ValueError("Entropy requires finite real values")
     if isinstance(bins, (bool, np.bool_)) or not isinstance(bins, (int, np.integer)) or bins < 2:
         raise ValueError("bins must be an integer of at least 2")
-    if values.dtype.kind in "iu":
-        # Form equal-width bin IDs in Python integers. Subtracting or converting
-        # large labels in a fixed-width dtype can change their bin membership.
-        low, high = int(values.min()), int(values.max())
-        if low == high:
-            return np.zeros(len(values))
-        width = high - low
-        count = int(bins)
-        return np.fromiter(
-            (min(count - 1, (int(v) - low) * count // width) for v in values),
-            dtype=float,
-            count=len(values),
-        )
-    return values.astype(float, copy=False)
+
+    def exact(value):
+        # Preserve both sides of a bin edge, even if subtracting the minimum
+        # would round two different samples onto the same float.
+        if isinstance(value, np.floating):
+            return Fraction(*value.as_integer_ratio())
+        return int(value)
+
+    low, high = exact(values.min()), exact(values.max())
+    if low == high:
+        return np.zeros(len(values), dtype=np.intp)
+    width = high - low
+    count = int(bins)
+    return np.fromiter(
+        (min(count - 1, (exact(v) - low) * count // width) for v in values),
+        dtype=np.intp,
+        count=len(values),
+    )
 
 
 def _entropy_bits(counts: np.ndarray) -> float:
@@ -281,7 +287,7 @@ def _entropy_bits(counts: np.ndarray) -> float:
 def calculate_entropy(data: np.ndarray, bins: int = 10) -> float:
     """Shannon entropy in bits of one uniformly binned scalar series."""
     data = _entropy_series(data, bins)
-    counts, _ = np.histogram(data, bins=bins)
+    _, counts = np.unique(data, return_counts=True)
     return _entropy_bits(counts)
 
 
@@ -290,9 +296,9 @@ def calculate_conditional_entropy(x: np.ndarray, y: np.ndarray, bins: int = 10) 
     x, y = _entropy_series(x, bins), _entropy_series(y, bins)
     if len(x) != len(y):
         raise ValueError("X and Y must have the same number of samples")
-    joint, _, _ = np.histogram2d(x, y, bins=bins)
-    # Derive both terms from the same observations and the same Y bin edges.
-    return max(0.0, _entropy_bits(joint) - _entropy_bits(joint.sum(axis=0)))
+    _, joint = np.unique(np.column_stack((x, y)), axis=0, return_counts=True)
+    _, marginal = np.unique(y, return_counts=True)
+    return max(0.0, _entropy_bits(joint) - _entropy_bits(marginal))
 
 
 def calculate_transfer_entropy(source: np.ndarray, 
@@ -324,4 +330,4 @@ def calculate_transfer_entropy(source: np.ndarray,
         
     except Exception as e:
         logger.error(f"Error calculating transfer entropy: {str(e)}")
-        return 0.0 
+        return 0.0

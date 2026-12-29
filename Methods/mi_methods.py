@@ -123,14 +123,18 @@ def _continuous_radius(joint: np.ndarray, k: int) -> np.ndarray:
     radius = distances[:, k]
     if np.any(distances[:, 1] == 0):
         raise ValueError("Zero neighbor distance in continuous data. Check for discrete labels.")
-    # Allow for roundoff introduced by rescaling the input coordinates.
+    # Rounding the standardized coordinates happens before subtraction.
+    # For any point on the boundary, the magnitude of each coordinate is
+    # bounded by the query's max norm plus the max-norm radius. Use this
+    # local scale for both the rank and the strict marginal counts.
     neighbors = distances[:, [k - 1, k + 1]]
-    tolerance = 8 * np.finfo(float).eps
-    if np.any(np.isclose(neighbors, radius[:, None], rtol=tolerance, atol=0)):
+    scale = np.max(np.abs(joint), axis=1) + radius
+    tolerance = 8 * np.finfo(float).eps * scale
+    if np.any(np.abs(neighbors - radius[:, None]) <= tolerance[:, None]):
         raise ValueError("Tied kth neighbor distance in continuous data.")
     # A marginal distance within the same rounding band is on the boundary,
     # even when its last bit is smaller than the joint distance.
-    return radius * (1 - tolerance)
+    return radius - tolerance
 
 
 def _graph_kraskov(x: np.ndarray, y: np.ndarray) -> float:

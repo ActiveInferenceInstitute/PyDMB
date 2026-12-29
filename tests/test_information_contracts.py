@@ -152,6 +152,27 @@ def test_translations_preserve_strict_marginal_counts_and_ties(method):
         cmi(tied, tied, tied, method=method)
 
 
+@pytest.mark.parametrize("method", ["auto", "ksg"])
+def test_reflected_cluster_keeps_strict_counts_and_rejects_ties(method):
+    # The small gaps at the upper end lose precision on standardization.
+    z = np.array([0., 120., 122., 126., 127.]) / 128
+    x = 1 - z
+    cmi = mi.calculate_conditional_mutual_information
+    assert cmi(x, x, z, method=method, force_valid=False) == pytest.approx(0)
+    tied = np.array([0., 100., 101., 102., 103., 104.]) / 128
+    with pytest.raises(ValueError, match="Tied kth neighbor"):
+        cmi(tied, tied, tied, method=method)
+
+
+def test_graph_mi_preserves_distances_after_reflection():
+    z = np.array([0., 120., 122., 126., 127.]) / 128
+    graph = nx.Graph()
+    graph.add_node(0, value=1 - z)
+    graph.add_node(1, value=z)
+    # Both marginal counts are three, giving psi(5) - psi(3).
+    assert mi.calculate_mi_matrix(graph)["kraskov"][0, 1] == pytest.approx(7 / 12)
+
+
 def test_graph_mi_preserves_translated_and_mixed_dtype_coordinates():
     z = np.array([0., 0.5, 1.5, 3.5])
     for x in (z, z + 7, 2**54 + np.array([0, 1, 3, 7])):

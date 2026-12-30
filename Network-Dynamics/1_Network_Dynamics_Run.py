@@ -162,6 +162,17 @@ def simulate_network(p: float, n: int) -> Tuple[np.ndarray, np.ndarray, Dict]:
         logger.error(f"Error in network simulation: {str(e)}")
         raise
 
+def _write_simulation_results(sim_file: Path, graph_matrix: np.ndarray,
+                              node_values: np.ndarray, params: Dict) -> None:
+    """Write the stage 1 payload consumed by the analysis drivers."""
+    with sim_file.open("w", encoding="utf-8") as handle:
+        json.dump({
+            "graph_matrix": graph_matrix.tolist(),
+            "node_values": node_values.tolist(),
+            "params": params,
+        }, handle, allow_nan=False)
+
+
 def main(output_root=None, parameter_sets=None):
     """Run the existing transition with explicit, per-input execution evidence."""
     def inputs():
@@ -178,12 +189,7 @@ def main(output_root=None, parameter_sets=None):
         simulation_dir = directory / "simulation_outputs"
         simulation_dir.mkdir()
         sim_file = simulation_dir / f"simulation_results_p{p:.2f}_n{n}.json"
-        with sim_file.open("w") as handle:
-            json.dump({
-                "graph_matrix": graph_matrix.tolist(),
-                "node_values": node_values.tolist(),
-                "params": params,
-            }, handle, allow_nan=False)
+        _write_simulation_results(sim_file, graph_matrix, node_values, params)
         generate_network_visualizations(
             node_values, graph_matrix, directory / "analysis_outputs", params
         )

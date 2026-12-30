@@ -5,27 +5,10 @@ from pathlib import Path
 from typing import Dict, Tuple, Any
 import json
 from .data_structures import AnalysisResult
+from .data_loading import extract_simulation_params as extract_simulation_params
 
 logger = logging.getLogger(__name__)
 
-
-def extract_simulation_params(file_path: Path) -> Dict:
-    """Extract simulation parameters from results file."""
-    try:
-        with open(file_path, 'r') as f:
-            data = json.load(f)
-            params = {
-                'p': data.get('connectivity_fraction'),
-                'n': data.get('node_count'),
-                'burn_in': data.get('simulation_params', {}).get('burn_in_steps'),
-                'total_steps': data.get('simulation_params', {}).get('total_steps')
-            }
-            if any(v is None for v in params.values()):
-                raise ValueError("Missing required parameters")
-            return params
-    except Exception as e:
-        logger.error(f"Error extracting parameters from {file_path}: {str(e)}")
-        raise
 
 def load_and_validate_data(file_path: Path) -> Tuple[np.ndarray, np.ndarray, Dict]:
     """Load and validate simulation data."""

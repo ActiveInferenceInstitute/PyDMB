@@ -1,10 +1,11 @@
 """Specialized estimators for Markov blanket analysis."""
+from fractions import Fraction
+
 import numpy as np
 from scipy.special import digamma
 import logging
 from typing import Dict, List, Tuple, Optional
 from scipy.spatial import KDTree as cKDTree
-from sklearn.preprocessing import KBinsDiscretizer
 from .estimators import calculate_gaussian_te
 
 logger = logging.getLogger(__name__)
@@ -249,42 +250,56 @@ def calculate_mi_timeseries(data: np.ndarray, window_size: int = 20) -> np.ndarr
         logger.error(f"Error calculating MI time series: {str(e)}")
         return np.zeros(len(data))
 
+def _entropy_series(data: np.ndarray, bins: int) -> np.ndarray:
+    """Validate a scalar observation per sample before uniform binning."""
+    values = np.asarray(data)
+    if values.ndim != 1 or not values.size:
+        raise ValueError("Entropy requires a nonempty 1D series")
+    if values.dtype.kind not in "biuf" or not np.isfinite(values).all():
+        raise ValueError("Entropy requires finite real values")
+    if isinstance(bins, (bool, np.bool_)) or not isinstance(bins, (int, np.integer)) or bins < 2:
+        raise ValueError("bins must be an integer of at least 2")
+
+    def exact(value):
+        # Preserve both sides of a bin edge, even if subtracting the minimum
+        # would round two different samples onto the same float.
+        if isinstance(value, np.floating):
+            return Fraction(*value.as_integer_ratio())
+        return int(value)
+
+    low, high = exact(values.min()), exact(values.max())
+    if low == high:
+        return np.zeros(len(values), dtype=np.intp)
+    width = high - low
+    count = int(bins)
+    return np.fromiter(
+        (min(count - 1, (exact(v) - low) * count // width) for v in values),
+        dtype=np.intp,
+        count=len(values),
+    )
+
+
+def _entropy_bits(counts: np.ndarray) -> float:
+    probabilities = counts[counts > 0] / counts.sum()
+    return float(-np.sum(probabilities * np.log2(probabilities)))
+
+
 def calculate_entropy(data: np.ndarray, bins: int = 10) -> float:
-    """Calculate Shannon entropy of data."""
-    try:
-        # Preprocess data
-        data = data.reshape(-1, 1)
-        if len(data) < 2:
-            return 0.0
-            
-        # Create discretizer
-        kbd = KBinsDiscretizer(n_bins=bins, encode='ordinal', strategy='uniform')
-        
-        # Discretize data
-        data_disc = kbd.fit_transform(data)
-        
-        # Calculate probabilities
-        unique, counts = np.unique(data_disc, return_counts=True)
-        probs = counts / len(data_disc)
-        
-        # Calculate entropy
-        entropy = -np.sum(probs * np.log2(probs + 1e-10))
-        
-        return float(max(0.0, entropy))
-        
-    except Exception as e:
-        logger.error(f"Error calculating entropy: {str(e)}")
-        return 0.0
+    """Shannon entropy in bits of one uniformly binned scalar series."""
+    data = _entropy_series(data, bins)
+    _, counts = np.unique(data, return_counts=True)
+    return _entropy_bits(counts)
+
 
 def calculate_conditional_entropy(x: np.ndarray, y: np.ndarray, bins: int = 10) -> float:
-    """Calculate conditional entropy H(X|Y)."""
-    try:
-        joint_entropy = calculate_entropy(np.column_stack([x, y]), bins)
-        y_entropy = calculate_entropy(y, bins)
-        return max(0.0, joint_entropy - y_entropy)
-    except Exception as e:
-        logger.error(f"Error calculating conditional entropy: {str(e)}")
-        return 0.0 
+    """Estimate H(X|Y) in bits from aligned samples and equal-width bins per axis."""
+    x, y = _entropy_series(x, bins), _entropy_series(y, bins)
+    if len(x) != len(y):
+        raise ValueError("X and Y must have the same number of samples")
+    _, joint = np.unique(np.column_stack((x, y)), axis=0, return_counts=True)
+    _, marginal = np.unique(y, return_counts=True)
+    return max(0.0, _entropy_bits(joint) - _entropy_bits(marginal))
+
 
 def calculate_transfer_entropy(source: np.ndarray, 
                              target: np.ndarray,
@@ -315,4 +330,4 @@ def calculate_transfer_entropy(source: np.ndarray,
         
     except Exception as e:
         logger.error(f"Error calculating transfer entropy: {str(e)}")
-        return 0.0 
+        return 0.0

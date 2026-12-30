@@ -407,7 +407,7 @@ def run_counterfactual_simulation(config: PerturbationConfig,
         )
         
         # Apply perturbation based on type
-        if config.type == 'topology' or config.type == 'combined':
+        if config.type in ('topology', 'combined'):
             # Visit each undirected edge once, including edges between two targets.
             rows, cols = np.triu_indices(len(perturbed_graph), k=1)
             eligible = np.isin(rows, config.target_nodes) | np.isin(cols, config.target_nodes)
@@ -419,7 +419,7 @@ def run_counterfactual_simulation(config: PerturbationConfig,
             if rows.size:
                 perturbed_values = _replay_topology(graph_matrix, perturbed_graph, node_values)
                 
-        if config.type == 'dynamics' or config.type == 'combined':
+        if config.type in ('dynamics', 'combined'):
             # Add noise to node dynamics
             for node in config.target_nodes:
                 noise = config.magnitude * rng.standard_normal(len(perturbed_values))
@@ -618,27 +618,26 @@ def load_network_data(simulation_files) -> Dict:
         logger.error(f"Traceback: {traceback.format_exc()}")
         raise
 
+# Default stage 6 sweep, in the order used for trial generation.
+PERTURBATION_TYPES = ('topology', 'dynamics', 'combined')
+PERTURBATION_MAGNITUDES = (0.05, 0.1)
+TEMPERATURES = (0.5, 1.0)
+BETAS = (0.5, 1.0)
+GAMMAS = (0.5, 1.0)
+
+
 def analyze_network_data(network_data: Dict, base_output_dir: Path) -> list:
     """Run the existing sweep in a fresh item's directory; preserve science choices."""
     try:
-        # Define parameter sweeps
-        perturbation_types = ['topology', 'dynamics', 'combined']
-        perturbation_magnitudes = [0.05, 0.1]
-        temperatures = [0.5, 1.0]
-        betas = [0.5, 1.0]
-        gammas = [0.5, 1.0]
-        
-        # Store results for comparative analysis
-        comparative_results = {
-            'type_comparison': {},
-            'magnitude_comparison': {},
-            'parameter_sensitivity': {}
-        }
-            
         # Run analysis for each network configuration and parameter combination
         for key, data in network_data.items():
             logger.info(f"\nAnalyzing network configuration: {key}")
             
+            comparative_results = {
+                'type_comparison': {},
+                'magnitude_comparison': {},
+                'parameter_sensitivity': {},
+            }
             try:
                 # Create config-specific output directory
                 base_config_dir = base_output_dir / key / "perturbation_analysis"
@@ -646,20 +645,20 @@ def analyze_network_data(network_data: Dict, base_output_dir: Path) -> list:
                 logger.info(f"Base output directory for {key}: {base_config_dir}")
                 
                 # Sweep over perturbation types
-                for p_type in perturbation_types:
+                for p_type in PERTURBATION_TYPES:
                     type_results = []
                     logger.info(f"\nAnalyzing perturbation type: {p_type}")
                     
                     # Sweep over magnitudes
-                    for magnitude in perturbation_magnitudes:
+                    for magnitude in PERTURBATION_MAGNITUDES:
                         logger.info(f"Testing magnitude: {magnitude}")
                         
                         # Sweep over temperatures
-                        for T in temperatures:
+                        for T in TEMPERATURES:
                             # Sweep over exploration-exploitation trade-off
-                            for beta in betas:
+                            for beta in BETAS:
                                 # Sweep over complexity scaling
-                                for gamma in gammas:
+                                for gamma in GAMMAS:
                                     # Create parameter-specific directory
                                     param_str = f"type_{p_type}_mag_{magnitude}_T_{T}_beta_{beta}_gamma_{gamma}"
                                     output_dir = base_config_dir / param_str

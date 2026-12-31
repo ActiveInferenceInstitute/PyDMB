@@ -184,6 +184,8 @@ If you use PyDMB in your research, please cite:
 }
 ```
 
+[`CITATION.cff`](CITATION.cff) holds the machine-readable record.
+
 ## License
 
 This project is licensed under the [MIT License](LICENSE).

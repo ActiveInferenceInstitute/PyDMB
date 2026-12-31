@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use PyDMB in your research, please cite it as below."
+title: "PyDMB: Python Dynamic Markov Blankets"
+type: software
+abstract: >-
+  A framework for understanding complex systems through the lens of dynamic
+  information boundaries.
+authors:
+  - name: "Active Inference Institute"
+  - alias: "docxology"
+license: MIT
+repository-code: "https://github.com/ActiveInferenceInstitute/PyDMB"
